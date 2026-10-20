@@ -54,7 +54,9 @@ const api = {
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
     const l = (_: unknown, p: any) => cb(p)
     ipcRenderer.on('task:progress', l)
-    return () => ipcRenderer.removeListener('task:progress', l)
+    return () => {
+      ipcRenderer.removeListener('task:progress', l)
+    }
   },
 }
 
