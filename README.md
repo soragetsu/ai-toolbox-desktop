@@ -108,11 +108,40 @@ pnpm --filter @toolbox/server e2e    # 端到端自测：注册/登录拿 JWT �
 
 ```bash
 pnpm build && cd apps/desktop/out/renderer && python3 -m http.server 5181
-# 页面路由同步在 hash：#/home  #/image  #/settings；加 ?demo 自动演示一轮助手对话
+# 页面路由同步在 hash：#/home  #/image  #/settings；加 ?demo 自动演示一轮助手对话，?theme=night 临时切换主题
 chromium --headless --window-size=1360,860 --screenshot=shot.png "http://127.0.0.1:5181/?demo#/image"
 ```
 
 无头 / 自动化环境、系统开启「减少动态效果」或 URL 带 `?noanim` 时会跳过 framer-motion 入场动画，首屏也以 `initial={false}` 直接渲染最终状态，避免动画未执行时内容停在 `opacity: 0`。
+
+## 外观与主题
+
+界面为「苹果风 + 毛玻璃」：圆角玻璃卡片、黑色胶囊主按钮、分段控件弹簧滑块、卡片依次浮入、数字滚动等动效。
+
+![工作台 · 晨雾](docs/screenshots/home-mist.png)
+
+| 主题 | 说明 |
+| --- | --- |
+| 晨雾（默认浅色） | 冷蓝 + 粉紫色块壁纸，白色毛玻璃 |
+| 暮光 | 蜜桃 + 玫瑰 |
+| 青苔 | 薄荷 + 天蓝 |
+| 夜幕（默认深色） | 深色毛玻璃 |
+| 石墨 | 纯黑实色，不使用毛玻璃（低配电脑 / 投屏推荐） |
+
+**切换方式**
+
+- 标题栏右上角的五个色点：一键切换（整个窗口约 0.6s 平滑过渡）
+- 设置 →「外观」：主题缩略图、**跟随系统**（系统浅色用晨雾、深色用夜幕，默认开启）、**减少透明度**（关闭模糊、提高不透明度）、**原生窗口毛玻璃**
+- 选择保存在 `settings.json`（`theme` / `reduceTransparency` / `nativeGlass`），并缓存到 localStorage，下次启动首帧即为对应主题，不闪白
+- 浏览器预览可临时覆盖（不保存）：`?theme=mist|dawn|mint|night|graphite`、`?solid`（减少透明度）；`?anim` 在无头环境下也强制播放动画
+
+**原生毛玻璃（实验性，默认关闭）**：Windows 11 22H2+（build ≥ 22621）使用 `setBackgroundMaterial('acrylic')`，macOS 使用 `vibrancy`；其它系统、石墨主题或开启「减少透明度」时使用不透明窗口，应用内壁纸色块 + CSS `backdrop-filter` 模拟玻璃效果，观感一致。
+
+**字体**：使用系统字体栈 `-apple-system, "SF Pro Text", "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui …`，安装了 MiSans / HarmonyOS Sans 会自动使用。未打包中文字体：中文字体每个字重 8–10 MB 以上，多字重会让安装包增加数十 MB，而 Windows 自带的微软雅黑 UI 已足够清晰。
+
+设计 token 都在 `apps/desktop/src/renderer/src/styles/themes.css`（CSS 变量），Tailwind 颜色（`ink / sub / accent / primary / fill / line …`）均读取这些变量；新增主题只需加一组 `[data-theme=xxx]` 变量并在 `lib/appearance.tsx` 的 `THEMES` 里登记。
+
+更多截图见 [`docs/screenshots/`](docs/screenshots/)。
 
 ## 打包 exe
 

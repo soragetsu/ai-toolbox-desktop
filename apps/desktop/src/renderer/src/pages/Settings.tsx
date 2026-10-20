@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download, Palette, Monitor, Server } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
+import { motion } from 'framer-motion'
+import { Button, Card, CardTitle, Chip, Notice, PageHeader, Label, Stagger, StatusDot, Switch, inputCls } from '../components/ui'
+import { THEMES, useAppearance, type ThemeId } from '../lib/appearance'
+import { SPRING } from '../lib/motion'
 import type { Settings, AgentStatusInfo } from '../../../preload'
 import { useAccount } from '../lib/account'
 
@@ -53,28 +56,32 @@ export function SettingsPage() {
 
   if (!s) return null
   return (
-    <div className="max-w-3xl">
-      <div className="flex items-start justify-between">
-        <PageHeader title="设置" desc="修改后自动保存，立即对 AI 助手和各模块生效" />
-        <span className="mt-2 inline-flex items-center gap-1.5 text-xs text-zinc-500">
+    <Stagger className="mx-auto max-w-[880px] space-y-4 pb-6">
+      <PageHeader className="!mb-1" title="设置" desc="修改后自动保存，立即对 AI 助手和各模块生效" actions={
+        <span className="inline-flex items-center gap-1.5 text-xs text-sub">
           {saved === 'saving' && <><Loader2 size={12} className="animate-spin" />保存中</>}
-          {saved === 'saved' && <><Check size={12} className="text-emerald-400" />已保存</>}
+          {saved === 'saved' && <><Check size={12} className="text-success" />已保存</>}
         </span>
-      </div>
+      } />
 
-      <Card className="space-y-6">
+      <AppearanceCard />
+
+      <Card hover={false} className="space-y-6">
         <div>
-          <div className="text-sm font-medium">生图模式</div>
-          <p className="mt-1 text-xs text-zinc-500">AI 生图页与 AI 助手调用生图时使用的算力来源</p>
+          <CardTitle><Cpu size={15} />生图模式</CardTitle>
+          <p className="mt-1 text-xs text-sub">AI 生图页与 AI 助手调用生图时使用的算力来源</p>
           <div className="mt-4 grid grid-cols-2 gap-3">
-            {MODES.map(({ value, icon: Icon, title, desc }) => (
-              <button key={value} onClick={() => patch({ imageMode: value })}
-                className={clsx('relative rounded-xl border p-4 text-left transition', s.imageMode === value ? 'border-brand/60 bg-gradient-to-br from-brand/20 to-brand-2/5 shadow-glow' : 'border-line hover:bg-white/[0.03]')}>
-                <div className="flex items-center gap-2 text-sm font-medium"><Icon size={16} className={s.imageMode === value ? 'text-brand-2' : 'text-zinc-400'} />{title}</div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-400">{desc}</p>
-                {s.imageMode === value && <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-r from-brand to-brand-2"><Check size={12} /></span>}
-              </button>
-            ))}
+            {MODES.map(({ value, icon: Icon, title, desc }) => {
+              const on = s.imageMode === value
+              return (
+                <motion.button key={value} whileTap={{ scale: 0.98 }} onClick={() => patch({ imageMode: value })}
+                  className={clsx('relative rounded-[18px] p-4 text-left transition-shadow duration-200', on ? 'bg-accent/[0.08] shadow-[0_0_0_2px_rgb(var(--c-accent))]' : 'bg-fill hover:shadow-[0_0_0_1px_var(--line)]')}>
+                  <div className="flex items-center gap-2 text-[13px] font-semibold"><Icon size={16} className={on ? 'text-accent' : 'text-sub'} />{title}</div>
+                  <p className="mt-2 text-xs leading-relaxed text-sub">{desc}</p>
+                  {on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING} className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-accent text-[#fff]"><Check size={12} /></motion.span>}
+                </motion.button>
+              )
+            })}
           </div>
         </div>
 
@@ -90,10 +97,10 @@ export function SettingsPage() {
         </div>
       </Card>
 
-      <Card className="mt-6 space-y-6">
+      <Card hover={false} className="space-y-5">
         <div>
-          <div className="text-sm font-medium">云端服务</div>
-          <p className="mt-1 text-xs text-zinc-500">账号积分、AI 助手（DeepSeek 中转）与云端生图都通过该地址访问</p>
+          <CardTitle><Server size={15} />云端服务</CardTitle>
+          <p className="mt-1 text-xs text-sub">账号积分、AI 助手（DeepSeek 中转）与云端生图都通过该地址访问</p>
         </div>
         <div>
           <Label hint="默认 http://127.0.0.1:8787">云端服务地址</Label>
@@ -104,46 +111,112 @@ export function SettingsPage() {
             </Button>
           </div>
           <TestResult t={cloudTest} />
-          {localMode && <p className="mt-2 text-xs text-amber-300/90">当前为离线体验模式：地址测试通过后，点击侧边栏底部「离线体验模式」→ 退出离线体验，即可登录。</p>}
+          {localMode && <Notice tone="warn" className="mt-3">当前为离线体验模式：地址测试通过后，点击侧边栏底部「离线体验模式」→ 退出离线体验，即可登录。</Notice>}
         </div>
       </Card>
 
-      <Card className="mt-6 space-y-4">
+      <Card hover={false} className="space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-sm font-medium"><Sparkles size={15} className="text-brand-2" />高级 Agent 模式（DeepSeek Harness）</div>
-            <p className="mt-1 text-xs leading-5 text-zinc-500">
+            <CardTitle><Sparkles size={15} />高级 Agent 模式（DeepSeek Harness）</CardTitle>
+            <p className="mt-1 text-xs leading-5 text-sub">
               默认使用直连模式，稳定、无需额外组件。开启后改用 DeepSeek Harness 内核（多步规划更强，仍为预览版），出错时自动切回直连。重启应用后生效。
             </p>
           </div>
-          <button role="switch" aria-checked={Boolean(s.advancedAgent)} onClick={() => patch({ advancedAgent: !s.advancedAgent })}
-            className={clsx('relative mt-1 h-6 w-11 shrink-0 rounded-full transition', s.advancedAgent ? 'bg-gradient-to-r from-brand to-brand-2' : 'bg-white/10')}>
-            <span className={clsx('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all', s.advancedAgent ? 'left-[22px]' : 'left-0.5')} />
-          </button>
+          <div className="mt-1"><Switch checked={Boolean(s.advancedAgent)} onChange={(v) => patch({ advancedAgent: v })} label="高级 Agent 模式" /></div>
         </div>
         {s.advancedAgent && agent && !agent.dshInstalled && (
-          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
-            <span>需要下载高级模式组件（目前体积较大，约 1 GB）。未安装前将自动使用直连模式。{installMsg && <span className="ml-1 text-amber-300/80">{installMsg}</span>}</span>
-            <Button variant="ghost" className="shrink-0" onClick={async () => { const r = await window.toolbox.agentStatus.installDsh(); setInstallMsg(r.ok ? '安装完成，重启后生效' : r.error) }}>
-              <Download size={14} />下载组件
-            </Button>
-          </div>
+          <Notice tone="warn">
+            <div className="flex items-center justify-between gap-3">
+              <span>需要下载高级模式组件（目前体积较大，约 1 GB）。未安装前将自动使用直连模式。{installMsg && <span className="ml-1 opacity-80">{installMsg}</span>}</span>
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={async () => { const r = await window.toolbox.agentStatus.installDsh(); setInstallMsg(r.ok ? '安装完成，重启后生效' : r.error) }}>
+                <Download size={14} />下载组件
+              </Button>
+            </div>
+          </Notice>
         )}
         {agent && (
-          <div className="flex items-center gap-2 text-xs text-zinc-500">
+          <div className="flex items-center gap-2 text-xs text-sub">
             <StatusDot tone={agent.mode === 'compat' ? 'error' : 'ok'} />
             当前内核：{agent.adapter === 'dsh' ? 'DeepSeek Harness' : '直连'}{agent.mode === 'compat' && `（${agent.message ?? '已切换到兼容模式'}）`}
           </div>
         )}
       </Card>
+    </Stagger>
+  )
+}
+
+/** 外观：五套主题（缩略预览）+ 跟随系统 + 减少透明度 + 原生毛玻璃 */
+function AppearanceCard() {
+  const { theme, resolved, reduceTransparency, nativeGlass, material, update } = useAppearance()
+  const follow = theme === 'system'
+  const graphite = resolved === 'graphite'
+  return (
+    <Card hover={false} className="space-y-5">
+      <div>
+        <CardTitle extra={<span>当前：{THEMES.find((t) => t.id === resolved)?.name}{follow ? '（跟随系统）' : ''}</span>}><Palette size={15} />外观</CardTitle>
+        <p className="mt-1 text-xs text-sub">选择主题后整个窗口会平滑过渡；也可以点标题栏右侧的色点快速切换</p>
+      </div>
+      <div className="grid grid-cols-5 gap-3">
+        {THEMES.map((t) => <ThemeTile key={t.id} t={t} on={!follow && theme === t.id} dim={follow && resolved === t.id} onClick={() => update({ theme: t.id as ThemeId })} />)}
+      </div>
+      <div className="divide-y divide-line overflow-hidden rounded-[18px] bg-fill">
+        <Row title="跟随系统" desc="系统浅色时用「晨雾」，深色时用「夜幕」">
+          <Switch checked={follow} onChange={(v) => update({ theme: v ? 'system' : resolved })} label="跟随系统" />
+        </Row>
+        <Row title="减少透明度" desc="关闭毛玻璃模糊、提高面板不透明度，低配电脑更流畅、文字更清晰">
+          <Switch checked={reduceTransparency} onChange={(v) => update({ reduceTransparency: v })} label="减少透明度" />
+        </Row>
+        <Row title={<span className="flex items-center gap-2"><Monitor size={13} />原生窗口毛玻璃<Chip tone={material?.supported ? 'ok' : 'mid'} round>{material?.supported ? (material.kind === 'acrylic' ? 'Windows 11 Acrylic' : material.kind === 'vibrancy' ? 'macOS Vibrancy' : '可用') : '不可用'}</Chip></span>}
+          desc={graphite ? '石墨主题始终使用不透明窗口' : material?.supported ? '让窗口背后的桌面透出模糊效果（实验性，默认关闭）' : `当前系统不支持${material?.reason ? `：${material.reason}` : ''}，将使用应用内壁纸模拟`}>
+          <Switch checked={nativeGlass} disabled={!material?.supported || graphite} onChange={(v) => update({ nativeGlass: v })} label="原生窗口毛玻璃" />
+        </Row>
+      </div>
+    </Card>
+  )
+}
+
+function Row({ title, desc, children }: { title: ReactNode; desc: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-4 px-4 py-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-ink">{title}</div>
+        <div className="mt-0.5 text-[11.5px] leading-relaxed text-sub">{desc}</div>
+      </div>
+      {children}
     </div>
+  )
+}
+
+/** 主题缩略图：迷你窗口（壁纸色块 + 侧栏 + 两张卡片） */
+function ThemeTile({ t, on, dim, onClick }: { t: (typeof THEMES)[number]; on: boolean; dim: boolean; onClick: () => void }) {
+  const [a, b, c, d] = t.blobs
+  return (
+    <motion.button whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }} transition={SPRING} onClick={onClick} className="group text-left" aria-pressed={on}>
+      <div className={clsx('relative aspect-[4/3] overflow-hidden rounded-[14px] transition-shadow duration-200',
+        on ? 'shadow-[0_0_0_2px_rgb(var(--c-canvas)),0_0_0_4px_rgb(var(--c-accent))]' : dim ? 'shadow-[0_0_0_2px_rgb(var(--c-accent)/0.4)]' : 'shadow-[0_0_0_1px_var(--line)]')}
+        style={{ background: t.id === 'graphite' ? t.wall : `radial-gradient(60% 70% at 15% 10%, ${a}, transparent 70%), radial-gradient(60% 70% at 90% 15%, ${b}, transparent 70%), radial-gradient(60% 60% at 70% 95%, ${c}, transparent 70%), radial-gradient(50% 50% at 20% 90%, ${d}, transparent 70%), ${t.wall}` }}>
+        <div className="absolute inset-y-[10%] left-[7%] w-[24%] rounded-[6px]" style={{ background: t.side, border: `1px solid ${t.dark ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.6)'}` }}>
+          {[0, 1, 2].map((i) => <i key={i} className="mx-[14%] mt-[18%] block h-[5%] rounded-full" style={{ background: t.ink, opacity: i === 0 ? 0.7 : 0.25 }} />)}
+        </div>
+        <div className="absolute left-[36%] right-[7%] top-[10%] h-[36%] rounded-[6px]" style={{ background: t.card }}>
+          <i className="absolute bottom-[18%] left-[10%] block h-[22%] w-[38%] rounded-[3px]" style={{ background: t.ink, opacity: 0.85 }} />
+        </div>
+        <div className="absolute bottom-[10%] left-[36%] right-[7%] top-[52%] rounded-[6px]" style={{ background: t.card }} />
+        {on && <motion.span layoutId="theme-check" transition={SPRING} className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent text-[#fff]"><Check size={12} /></motion.span>}
+      </div>
+      <div className="mt-2 px-0.5">
+        <div className={clsx('text-[13px] font-semibold', on ? 'text-ink' : 'text-ink-2')}>{t.name}</div>
+        <div className="truncate text-[11px] text-sub">{t.desc}</div>
+      </div>
+    </motion.button>
   )
 }
 
 function TestResult({ t }: { t: TestState }) {
   if (t.state === 'idle' || t.state === 'busy') return null
   return (
-    <div className={clsx('mt-2 flex items-center gap-2 text-xs', t.state === 'ok' ? 'text-emerald-400' : 'text-red-400')}>
+    <div className={clsx('mt-2 flex items-center gap-2 text-xs', t.state === 'ok' ? 'text-success' : 'text-danger')}>
       <StatusDot tone={t.state === 'ok' ? 'ok' : 'error'} />{t.text}
     </div>
   )

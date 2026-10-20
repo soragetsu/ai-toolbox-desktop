@@ -5,7 +5,7 @@ import {
   AlertCircle, Bot, BookOpen, CheckCircle2, ChevronDown, ClipboardPaste, FileText, Headphones, Loader2, MessageSquare, Plus, RotateCcw,
   Save, Search, Send, Settings2, Sparkles, Trash2, User, UserRound, X, Zap,
 } from 'lucide-react'
-import { Button, Card, PageHeader, inputCls } from '../components/ui'
+import { Button, Card, PageHeader, Stagger, inputCls } from '../components/ui'
 import { baseName, DropZone, errMsg, Field, SectionTitle, Segmented, Toggle } from '../components/media'
 
 type DocType = 'text' | 'txt' | 'md' | 'docx' | 'pdf'
@@ -19,7 +19,7 @@ interface Conversation { id: string; userName?: string; handoff: boolean; messag
 type Tab = 'kb' | 'chat' | 'settings'
 const invoke = <T = any,>(name: string, input: unknown = {}) => window.toolbox.tools.invoke(name, input) as Promise<T>
 const TYPE_LABEL: Record<DocType, string> = { text: '文本', txt: 'TXT', md: 'MD', docx: 'Word', pdf: 'PDF' }
-const TYPE_COLOR: Record<DocType, string> = { text: 'text-zinc-300 bg-white/10', txt: 'text-sky-300 bg-sky-400/10', md: 'text-emerald-300 bg-emerald-400/10', docx: 'text-blue-300 bg-blue-400/10', pdf: 'text-rose-300 bg-rose-400/10' }
+const TYPE_COLOR: Record<DocType, string> = { text: 'text-zinc-300 bg-fg/[0.08]', txt: 'text-sky-300 bg-sky-400/10', md: 'text-emerald-300 bg-emerald-400/10', docx: 'text-blue-300 bg-blue-400/10', pdf: 'text-rose-300 bg-rose-400/10' }
 const MODE_LABEL: Record<string, string> = { llm: '大模型', local: '资料摘录', keyword: '关键词转人工', nohit: '无资料', welcome: '欢迎语' }
 const QUICK = ['你们有哪些套餐？', '多久发货？', '可以开发票吗？', '我要投诉']
 const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
@@ -34,7 +34,7 @@ export function ServicePage() {
   useEffect(() => { void reload() }, [])
 
   return (
-    <div>
+    <Stagger>
       <PageHeader title="AI 自动客服" desc="导入资料即可上岗，支持抖音企业号私信、企业微信，敏感问题自动转人工" />
       <div className="mb-5 flex items-center gap-4">
         <Segmented className="w-[420px]" value={tab} onChange={setTab} options={[
@@ -58,7 +58,7 @@ export function ServicePage() {
           {tab === 'settings' && <SettingsTab notify={(ok, text) => setToast({ ok, text })} />}
         </motion.div>
       </AnimatePresence>
-    </div>
+    </Stagger>
   )
 }
 
@@ -172,7 +172,7 @@ function KnowledgeTab({ docs, reload, notify }: { docs: Doc[]; reload: () => Pro
                         <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
                           <div className="max-h-64 space-y-2 overflow-y-auto px-5 pb-4">
                             {(chunks[d.id] ?? [d.preview]).map((c, i) => (
-                              <div key={i} className="whitespace-pre-wrap rounded-lg bg-black/20 p-2.5 text-xs leading-relaxed text-zinc-400"><span className="mr-2 text-zinc-600">#{i + 1}</span>{c}</div>
+                              <div key={i} className="whitespace-pre-wrap rounded-lg bg-fill p-2.5 text-xs leading-relaxed text-zinc-400"><span className="mr-2 text-zinc-600">#{i + 1}</span>{c}</div>
                             ))}
                           </div>
                         </motion.div>
@@ -213,13 +213,13 @@ function SearchCard({ empty }: { empty: boolean }) {
         <div className="mt-4 space-y-2">
           {!hits.length && <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-amber-200">没有命中任何资料，客户这样问时会回复兜底话术并转人工。</div>}
           {hits.map((h, i) => (
-            <motion.div key={h.chunkId} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className="rounded-xl border border-line bg-black/20 p-3">
+            <motion.div key={h.chunkId} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className="rounded-xl border border-line bg-fill p-3">
               <div className="mb-1.5 flex items-center gap-2 text-xs">
                 <span className="grid h-5 w-5 place-items-center rounded-md bg-brand/20 text-[10px] text-brand-2">{i + 1}</span>
                 <span className="truncate font-medium text-zinc-200">{h.title}</span>
                 <span className="truncate text-zinc-600" title={h.source}>{h.source === 'manual' ? '' : baseName(h.source)}</span>
                 <span className="ml-auto flex shrink-0 items-center gap-1.5 tabular-nums text-zinc-500">
-                  <span className="h-1 w-12 overflow-hidden rounded-full bg-white/5"><span className="block h-full bg-gradient-to-r from-brand to-brand-2" style={{ width: `${(h.score / max) * 100}%` }} /></span>
+                  <span className="h-1 w-12 overflow-hidden rounded-full bg-fg/[0.05]"><span className="block h-full bg-primary text-on-primary" style={{ width: `${(h.score / max) * 100}%` }} /></span>
                   {h.score.toFixed(2)}
                 </span>
               </div>
@@ -279,9 +279,9 @@ function ChatTab({ empty, notify }: { empty: boolean; notify: (ok: boolean, t: s
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_300px] gap-6">
-      <div className="flex h-[640px] flex-col overflow-hidden rounded-xl2 border border-line bg-white/[0.03]">
+      <div className="flex h-[640px] flex-col overflow-hidden rounded-[18px] border border-line bg-white/[0.03]">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
-          <div className="grid h-9 w-9 place-items-center rounded-full bg-gradient-to-br from-brand to-brand-2"><Bot size={18} /></div>
+          <div className="grid h-9 w-9 place-items-center rounded-full bg-primary text-on-primary"><Bot size={18} /></div>
           <div>
             <div className="text-sm font-medium">智能客服</div>
             <div className={clsx('flex items-center gap-1.5 text-xs', conv?.handoff ? 'text-amber-300' : 'text-emerald-400')}>
@@ -371,7 +371,7 @@ function ChatTab({ empty, notify }: { empty: boolean; notify: (ok: boolean, t: s
 function Avatar({ role }: { role: Msg['role'] }) {
   return (
     <div className={clsx('grid h-7 w-7 shrink-0 place-items-center rounded-full',
-      role === 'customer' ? 'bg-white/10' : role === 'human' ? 'bg-amber-400/20 text-amber-300' : 'bg-gradient-to-br from-brand to-brand-2')}>
+      role === 'customer' ? 'bg-fg/[0.08]' : role === 'human' ? 'bg-amber-400/20 text-amber-300' : 'bg-primary text-on-primary')}>
       {role === 'customer' ? <User size={14} /> : role === 'human' ? <UserRound size={14} /> : <Bot size={14} />}
     </div>
   )
@@ -399,13 +399,13 @@ function Bubble({ m }: { m: Msg }) {
       <div className={clsx('max-w-[72%] space-y-1.5', mine && 'items-end text-right')}>
         {m.role === 'human' && <div className="text-[10px] text-amber-300">人工客服</div>}
         <div className={clsx('inline-block whitespace-pre-wrap rounded-2xl px-3.5 py-2.5 text-left text-sm leading-relaxed',
-          mine ? 'rounded-br-md bg-gradient-to-br from-brand to-brand/70 text-white' : m.role === 'human' ? 'rounded-bl-md bg-amber-400/10 text-amber-50' : 'rounded-bl-md bg-white/[0.06] text-zinc-100')}>
+          mine ? 'rounded-br-md bg-primary text-on-primary' : m.role === 'human' ? 'rounded-bl-md bg-amber-400/10 text-amber-50' : 'rounded-bl-md bg-white/[0.06] text-zinc-100')}>
           {m.text}
         </div>
         {m.role === 'bot' && (m.sources?.length || m.handoff || (m.mode && m.mode !== 'welcome')) ? (
           <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-500">
             <ModeBadge mode={m.mode} />
-            {m.sources?.map((s) => <span key={s} className="flex items-center gap-1 rounded-md bg-white/5 px-1.5 py-0.5"><BookOpen size={10} />{s}</span>)}
+            {m.sources?.map((s) => <span key={s} className="flex items-center gap-1 rounded-md bg-fg/[0.05] px-1.5 py-0.5"><BookOpen size={10} />{s}</span>)}
             {m.handoff && <span className="flex items-center gap-1 rounded-md bg-amber-400/10 px-1.5 py-0.5 text-amber-300"><Headphones size={10} />转人工</span>}
           </div>
         ) : null}
@@ -455,7 +455,7 @@ function SettingsTab({ notify }: { notify: (ok: boolean, t: string) => void }) {
           <input className={inputCls} value={cfg.welcome} onChange={(e) => set('welcome', e.target.value)} />
         </Field>
         <Field label="转人工关键词" hint="客户消息包含任一关键词时立即转人工">
-          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-black/20 p-2">
+          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-line bg-fill p-2">
             <AnimatePresence initial={false}>
               {cfg.handoffKeywords.map((k) => (
                 <motion.span key={k} layout initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.8, opacity: 0 }}
@@ -483,9 +483,9 @@ function SettingsTab({ notify }: { notify: (ok: boolean, t: string) => void }) {
         <SectionTitle icon={<MessageSquare size={15} />}>接入渠道</SectionTitle>
         <div className="space-y-3">
           {channels.map((c) => (
-            <div key={c.id} className="flex items-start gap-3 rounded-xl border border-line bg-black/20 p-3.5">
+            <div key={c.id} className="flex items-start gap-3 rounded-xl border border-line bg-fill p-3.5">
               <div className={clsx('mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg text-sm font-semibold',
-                c.kind === 'douyin' ? 'bg-zinc-900 text-white ring-1 ring-white/10' : c.kind === 'wecom' ? 'bg-sky-500/15 text-sky-300' : 'bg-brand/20 text-brand-2')}>
+                c.kind === 'douyin' ? 'bg-zinc-900 text-ink ring-1 ring-white/10' : c.kind === 'wecom' ? 'bg-sky-500/15 text-sky-300' : 'bg-brand/20 text-brand-2')}>
                 {c.kind === 'douyin' ? '抖' : c.kind === 'wecom' ? '企' : <Bot size={16} />}
               </div>
               <div className="min-w-0 flex-1">
@@ -504,7 +504,7 @@ function SettingsTab({ notify }: { notify: (ok: boolean, t: string) => void }) {
 }
 
 function StateBadge({ state }: { state: ChannelStatus['state'] }) {
-  const map = { running: ['运行中', 'bg-emerald-400/10 text-emerald-300'], stopped: ['已停止', 'bg-white/10 text-zinc-400'], unconfigured: ['未接入', 'bg-white/10 text-zinc-400'], error: ['待完善', 'bg-amber-400/10 text-amber-300'] } as const
+  const map = { running: ['运行中', 'bg-emerald-400/10 text-emerald-300'], stopped: ['已停止', 'bg-fg/[0.08] text-zinc-400'], unconfigured: ['未接入', 'bg-fg/[0.08] text-zinc-400'], error: ['待完善', 'bg-amber-400/10 text-amber-300'] } as const
   const [label, cls] = map[state]
   return <span className={clsx('rounded-md px-1.5 py-0.5 text-[10px]', cls)}>{label}</span>
 }

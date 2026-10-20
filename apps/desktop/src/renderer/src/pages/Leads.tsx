@@ -86,8 +86,8 @@ export function LeadsPage() {
           <span className="text-sm font-medium">已授权账号</span>
           {accounts.length === 0 && <span className="text-sm text-zinc-500">尚未授权，请先授权你的抖音企业号</span>}
           {accounts.map((a) => (
-            <span key={a.openId} className="inline-flex items-center gap-2 rounded-xl border border-line bg-black/20 px-3 py-1.5 text-sm">
-              {a.avatar ? <img src={a.avatar} className="h-5 w-5 rounded-full" /> : <span className="h-5 w-5 rounded-full bg-white/10" />}
+            <span key={a.openId} className="inline-flex items-center gap-2 rounded-xl border border-line bg-fill px-3 py-1.5 text-sm">
+              {a.avatar ? <img src={a.avatar} className="h-5 w-5 rounded-full" /> : <span className="h-5 w-5 rounded-full bg-fg/[0.08]" />}
               {a.nickname ?? a.openId.slice(0, 8)}
               <span className={clsx('text-xs', a.status === 'active' ? 'text-emerald-400' : 'text-amber-400')}>{ACCOUNT_STATUS[a.status]}</span>
               <button title="解绑" onClick={() => unbind(a)} className="text-zinc-500 hover:text-rose-400"><Trash2 size={13} /></button>
@@ -105,7 +105,7 @@ export function LeadsPage() {
         <Button variant="ghost" onClick={exportCsv} disabled={!visible.length}><Download size={14} />导出 CSV</Button>
         <label className="ml-2 flex items-center gap-3 text-sm text-zinc-400">
           意向分 ≥ <span className="w-6 text-zinc-200">{minScore}</span>
-          <input type="range" min={0} max={100} step={10} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="w-40 accent-violet-500" />
+          <input type="range" min={0} max={100} step={10} value={minScore} onChange={(e) => setMinScore(Number(e.target.value))} className="w-40 accent-[rgb(var(--c-accent))]" />
         </label>
         {notice && (
           <span className={clsx('text-sm', notice.type === 'ok' ? 'text-emerald-400' : 'text-rose-400')}>
@@ -122,7 +122,7 @@ export function LeadsPage() {
               onDragOver={(e) => { e.preventDefault(); setDragOver(c.key) }}
               onDragLeave={() => setDragOver((d) => (d === c.key ? null : d))}
               onDrop={(e) => { e.preventDefault(); setDragOver(null); void move(e.dataTransfer.getData('text/plain'), c.key) }}
-              className={clsx('flex min-h-0 flex-col rounded-xl2 border bg-white/[0.02] p-3 transition', dragOver === c.key ? 'border-brand/60 bg-brand/5' : 'border-line')}>
+              className={clsx('flex min-h-0 flex-col rounded-[18px] border bg-white/[0.02] p-3 transition', dragOver === c.key ? 'border-brand/60 bg-brand/5' : 'border-line')}>
               <div className="mb-3 flex items-center justify-between px-1 text-sm">
                 <span className={clsx('font-medium', c.tone)}>{c.title}</span>
                 <span className="text-xs text-zinc-500">{items.length}</span>
@@ -145,10 +145,10 @@ function LeadCard({ lead: l, onOpen }: { lead: Lead; onOpen: () => void }) {
   return (
     <div draggable onDragStart={(e) => { e.dataTransfer.setData('text/plain', l.id); e.dataTransfer.effectAllowed = 'move' }}
       onClick={onOpen}
-      className="cursor-grab rounded-xl border border-line bg-black/20 p-3 transition hover:border-white/20 active:cursor-grabbing">
+      className="cursor-grab rounded-xl border border-line bg-fill p-3 transition hover:border-line active:cursor-grabbing">
       <div className="flex items-center gap-2">
         <span className={clsx('grid h-7 w-9 shrink-0 place-items-center rounded-lg text-xs font-semibold',
-          l.score >= 80 ? 'bg-emerald-500/20 text-emerald-300' : l.score >= 50 ? 'bg-amber-500/20 text-amber-300' : 'bg-white/5 text-zinc-400')}>{l.score}</span>
+          l.score >= 80 ? 'bg-emerald-500/20 text-emerald-300' : l.score >= 50 ? 'bg-amber-500/20 text-amber-300' : 'bg-fg/[0.05] text-zinc-400')}>{l.score}</span>
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{l.user}</span>
         {l.kind === 'comment' ? <MessageSquareText size={13} className="text-zinc-500" /> : <MessageCircle size={13} className="text-zinc-500" />}
       </div>
@@ -187,7 +187,7 @@ function ReplyDialog({ lead, onClose, onUpdate }: { lead: Lead; onClose: () => v
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-sm" onClick={onClose}>
-      <div className="w-[560px] max-w-[92vw] rounded-xl2 border border-line bg-zinc-900/95 p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="w-[560px] max-w-[92vw] rounded-[18px] border border-line glass-pop p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-start justify-between">
           <div>
             <div className="text-base font-semibold">{lead.user}</div>
@@ -195,7 +195,7 @@ function ReplyDialog({ lead, onClose, onUpdate }: { lead: Lead; onClose: () => v
           </div>
           <button onClick={onClose} className="text-zinc-500 hover:text-zinc-200"><X size={18} /></button>
         </div>
-        <div className="rounded-xl bg-white/5 p-3 text-sm text-zinc-200">{lead.text}</div>
+        <div className="rounded-xl bg-fg/[0.05] p-3 text-sm text-zinc-200">{lead.text}</div>
         {lead.replyText && <div className="mt-3 text-sm text-zinc-400">已回复：<span className="text-zinc-200">{lead.replyText}</span></div>}
 
         <div className="mt-4 flex items-center justify-between">

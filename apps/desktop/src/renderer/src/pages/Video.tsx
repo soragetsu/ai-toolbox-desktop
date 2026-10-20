@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
 import { AlertCircle, Clapperboard, Cloud, Cpu, FolderOpen, ImagePlus, Sparkles, Trash2, Wand2, X, Zap } from 'lucide-react'
-import { Button, Card, PageHeader, inputCls } from '../components/ui'
+import { Button, Card, PageHeader, Stagger, inputCls } from '../components/ui'
 import { DropZone, errMsg, Field, mediaUrl, ProgressBar, Segmented, useTaskProgress, VideoModal } from '../components/media'
 
 type Ratio = '16:9' | '9:16' | '1:1'
@@ -48,7 +48,7 @@ export function VideoPage() {
   const frames = cur ? Math.min(60, Math.max(1, Math.round((seconds * cur.fps - 1) / 4))) * 4 + 1 : 0
 
   return (
-    <div>
+    <Stagger>
       <PageHeader title="AI 生视频" desc="文生视频 / 图生视频（Wan2.1 / 2.2），本地显卡跑 ComfyUI，或使用云端商用 API" />
       <div className="grid grid-cols-[380px_minmax(0,1fr)] gap-6">
         <Card className="space-y-5 self-start">
@@ -62,7 +62,7 @@ export function VideoPage() {
           <Field label="首帧图片（可选）" hint="上传后自动切换为图生视频">
             {image ? (
               <div className="group relative overflow-hidden rounded-xl border border-line">
-                <img src={mediaUrl(image)} className="max-h-48 w-full object-contain bg-black/40" />
+                <img src={mediaUrl(image)} className="max-h-48 w-full object-contain bg-fill" />
                 <button onClick={() => setImage(undefined)} className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-red-400"><X size={14} /></button>
               </div>
             ) : (
@@ -90,7 +90,7 @@ export function VideoPage() {
                   <button key={m.id} onClick={() => setModel(m.id)} className={clsx('flex w-full items-start gap-3 rounded-xl border p-3 text-left transition', model === m.id ? 'border-brand bg-brand/10 ring-1 ring-brand/30' : 'border-line hover:bg-white/[0.03]')}>
                     <span className={clsx('mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border-2', model === m.id ? 'border-brand-2 bg-brand-2/40' : 'border-zinc-600')} />
                     <span className="min-w-0">
-                      <span className="flex items-center gap-2 text-sm">{m.name}<span className="rounded bg-white/5 px-1.5 text-[10px] text-zinc-400">≥{m.vram}GB</span></span>
+                      <span className="flex items-center gap-2 text-sm">{m.name}<span className="rounded bg-fg/[0.05] px-1.5 text-[10px] text-zinc-400">≥{m.vram}GB</span></span>
                       <span className="mt-0.5 block text-[11px] text-zinc-500">{m.desc}</span>
                     </span>
                   </button>
@@ -106,9 +106,9 @@ export function VideoPage() {
 
         <div className="min-w-0">
           {results.length === 0 ? (
-            <div className="grid h-[520px] place-items-center rounded-xl2 border border-dashed border-line text-center">
+            <div className="grid h-[520px] place-items-center rounded-[18px] border border-dashed border-line text-center">
               <div>
-                <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand/30 to-brand-2/20"><Clapperboard className="text-brand-2" /></div>
+                <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-accent/15 text-accent"><Clapperboard className="text-brand-2" /></div>
                 <p className="mt-4 text-sm text-zinc-300">生成的视频会出现在这里</p>
                 <p className="mt-1 text-xs text-zinc-500">本地生成建议 8GB 以上显存；没有显卡可切换到云端 API</p>
               </div>
@@ -119,9 +119,9 @@ export function VideoPage() {
                 <button className="ml-auto text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setResults(() => [])}>清空记录</button>
               </div>
               <div className="grid grid-cols-3 gap-4">
-                {busy && <div className={clsx('animate-pulse rounded-xl2 border border-line bg-gradient-to-br from-brand/10 to-brand-2/5', ratio === '16:9' ? 'aspect-video' : ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />}
+                {busy && <div className={clsx('animate-pulse rounded-[18px] border border-line bg-accent/[0.08]', ratio === '16:9' ? 'aspect-video' : ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />}
                 {results.map((r) => (
-                  <motion.div layout key={r.path + r.time} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group overflow-hidden rounded-xl2 border border-line bg-black/30">
+                  <motion.div layout key={r.path + r.time} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group overflow-hidden rounded-[18px] border border-line bg-fill">
                     <video src={mediaUrl(r.path)} muted loop playsInline preload="metadata" onClick={() => setPreview(r.path)}
                       onMouseEnter={(e) => e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()}
                       className={clsx('w-full cursor-pointer bg-black object-cover', r.ratio === '16:9' ? 'aspect-video' : r.ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />
@@ -129,11 +129,11 @@ export function VideoPage() {
                       <p className="line-clamp-2 text-xs text-zinc-300">{r.prompt}</p>
                       <div className="flex flex-wrap gap-1 text-[10px] text-zinc-400">
                         <span className={clsx('rounded px-1.5 py-0.5', r.mode === 'i2v' ? 'bg-brand-2/10 text-cyan-300' : 'bg-brand/15 text-violet-300')}>{r.mode === 'i2v' ? '图生' : '文生'}</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5">{r.ratio} · {r.seconds}s</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5">{r.provider === 'cloud' ? '云端' : r.model}</span>
+                        <span className="rounded bg-fg/[0.05] px-1.5 py-0.5">{r.ratio} · {r.seconds}s</span>
+                        <span className="rounded bg-fg/[0.05] px-1.5 py-0.5">{r.provider === 'cloud' ? '云端' : r.model}</span>
                       </div>
                       <div className="flex items-center gap-3 text-[11px] text-zinc-400">
-                        <button className="flex items-center gap-1 hover:text-white" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />打开文件夹</button>
+                        <button className="flex items-center gap-1 hover:text-ink" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />打开文件夹</button>
                         <button className="ml-auto hover:text-red-400" onClick={() => setResults((x) => x.filter((y) => y !== r))}><Trash2 size={12} /></button>
                       </div>
                     </div>
@@ -145,6 +145,6 @@ export function VideoPage() {
         </div>
       </div>
       <AnimatePresence>{preview && <VideoModal src={preview} onClose={() => setPreview(null)} />}</AnimatePresence>
-    </div>
+    </Stagger>
   )
 }

@@ -47,7 +47,7 @@ export function Rise({ className, children, ...p }: HTMLMotionProps<'div'> & { c
 
 export function PageHeader({ title, desc, actions, className }: { title: ReactNode; desc?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <header className={clsx('flex min-h-[44px] items-center gap-3 px-1', className)}>
+    <header className={clsx('mb-5 flex min-h-[44px] items-center gap-3 px-1', className)}>
       <div className="min-w-0">
         <h1 className="truncate text-[22px] font-bold leading-tight tracking-[-0.02em] text-ink">{title}</h1>
         {desc && <p className="mt-0.5 truncate text-xs text-sub">{desc}</p>}
