@@ -1,0 +1,14 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body { @apply text-zinc-100 antialiased font-sans select-none; overflow: hidden; }
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+.glass { @apply bg-panel border border-line backdrop-blur-xl; }
+.grad-text { @apply bg-gradient-to-r from-brand to-brand-2 bg-clip-text text-transparent; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.08); border-radius: 8px; }
+textarea, input { @apply select-text; }

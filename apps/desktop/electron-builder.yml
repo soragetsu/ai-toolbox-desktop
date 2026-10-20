@@ -1,0 +1,32 @@
+appId: com.toolbox.desktop
+productName: AI 工具箱
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+# 随安装包内置 FFmpeg（把 ffmpeg.exe 放到 resources/bin/ 下）
+extraResources:
+  - from: resources/bin
+    to: bin
+    filter: ["**/*"]
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  # 代码签名：设置环境变量 CSC_LINK / CSC_KEY_PASSWORD 即可自动签名，避免 SmartScreen 警告
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: AI 工具箱
+  artifactName: AI-Toolbox-Setup-${version}.exe
+publish:
+  provider: github
+  owner: soragetsu
+  repo: ai-toolbox-desktop
+  private: true

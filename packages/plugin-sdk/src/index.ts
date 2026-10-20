@@ -1,0 +1,40 @@
+/**
+ * 插件 SDK：所有能力模块（生图、剪辑、客服、获客…）都实现 ToolPlugin。
+ * Agent 通过 tools 列表自动获得调用能力；UI 通过 IPC 直接调用同一套方法。
+ */
+export interface JSONSchema {
+  type: 'object'
+  properties: Record<string, unknown>
+  required?: string[]
+}
+
+export interface ToolDefinition<I = any, O = any> {
+  name: string // 例如 image.generate
+  description: string // 给大模型看的说明
+  parameters: JSONSchema
+  run(input: I, ctx: PluginContext): Promise<O>
+}
+
+export interface PluginContext {
+  log(...args: unknown[]): void
+  /** 上报任务进度（0-1），UI 任务队列会显示 */
+  progress(taskId: string, value: number, note?: string): void
+  /** 本地数据目录（素材库、知识库、数据库文件） */
+  dataDir: string
+  /** 读取用户设置 */
+  settings: Record<string, any>
+  /** 调用云端中转（自动带上登录令牌） */
+  cloud(path: string, body?: unknown): Promise<any>
+}
+
+export interface ToolPlugin {
+  id: string
+  name: string
+  version: string
+  setup?(ctx: PluginContext): Promise<void> | void
+  dispose?(): Promise<void> | void
+  tools: ToolDefinition[]
+}
+
+export const definePlugin = (p: ToolPlugin) => p
+export const defineTool = <I, O>(t: ToolDefinition<I, O>) => t
