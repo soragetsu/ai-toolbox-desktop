@@ -2,24 +2,29 @@
   "name": "@toolbox/desktop",
   "productName": "AI 工具箱",
   "version": "0.1.0",
+  "description": "AI 工具箱桌面端：生图、生视频、剪辑、客服、获客与 AI 助手",
+  "author": {
+    "name": "soragetsu"
+  },
   "private": true,
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc -p . --noEmit",
-    "dist:win": "electron-vite build && electron-builder --win --x64"
+    "dist:win": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --publish never",
+    "dist:dir": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --dir --publish never"
   },
   "dependencies": {
+    "electron-updater": "^6.3.0"
+  },
+  "devDependencies": {
     "@toolbox/agent": "workspace:*",
     "@toolbox/plugin-sdk": "workspace:*",
     "@toolbox/plugin-image": "workspace:*",
     "@toolbox/plugin-editor": "workspace:*",
     "@toolbox/plugin-service": "workspace:*",
     "@toolbox/plugin-leads": "workspace:*",
-    "electron-updater": "^6.3.0"
-  },
-  "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/react": "^18.3.0",
     "@types/react-dom": "^18.3.0",
