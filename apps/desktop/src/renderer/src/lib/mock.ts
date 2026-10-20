@@ -17,8 +17,8 @@ const PALETTES = [
   ['#6366f1', '#a855f7', '#0f0b1f'],
 ]
 
-/** 生成一张带渐变和简单构图的 SVG 占位图 */
-export function mockImage(i: number, label: string, w = 768, h = 768) {
+/** 生成一张带渐变和简单构图的 SVG 占位图（不含文字：名称由界面在图片下方展示） */
+export function mockImage(i: number, _label: string, w = 768, h = 768) {
   const [a, b, bg] = PALETTES[i % PALETTES.length]
   const r = Math.min(w, h)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
@@ -28,7 +28,6 @@ export function mockImage(i: number, label: string, w = 768, h = 768) {
 <circle cx="${w * 0.62}" cy="${h * 0.42}" r="${r * 0.3}" fill="url(#g)"/>
 <rect x="${w * 0.14}" y="${h * 0.58}" width="${w * 0.5}" height="${h * 0.22}" rx="${r * 0.04}" fill="url(#g)" opacity=".55"/>
 <rect width="100%" height="100%" fill="url(#r)"/>
-<text x="${w * 0.08}" y="${h * 0.92}" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="${r * 0.05}" fill="#fff" opacity=".85">${label}</text>
 </svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
