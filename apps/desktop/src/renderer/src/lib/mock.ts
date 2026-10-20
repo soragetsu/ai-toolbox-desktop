@@ -48,7 +48,7 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024 },
   }))
-  let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787' }
+  let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -154,8 +154,9 @@ export function installMock() {
       mediaUrl: (p: string) => p,
     },
     agentStatus: {
-      get: async () => ({ adapter: 'direct', mode: 'direct', dshInstalled: false }),
+      get: async () => ({ adapter: 'direct', mode: 'native' as const, advancedAgent: false, dshInstalled: false }),
       onChange: () => () => {},
+      installDsh: async () => ({ ok: false, error: '高级模式组件下载暂未开放' }),
     },
     onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
       progressSubs.add(cb)

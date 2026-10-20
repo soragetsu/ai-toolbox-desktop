@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2 } from 'lucide-react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
-import type { Settings } from '../../../preload'
+import type { Settings, AgentStatusInfo } from '../../../preload'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -18,7 +18,11 @@ export function SettingsPage() {
   const [cloudTest, setCloudTest] = useState<TestState>({ state: 'idle' })
   const timer = useRef<ReturnType<typeof setTimeout>>()
 
+  const [agent, setAgent] = useState<AgentStatusInfo | null>(null)
+  const [installMsg, setInstallMsg] = useState<string>()
+
   useEffect(() => { window.toolbox.settings.get().then(setS) }, [])
+  useEffect(() => { window.toolbox.agentStatus.get().then(setAgent); return window.toolbox.agentStatus.onChange(setAgent) }, [])
 
   /** 修改即保存（输入框防抖 400ms），主进程写入 userData/settings.json 并同步到插件 ctx.settings */
   function patch(p: Partial<Settings>, debounce = false) {
@@ -99,6 +103,35 @@ export function SettingsPage() {
           </div>
           <TestResult t={cloudTest} />
         </div>
+      </Card>
+
+      <Card className="mt-6 space-y-4">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-medium"><Sparkles size={15} className="text-brand-2" />高级 Agent 模式（DeepSeek Harness）</div>
+            <p className="mt-1 text-xs leading-5 text-zinc-500">
+              默认使用直连模式，稳定、无需额外组件。开启后改用 DeepSeek Harness 内核（多步规划更强，仍为预览版），出错时自动切回直连。重启应用后生效。
+            </p>
+          </div>
+          <button role="switch" aria-checked={Boolean(s.advancedAgent)} onClick={() => patch({ advancedAgent: !s.advancedAgent })}
+            className={clsx('relative mt-1 h-6 w-11 shrink-0 rounded-full transition', s.advancedAgent ? 'bg-gradient-to-r from-brand to-brand-2' : 'bg-white/10')}>
+            <span className={clsx('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all', s.advancedAgent ? 'left-[22px]' : 'left-0.5')} />
+          </button>
+        </div>
+        {s.advancedAgent && agent && !agent.dshInstalled && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+            <span>需要下载高级模式组件（目前体积较大，约 1 GB）。未安装前将自动使用直连模式。{installMsg && <span className="ml-1 text-amber-300/80">{installMsg}</span>}</span>
+            <Button variant="ghost" className="shrink-0" onClick={async () => { const r = await window.toolbox.agentStatus.installDsh(); setInstallMsg(r.ok ? '安装完成，重启后生效' : r.error) }}>
+              <Download size={14} />下载组件
+            </Button>
+          </div>
+        )}
+        {agent && (
+          <div className="flex items-center gap-2 text-xs text-zinc-500">
+            <StatusDot tone={agent.mode === 'compat' ? 'error' : 'ok'} />
+            当前内核：{agent.adapter === 'dsh' ? 'DeepSeek Harness' : '直连'}{agent.mode === 'compat' && `（${agent.message ?? '已切换到兼容模式'}）`}
+          </div>
+        )}
       </Card>
     </div>
   )

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Send, Bot, Trash2, AlertTriangle } from 'lucide-react'
+import { Send, Bot, Trash2, AlertTriangle, Info } from 'lucide-react'
 import { motion } from 'framer-motion'
 import { Markdown } from './Markdown'
 import { ToolCard, type ToolPart } from './ToolCard'
 import { AssetPreview } from './AssetPreview'
 import { isMock } from '../lib/mock'
 
-type Part = { kind: 'text'; text: string } | ToolPart | { kind: 'error'; text: string }
+type Part = { kind: 'text'; text: string } | ToolPart | { kind: 'error'; text: string } | { kind: 'notice'; text: string }
 type Msg = { id: string; role: 'user' | 'assistant'; parts: Part[]; local?: boolean }
 
 const uid = () => Math.random().toString(36).slice(2)
@@ -32,6 +32,10 @@ function applyEvent(parts: Part[], ev: any): Part[] {
       if (idx >= 0) next[idx] = { ...(next[idx] as ToolPart), output: ev.output, status: failed ? 'error' : 'done' }
       return next
     }
+    case 'fallback':
+      // 高级 Agent 内核出错，已自动切到直连：只提示一次
+      if (!next.some((p) => p.kind === 'notice')) next.push({ kind: 'notice', text: ev.message || '已切换到兼容模式' })
+      return next
     case 'error':
       next.push({ kind: 'error', text: ev.message })
       return next
@@ -109,6 +113,7 @@ export function AssistantPanel() {
             {m.role === 'user' ? (m.parts[0] as any).text : m.parts.length === 0 ? <Typing /> : m.parts.map((p, i) =>
               p.kind === 'text' ? <div key={i} className="select-text rounded-2xl rounded-tl-sm bg-white/5 px-3 py-2 text-zinc-200"><Markdown text={p.text} /></div>
                 : p.kind === 'tool' ? <ToolCard key={p.id} part={p} onOpenImage={(paths, index) => setPreview({ paths, index })} />
+                  : p.kind === 'notice' ? <div key={i} className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] text-amber-300"><Info size={12} />{p.text}</div>
                   : <div key={i} className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300"><AlertTriangle size={14} className="mt-0.5 shrink-0" />{p.text}</div>,
             )}
           </motion.div>

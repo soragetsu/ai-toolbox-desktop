@@ -9,7 +9,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 | --- | --- |
 | 桌面外壳 | Electron + electron-vite，无边框窗口 |
 | 前端 | React 18 + Tailwind + Framer Motion + Lucide |
-| Agent 内核 | DeepSeek Harness（经 `AgentCore` 封装），直连 DeepSeek API 兜底 |
+| Agent 内核 | `AgentCore` 封装：默认直连 DeepSeek API；可选「高级 Agent 模式」用 DeepSeek Harness（失败自动降级） |
 | 生图 / 生视频 | ComfyUI（本地显卡或云端集群） |
 | 剪辑 | FFmpeg（内置）+ 模板 |
 | 客服 | 本地知识库（BM25，后续可换向量库）+ DeepSeek |
@@ -43,7 +43,7 @@ pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音
 抖音获客的接口与权限见 [docs/DOUYIN.md](docs/DOUYIN.md)。
 
 生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
-切换 Agent 内核：`TOOLBOX_AGENT=dsh pnpm dev`。
+Agent 内核默认直连；设置页开启「高级 Agent 模式」且已安装 dsh 组件时使用 DeepSeek Harness（失败自动降级到直连），`TOOLBOX_AGENT=dsh|direct pnpm dev` 可强制指定；说明见 [docs/DSH.md](docs/DSH.md)，冒烟测试 `pnpm test:dsh`。
 
 ### 设置（侧边栏底部「设置」）
 

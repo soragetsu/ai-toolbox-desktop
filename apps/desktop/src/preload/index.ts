@@ -5,6 +5,20 @@ export interface Settings {
   imageMode: 'local' | 'cloud'
   comfyUrl: string
   cloudUrl: string
+  /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
+  advancedAgent: boolean
+}
+
+/** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
+export interface AgentStatusInfo {
+  adapter: string
+  mode: 'native' | 'compat'
+  reason?: string
+  message?: string
+  /** 设置里是否开启了高级模式 */
+  advancedAgent: boolean
+  /** dsh 组件是否已安装 */
+  dshInstalled: boolean
 }
 
 export interface Asset {
@@ -38,6 +52,16 @@ const api = {
       ipcRenderer.on(ch, listener)
       return ipcRenderer.invoke('agent:chat', id, messages)
     },
+  },
+  agentStatus: {
+    get: (): Promise<AgentStatusInfo> => ipcRenderer.invoke('agent:status'),
+    onChange(cb: (s: AgentStatusInfo) => void) {
+      const l = (_: unknown, s: AgentStatusInfo) => cb(s)
+      ipcRenderer.on('agent:status', l)
+      return () => { ipcRenderer.removeListener('agent:status', l) }
+    },
+    /** 下载并安装高级模式组件（预留接口，当前返回未开放） */
+    installDsh: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:installDsh'),
   },
   update: {
     status: () => ipcRenderer.invoke('update:status'),

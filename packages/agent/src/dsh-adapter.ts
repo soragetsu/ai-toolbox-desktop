@@ -1,68 +1,316 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import type { ToolDefinition } from '@toolbox/plugin-sdk'
+import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import type { AgentAdapter, AgentEvent, ChatMessage } from './core'
+import { DshRpcProcess } from './dsh/rpc'
+import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, type LlmUpstream } from './dsh/bridge'
 
 /**
- * DeepSeek Harness 适配器。
- * dsh 以子进程方式运行（`dsh web --no-open`），桌面端通过本地 HTTP 与之通信。
- * 我们的插件以 dsh 插件形式注册（见 docs/ARCHITECTURE.md 的“dsh 插件桥”）。
+ * DeepSeek Harness 适配器（调研结论见 docs/DSH.md）。
  *
- * 注意：dsh 仍在 developer preview，下方 endpoint 需按锁定版本的文档核对；
- * 版本号固定在 DSH_VERSION，升级前先跑回归。
+ * - dsh 不支持“作为库嵌入”：官方只把 `dsh --profile <name>` 当作应用入口，直接在进程内挂载插件
+ *   不属于受支持的启动方式；且 dsh 要求 Node ^22.19 || >=24，而 Electron 33 内置 Node 20。
+ *   所以以子进程运行 `dsh --profile sdk-minimal`，走官方 SDK 协议（stdio 换行分隔 JSON-RPC）。
+ * - 模型：patch 挂载 `@deepseek-ai/dsh-llm-pi-ai`，provider `toolbox` 指向宿主本地桥
+ *   （OpenAI 兼容），本地桥再经 ctx.cloud 转发到云端 /v1/llm/chat。
+ * - 工具：patch 挂载自动生成的 `toolbox-bridge` 插件，把 AgentCore 的全部 ToolPlugin.tools
+ *   注册进 ctx.tools；执行时回调本地桥，由宿主执行 ToolDefinition.run。
+ *
+ * dsh 仍在 developer preview，版本锁死在 DSH_VERSION；升级前先跑 `pnpm --filter @toolbox/agent test:dsh`。
  */
-export const DSH_VERSION = '0.0.0-pin-me'
+export const DSH_VERSION = '0.2.1-rc.2'
+/** dsh 运行时对 Node 的要求（package.json engines） */
+export const DSH_NODE_RANGE = '^22.19.0 || >=24.0.0'
 
 export interface DshOptions {
-  port?: number
-  /** dsh 可执行文件（打包时随应用内置），默认走 npx */
-  command?: string
-  args?: string[]
+  /** dsh 的 Harness home（会话、配置、生成的插件文件）。默认 `<dataDir>/dsh` */
+  home?: string
+  /** 会话工作目录，默认 ctx.dataDir */
+  workspace?: string
+  /** 运行 dsh 的 Node 可执行文件。默认：TOOLBOX_DSH_NODE → 非 Electron 时用当前 node → runtimeDirs 下的 node(.exe) → PATH 中的 node */
+  nodePath?: string
+  /** dsh 入口 bin.js。默认：TOOLBOX_DSH_ENTRY → runtimeDirs → 从本包解析 @deepseek-ai/dsh */
+  dshEntry?: string
+  /** 预置运行时目录（scripts/prepare-dsh-runtime.mjs 的产物，含 node_modules/ 与 node(.exe)） */
+  runtimeDirs?: string[]
+  /** 模型上游，默认经云端中转 */
+  llm?: LlmUpstream
+  model?: string
+  contextWindow?: number
+  maxTokens?: number
+  /** 系统提示词（dsh persona） */
+  systemPrompt?: string
+  /** 保留 dsh 内置 shell / 文件工具，默认 false */
+  builtinTools?: boolean
+  /** 单次工具调用超时，默认 30 分钟（生视频很慢） */
+  toolTimeoutMs?: number
+  /** 首次启动 + initialize 握手超时，默认 90s */
+  startTimeoutMs?: number
   env?: Record<string, string>
 }
 
+const DEFAULT_PERSONA =
+  '你是「AI 工具箱」里的营销助手，擅长电商带货文案、AI 生图 / 生视频、信息流剪辑、客服与获客。' +
+  '需要产出素材时调用提供的工具完成，回答使用简体中文，简洁直接。'
+
 export class DshAdapter implements AgentAdapter {
   readonly id = 'dsh'
-  private proc?: ChildProcess
-  private port: number
-  constructor(private opts: DshOptions = {}) {
-    this.port = opts.port ?? 3080
+  private rpc?: DshRpcProcess
+  private bridge: DshBridge
+  private tools: ToolDefinition[] = []
+  private toolKey = ''
+  private starting?: Promise<void>
+  private unhealthyListeners = new Set<(reason: string) => void>()
+  private stopping = false
+  /** user 消息序列指纹 → dsh 会话 id，用于把 AgentCore 的“全量历史”映射到 dsh 的有状态会话 */
+  private sessions = new Map<string, string>()
+
+  constructor(private ctx: PluginContext, private opts: DshOptions = {}) {
+    this.bridge = new DshBridge(ctx, opts.llm ?? { kind: 'cloud' })
   }
 
-  get baseUrl() {
-    return `http://127.0.0.1:${this.port}`
+  get model() {
+    return this.opts.model ?? 'deepseek-chat'
   }
 
-  async start() {
-    const cmd = this.opts.command ?? 'npx'
-    const args = this.opts.args ?? ['-y', `@deepseek-ai/dsh`, 'web', '--no-open']
-    this.proc = spawn(cmd, args, {
-      env: { ...process.env, PORT: String(this.port), ...this.opts.env },
-      stdio: 'pipe',
-      shell: process.platform === 'win32',
-    })
-    await this.waitReady()
+  /** 进程意外退出时通知（AgentCore 据此降级） */
+  onUnhealthy(l: (reason: string) => void) {
+    this.unhealthyListeners.add(l)
+    return () => this.unhealthyListeners.delete(l)
   }
 
-  private async waitReady(timeoutMs = 30_000) {
-    const t0 = Date.now()
-    while (Date.now() - t0 < timeoutMs) {
-      try {
-        const r = await fetch(this.baseUrl)
-        if (r.ok) return
-      } catch {}
-      await new Promise((r) => setTimeout(r, 500))
+  get healthy() {
+    return !!this.rpc?.alive
+  }
+
+  async start(tools: ToolDefinition[] = this.tools) {
+    this.tools = tools
+    this.bridge.setTools(tools)
+    this.toolKey = toolKeyOf(tools)
+    this.starting = this.boot()
+    try {
+      await this.starting
+    } catch (e) {
+      await this.teardown()
+      throw e
     }
-    throw new Error('DeepSeek Harness 启动超时')
+  }
+
+  private async boot() {
+    const home = resolve(this.opts.home ?? join(this.ctx.dataDir, 'dsh'))
+    const workspace = resolve(this.opts.workspace ?? this.ctx.dataDir)
+    mkdirSync(join(home, 'toolbox'), { recursive: true })
+    mkdirSync(workspace, { recursive: true })
+    const entry = this.resolveEntry()
+    const node = this.resolveNode()
+
+    await this.bridge.start()
+    const pluginPath = join(home, 'toolbox', 'toolbox-bridge.mjs')
+    const patchPath = join(home, 'toolbox', 'toolbox.cordis.patch.yml')
+    writeFileSync(pluginPath, BRIDGE_PLUGIN_SOURCE)
+    const patch = buildPatch({
+      bridgeUrl: this.bridge.url,
+      pluginPath,
+      tools: this.bridge.wireTools(),
+      model: this.model,
+      contextWindow: this.opts.contextWindow ?? 64_000,
+      maxTokens: this.opts.maxTokens ?? 8192,
+      toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
+      builtinTools: this.opts.builtinTools ?? false,
+    })
+    writeFileSync(patchPath, '# 由 @toolbox/agent 自动生成，每次启动覆盖\n' + JSON.stringify(patch, null, 2) + '\n')
+
+    const rpc = new DshRpcProcess({
+      command: node,
+      args: [entry, '--profile', 'sdk-minimal', '--patch', patchPath],
+      cwd: workspace,
+      env: {
+        ...process.env,
+        ...this.opts.env,
+        DSH_HOME: home,
+        DSH_SYSTEM_PROMPT: this.opts.systemPrompt ?? DEFAULT_PERSONA,
+        TOOLBOX_BRIDGE_KEY: this.bridge.secret,
+        // 防止宿主里的 ELECTRON_RUN_AS_NODE 等变量干扰独立 node
+        ELECTRON_RUN_AS_NODE: undefined,
+      },
+    })
+    this.rpc = rpc
+    rpc.start()
+    rpc.onExit((reason) => {
+      if (this.stopping || this.rpc !== rpc) return
+      for (const l of this.unhealthyListeners) l(reason)
+    })
+    await rpc.request('initialize', { cwd: workspace, provider: DSH_PROVIDER, model: this.model }, this.opts.startTimeoutMs ?? 90_000)
+  }
+
+  private resolveEntry(): string {
+    const fromDirs = (this.opts.runtimeDirs ?? []).map((d) => join(d, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js'))
+    const candidates = [this.opts.dshEntry, process.env.TOOLBOX_DSH_ENTRY, ...fromDirs].filter(Boolean) as string[]
+    for (const c of candidates) if (existsSync(c)) return checkVersion(c)
+    for (const base of [typeof __filename !== 'undefined' ? __filename : undefined, join(process.cwd(), 'package.json')]) {
+      if (!base) continue
+      try {
+        const pkg = createRequire(base).resolve('@deepseek-ai/dsh/package.json')
+        return checkVersion(join(dirname(pkg), 'lib', 'bin.js'))
+      } catch {}
+    }
+    throw new Error(`找不到 DeepSeek Harness 运行时（@deepseek-ai/dsh@${DSH_VERSION}），请先运行 pnpm --filter @toolbox/agent dsh:prepare`)
+  }
+
+  private resolveNode(): string {
+    const exe = process.platform === 'win32' ? 'node.exe' : 'node'
+    const candidates = [
+      this.opts.nodePath,
+      process.env.TOOLBOX_DSH_NODE,
+      process.versions.electron ? undefined : process.execPath,
+      ...(this.opts.runtimeDirs ?? []).map((d) => join(d, exe)),
+    ].filter((c): c is string => !!c && existsSync(c))
+    candidates.push('node') // 最后尝试 PATH
+    const tried: string[] = []
+    for (const c of candidates) {
+      const v = nodeVersion(c)
+      if (v && nodeSatisfies(v)) return c
+      tried.push(`${c}=${v ?? '不可用'}`)
+    }
+    throw new Error(`没有满足 ${DSH_NODE_RANGE} 的 Node 运行时（${tried.join('，')}）`)
   }
 
   async stop() {
-    this.proc?.kill()
+    this.stopping = true
+    await this.teardown()
+    this.stopping = false
   }
 
-  async chat(messages: ChatMessage[], _tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
-    // TODO(dsh): 按锁定版本的会话 API 实现流式对话；工具由 dsh 插件桥注册，无需在此传入。
-    onEvent({ type: 'error', message: 'DshAdapter.chat 尚未接入，请在设置中切换为直连模式' })
-    onEvent({ type: 'done' })
-    void messages
+  private async teardown() {
+    const rpc = this.rpc
+    this.rpc = undefined
+    this.sessions.clear()
+    await rpc?.close().catch(() => {})
+    await this.bridge.stop().catch(() => {})
   }
+
+  async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
+    try {
+      await this.starting?.catch(() => {})
+      // 工具集合变了（运行中又装了插件）就带着新工具重启 dsh
+      if (!this.rpc?.alive || toolKeyOf(tools) !== this.toolKey) {
+        await this.teardown()
+        await this.start(tools)
+      }
+      await this.runTurn(messages, onEvent)
+    } catch (e: any) {
+      onEvent({ type: 'error', message: String(e?.message ?? e) })
+    }
+    onEvent({ type: 'done' })
+  }
+
+  private async runTurn(messages: ChatMessage[], onEvent: (e: AgentEvent) => void) {
+    const rpc = this.rpc!
+    const users = messages.filter((m) => m.role === 'user').map((m) => m.content)
+    if (!users.length) throw new Error('没有用户消息')
+    const prevKey = JSON.stringify(users.slice(0, -1))
+    let sessionId = this.sessions.get(prevKey)
+    let text = users[users.length - 1]
+    if (!sessionId) {
+      sessionId = `toolbox-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      text = composeFirstPrompt(messages)
+    }
+    this.sessions.delete(prevKey)
+    this.sessions.set(JSON.stringify(users), sessionId)
+
+    const callNames = new Map<string, string>()
+    let failure: string | undefined
+    const off = rpc.onNotification((method, params) => {
+      if (method !== 'session.event' || params?.sessionId !== sessionId) return
+      const ev = params.event
+      switch (ev?.type) {
+        case 'assistant/message': {
+          for (const b of ev.data?.message?.content ?? []) if (b.type === 'text' && b.text) onEvent({ type: 'text', delta: b.text })
+          break
+        }
+        case 'tool/call': {
+          const name = this.bridge.originalName(ev.data.name)
+          callNames.set(ev.data.callId, name)
+          onEvent({ type: 'tool_call', name, input: safeParse(ev.data.arguments) })
+          break
+        }
+        case 'tool/result': {
+          const m = ev.data?.message ?? {}
+          const name = callNames.get(m.toolCallId) ?? 'unknown'
+          const raw = (m.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('')
+          const output = safeParse(raw)
+          onEvent({ type: 'tool_result', name, output: m.isError ? { error: raw } : output })
+          break
+        }
+        case 'turn/end': {
+          const r = ev.data?.reason
+          if (r && r.kind !== 'completed' && r.kind !== 'max-tokens') failure = describeReason(r)
+          break
+        }
+      }
+    })
+    try {
+      await rpc.request('session/prompt', { sessionId, contentBlocks: [{ type: 'text', text }] }, 30_000)
+      // session/wait 在会话空闲后返回；协议保证之前的通知先于响应到达
+      await rpc.request('session/wait', { sessionId })
+    } finally {
+      off()
+    }
+    if (failure) {
+      this.sessions.delete(JSON.stringify(users))
+      throw new Error(failure)
+    }
+  }
+}
+
+/** 新会话：把此前的历史（AgentCore 是无状态的全量历史）折叠进第一条提示 */
+function composeFirstPrompt(messages: ChatMessage[]) {
+  const last = [...messages].reverse().find((m) => m.role === 'user')!
+  const prior = messages.slice(0, messages.lastIndexOf(last)).filter((m) => m.role !== 'tool' && m.content)
+  if (!prior.length) return last.content
+  const label = { system: '系统', user: '用户', assistant: '助手', tool: '工具' } as const
+  const history = prior.map((m) => `【${label[m.role]}】${m.content}`).join('\n')
+  return `以下是此前的对话记录，供参考：\n${history}\n\n当前请求：\n${last.content}`
+}
+
+function describeReason(r: any) {
+  if (r.kind === 'error') return `DeepSeek Harness 会话出错：${r.error?.message ?? r.error?.code ?? 'unknown'}`
+  if (r.kind === 'aborted') return 'DeepSeek Harness 会话被中断'
+  if (r.kind === 'blocked') return 'DeepSeek Harness 会话被策略拦截'
+  return `DeepSeek Harness 会话异常结束：${r.kind}`
+}
+
+function safeParse(s: string) {
+  try {
+    return JSON.parse(s)
+  } catch {
+    return s
+  }
+}
+
+function toolKeyOf(tools: ToolDefinition[]) {
+  return tools.map((t) => toWireName(t.name)).sort().join(',')
+}
+
+function checkVersion(binJs: string) {
+  const pkg = join(dirname(binJs), '..', 'package.json')
+  const v = JSON.parse(readFileSync(pkg, 'utf8')).version
+  if (v !== DSH_VERSION) throw new Error(`DeepSeek Harness 版本不匹配：需要 ${DSH_VERSION}，找到 ${v}（${binJs}）`)
+  return binJs
+}
+
+function nodeVersion(cmd: string): string | undefined {
+  const r = spawnSync(cmd, ['-p', 'process.versions.node'], {
+    encoding: 'utf8',
+    timeout: 10_000,
+    windowsHide: true,
+  })
+  return r.status === 0 ? r.stdout.trim() : undefined
+}
+
+export function nodeSatisfies(v: string) {
+  const [maj, min] = v.split('.').map(Number)
+  return (maj === 22 && min >= 19) || maj >= 24
 }

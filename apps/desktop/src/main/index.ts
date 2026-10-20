@@ -1,6 +1,6 @@
 import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron'
 import { join } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
@@ -70,10 +70,37 @@ async function initCore() {
       return r.json()
     },
   }
-  const adapter = process.env.TOOLBOX_AGENT === 'dsh' ? new DshAdapter() : new DirectAdapter(ctx)
-  core = new AgentCore(adapter, ctx)
+  // Agent 内核：默认直连 DeepSeek（经云端中转）。
+  // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
+  // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
+  const direct = new DirectAdapter(ctx)
+  const dshDirs = dshRuntimeDirs()
+  const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
+  core = useDsh
+    ? new AgentCore(
+        new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs }),
+        ctx,
+        { fallback: direct },
+      )
+    : new AgentCore(direct, ctx)
+  core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
   await core.start().catch((e) => console.error('Agent 启动失败', e))
+}
+
+/** dsh 运行时候选目录：用户下载的组件 → 安装包内置（可选打包 dist:win:dsh）→ 开发时的 packages/agent */
+function dshRuntimeDirs() {
+  const dirs = [join(app.getPath('userData'), 'components', 'dsh')]
+  if (app.isPackaged) dirs.push(join(process.resourcesPath, 'bin', 'dsh'))
+  else dirs.push(join(app.getAppPath(), 'resources', 'bin', 'dsh'), join(app.getAppPath(), '..', '..', 'packages', 'agent'))
+  return dirs
+}
+function dshInstalled(dirs = dshRuntimeDirs()) {
+  return dirs.some((d) => existsSync(join(d, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')))
+}
+function agentStatus() {
+  const s = core?.status ?? { adapter: 'direct', mode: 'native' as const }
+  return { ...s, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled() }
 }
 
 registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787', () => win)
@@ -102,6 +129,9 @@ ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
 ipcMain.handle('assets:list', (_e, opts?: { kind?: 'image' | 'video'; limit?: number }) => listAssets(dataDir, opts))
 ipcMain.handle('assets:reveal', (_e, p: string) => revealAsset(dataDir, p))
 ipcMain.handle('assets:copy', (_e, p: string) => copyAsset(dataDir, p))
+ipcMain.handle('agent:status', () => agentStatus())
+// TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
+ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
 ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
   await core.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev))
 })

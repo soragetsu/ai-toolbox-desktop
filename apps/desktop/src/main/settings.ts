@@ -10,6 +10,8 @@ export interface UserSettings {
   comfyUrl: string
   /** 云端服务地址（账号积分、LLM 中转、云端生图） */
   cloudUrl: string
+  /** 高级 Agent 模式（DeepSeek Harness）：需额外下载组件，未安装时自动走直连。重启后生效 */
+  advancedAgent: boolean
   [key: string]: unknown
 }
 
@@ -17,6 +19,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   imageMode: 'local',
   comfyUrl: 'http://127.0.0.1:8188',
   cloudUrl: process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787',
+  advancedAgent: false,
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')
@@ -45,5 +48,6 @@ export function sanitizePatch(patch: Record<string, unknown>): Partial<UserSetti
   if (patch.imageMode === 'local' || patch.imageMode === 'cloud') out.imageMode = patch.imageMode
   if (typeof patch.comfyUrl === 'string') out.comfyUrl = trimUrl(patch.comfyUrl) || DEFAULT_SETTINGS.comfyUrl
   if (typeof patch.cloudUrl === 'string') out.cloudUrl = trimUrl(patch.cloudUrl) || DEFAULT_SETTINGS.cloudUrl
+  if (typeof patch.advancedAgent === 'boolean') out.advancedAgent = patch.advancedAgent
   return out
 }

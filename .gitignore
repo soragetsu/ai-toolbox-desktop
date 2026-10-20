@@ -9,3 +9,4 @@ release/
 # 内置二进制由 CI 下载，不入库
 apps/desktop/resources/bin/*
 !apps/desktop/resources/bin/.gitkeep
+apps/desktop/resources/bin/dsh/
