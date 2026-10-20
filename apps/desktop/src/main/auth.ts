@@ -10,7 +10,8 @@ import { join } from 'node:path'
  */
 export interface AccountUser { id: number; phone: string | null; email: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
 
-let server = ''
+/** 云端地址取自设置页（可随时修改） */
+let server: () => string = () => ''
 let token: string | null = null
 let user: AccountUser | null = null
 let getWin: () => BrowserWindow | undefined = () => undefined
@@ -71,7 +72,7 @@ export function trackResponse(r: Response) {
 async function call(path: string, body?: unknown, auth = true) {
   let r: Response
   try {
-    r = await fetch(`${server}${path}`, {
+    r = await fetch(`${server()}${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', ...(auth && token ? { authorization: `Bearer ${token}` } : {}) },
       body: JSON.stringify(body ?? {}),
@@ -92,8 +93,8 @@ async function refreshMe() {
   return j.user as AccountUser
 }
 
-export function registerAuthIpc(serverUrl: string, win: () => BrowserWindow | undefined) {
-  server = serverUrl
+export function registerAuthIpc(serverUrl: string | (() => string), win: () => BrowserWindow | undefined) {
+  server = typeof serverUrl === 'function' ? serverUrl : () => serverUrl
   getWin = win
 
   ipcMain.handle('auth:state', async () => {

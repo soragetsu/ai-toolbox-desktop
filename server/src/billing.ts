@@ -13,6 +13,9 @@ export const DEFAULT_PRICING: Pricing = {
   'llm.chat': { per1kTokens: 1, min: 1, maxOutputTokens: 1024 },
   'image.generate': { perCall: 10 },
   'video.generate': { perCall: 50 },
+  /** 云端 ComfyUI 中转：图片按张、视频按次 */
+  'comfy.image': { perCall: 2 },
+  'comfy.video': { perCall: 20 },
 }
 
 export class BillingError extends Error {

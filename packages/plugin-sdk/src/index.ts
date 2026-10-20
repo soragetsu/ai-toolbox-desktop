@@ -25,6 +25,11 @@ export interface PluginContext {
   settings: Record<string, any>
   /** 调用云端中转（自动带上登录令牌） */
   cloud(path: string, body?: unknown): Promise<any>
+  /**
+   * 调用云端中转并返回原始 Response（自动带上登录令牌），用于 SSE 流式、二进制下载等场景。
+   * 可选：旧宿主没有实现时插件应回退到 cloud()。
+   */
+  cloudFetch?(path: string, init?: RequestInit): Promise<Response>
 }
 
 export interface ToolPlugin {

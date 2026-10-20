@@ -4,17 +4,17 @@
  */
 export type WorkflowId = 'txt2img' | 'txt2video' | 'img2video'
 
-const seed = () => Math.floor(Math.random() * 2 ** 32)
+export const randomSeed = () => Math.floor(Math.random() * 2 ** 32)
 
 export const WORKFLOWS: Record<WorkflowId, (i: any) => Record<string, unknown>> = {
   txt2img: (i) => ({
     '4': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: i.ckpt ?? 'sd_xl_base_1.0.safetensors' } },
     '5': { class_type: 'EmptyLatentImage', inputs: { width: i.width ?? 1024, height: i.height ?? 1024, batch_size: i.count ?? 1 } },
     '6': { class_type: 'CLIPTextEncode', inputs: { text: i.prompt, clip: ['4', 1] } },
-    '7': { class_type: 'CLIPTextEncode', inputs: { text: i.negative ?? 'lowres, blurry, watermark', clip: ['4', 1] } },
+    '7': { class_type: 'CLIPTextEncode', inputs: { text: i.negative || 'lowres, blurry, watermark', clip: ['4', 1] } },
     '3': {
       class_type: 'KSampler',
-      inputs: { seed: seed(), steps: 28, cfg: 6.5, sampler_name: 'dpmpp_2m', scheduler: 'karras', denoise: 1,
+      inputs: { seed: i.seed ?? randomSeed(), steps: i.steps ?? 28, cfg: 6.5, sampler_name: 'dpmpp_2m', scheduler: 'karras', denoise: 1,
         model: ['4', 0], positive: ['6', 0], negative: ['7', 0], latent_image: ['5', 0] },
     },
     '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },

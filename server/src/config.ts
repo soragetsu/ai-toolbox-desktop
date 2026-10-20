@@ -30,6 +30,8 @@ export interface Config {
   imageApiKey: string
   videoApiUrl: string
   videoApiKey: string
+  /** 云端 ComfyUI 集群地址（/v1/comfy/* 中转），为空则返回 503 */
+  comfyCloudUrl: string
   pricing: Pricing
   douyin: DouyinConfig
   /** 后台定时刷新抖音 token 的间隔，0 表示关闭 */
@@ -51,12 +53,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     adminToken: env.ADMIN_TOKEN ?? '',
     maxDevices: num(env.MAX_DEVICES, 2),
     signupBonus: num(env.SIGNUP_BONUS, 0),
-    deepseekUrl: env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com',
+    deepseekUrl: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
     deepseekKey: env.DEEPSEEK_API_KEY ?? '',
     imageApiUrl: env.IMAGE_API_URL ?? '',
     imageApiKey: env.IMAGE_API_KEY ?? '',
     videoApiUrl: env.VIDEO_API_URL ?? '',
     videoApiKey: env.VIDEO_API_KEY ?? '',
+    comfyCloudUrl: (env.COMFY_CLOUD_URL ?? '').replace(/\/+$/, ''),
     pricing,
     douyin: {
       clientKey: env.DOUYIN_CLIENT_KEY ?? '',

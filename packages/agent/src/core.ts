@@ -11,8 +11,8 @@ export interface ChatMessage {
 
 export type AgentEvent =
   | { type: 'text'; delta: string }
-  | { type: 'tool_call'; name: string; input: unknown }
-  | { type: 'tool_result'; name: string; output: unknown }
+  | { type: 'tool_call'; id?: string; name: string; input: unknown }
+  | { type: 'tool_result'; id?: string; name: string; output: unknown; error?: boolean }
   | { type: 'error'; message: string }
   | { type: 'done' }
 

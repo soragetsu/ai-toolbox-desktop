@@ -7,7 +7,9 @@
   "scripts": {
     "dev": "node --env-file-if-exists=../.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch --import tsx src/index.ts",
     "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --import tsx src/index.ts",
+    "mock": "tsx src/dev-mocks.ts",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
+    "e2e": "node --disable-warning=ExperimentalWarning --import tsx scripts/e2e-assistant.ts",
     "typecheck": "tsc -p ."
   },
   "dependencies": { "fastify": "^5.0.0", "tsx": "^4.19.0" },

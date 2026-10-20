@@ -14,7 +14,7 @@ export function AccountBadge() {
   if (!user) return null
   return (
     <>
-      <button onClick={() => setOpen(true)} className="mt-auto rounded-xl border border-line p-3 text-left text-xs text-zinc-400 transition hover:bg-white/5">
+      <button onClick={() => setOpen(true)} className="mt-1 rounded-xl border border-line p-3 text-left text-xs text-zinc-400 transition hover:bg-white/5">
         <div className="flex items-center justify-between">
           <span>剩余积分</span>
           {user.vip && <span className="flex items-center gap-1 text-amber-300"><Crown size={12} />会员</span>}

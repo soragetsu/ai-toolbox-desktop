@@ -32,7 +32,7 @@ server/           云端服务
 ## 开发
 
 ```bash
-pnpm install
+ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install   # CI / 无需运行 Electron 时可跳过二进制下载
 cp .env.example .env        # 填 DEEPSEEK_API_KEY
 pnpm server                 # 终端 1：云端服务 :8787
 pnpm dev                    # 终端 2：桌面端
@@ -44,6 +44,49 @@ pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音
 
 生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
 切换 Agent 内核：`TOOLBOX_AGENT=dsh pnpm dev`。
+
+### 设置（侧边栏底部「设置」）
+
+| 项 | 说明 |
+| --- | --- |
+| 生图模式 | **本地 ComfyUI**（本机显卡）或 **云端算力**（经 server `/v1/comfy/*` 中转到 `COMFY_CLOUD_URL`，按张扣积分） |
+| ComfyUI 地址 | 默认 `http://127.0.0.1:8188`，「测试连接」会调用 `ComfyClient.health`（`/system_stats`）并显示显卡与显存 |
+| 云端服务地址 | 默认 `http://127.0.0.1:8787`（或 `TOOLBOX_SERVER_URL`），登录、AI 助手、积分、云端生图都走这里 |
+
+设置修改后自动保存到 `userData/settings.json`（主进程读写，IPC：`settings:get / settings:set`），并原地同步到插件的 `ctx.settings`，**无需重启即生效**。
+
+### AI 助手
+
+- `DirectAdapter` 以 SSE 流式（`stream: true`）调用 `/v1/llm/chat`，server 原样透传 DeepSeek 的 `data:` 帧（同样先预扣积分，结束后按最后的 `usage` 帧多退少补，没有 usage 时按输出估算；客户端断开会中止上游）；逐 token 推送 `text` 事件，分片的 `tool_calls` 按 index 拼接。
+- 助手面板把同一轮回复增量拼接到一条消息里，支持基础 Markdown（标题、列表、粗斜体、代码、链接、引用），工具调用以卡片展示：工具名、参数、结果摘要、执行进度和生成图片的缩略图（点击放大）。
+
+### AI 生图
+
+- 画面描述 + 风格预设（电商主图、极简海报、国潮插画、写实摄影…一键追加/取消）、比例、数量、种子（随机 / 锁定复现）、可折叠的负面提示词。
+- 进度条接 `task:progress`（排队中 → 生成中 → 下载结果）。
+- 生成历史 / 素材库：读取 `dataDir/assets/<任务ID>/`（每次生成附带 `meta.json` 记录提示词与种子），按时间倒序网格展示；点击放大预览，支持复制图片、在文件夹中显示、复用参数，←/→ 切换、Esc 关闭。AI 助手生成的图片也会自动出现在这里。
+- 图片统一经主进程注册的 `toolbox-asset://` 自定义协议加载（只允许访问素材库目录），不依赖 `file://`。
+
+### 没有 Key / 没有显卡时联调
+
+```bash
+pnpm --filter @toolbox/server mock   # Mock DeepSeek :9701（支持流式 + 工具调用）、Mock ComfyUI :9702
+DEEPSEEK_API_KEY=mock DEEPSEEK_BASE_URL=http://127.0.0.1:9701 COMFY_CLOUD_URL=http://127.0.0.1:9702 SIGNUP_BONUS=1000 pnpm server
+pnpm dev                             # 设置页把 ComfyUI 地址改成 http://127.0.0.1:9702
+pnpm --filter @toolbox/server e2e    # 端到端自测：注册/登录拿 JWT → 流式 → 工具调用 → 生图（本地 + 云端模式）→ 素材库 → 计费流水
+```
+
+### 浏览器预览 / 截图
+
+渲染层在浏览器里没有 `window.toolbox` 时会自动注入 mock（假数据、假生图、假流式对话），不会白屏：
+
+```bash
+pnpm build && cd apps/desktop/out/renderer && python3 -m http.server 5181
+# 页面路由同步在 hash：#/home  #/image  #/settings；加 ?demo 自动演示一轮助手对话
+chromium --headless --window-size=1360,860 --screenshot=shot.png "http://127.0.0.1:5181/?demo#/image"
+```
+
+无头 / 自动化环境、系统开启「减少动态效果」或 URL 带 `?noanim` 时会跳过 framer-motion 入场动画，首屏也以 `initial={false}` 直接渲染最终状态，避免动画未执行时内容停在 `opacity: 0`。
 
 ## 打包 exe
 
@@ -58,7 +101,9 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 ## 路线图
 
 - [x] 骨架：外壳、设计规范、插件体系、AgentCore、云端积分
-- [ ] 生图：工作流模板库、本地/云端切换、素材库
+- [x] AI 助手：流式输出、Markdown、工具调用卡片
+- [x] 生图：本地/云端切换、设置页、素材库、风格预设、种子
+- [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
 - [ ] 生视频：导出 Wan / HunyuanVideo 工作流；商用 API 兜底
 - [ ] 剪辑：拖拽导入、ASR 字幕、TTS 配音、模板
 - [ ] 客服：向量检索、渠道接入
