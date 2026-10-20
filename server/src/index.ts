@@ -8,7 +8,7 @@ import Fastify from 'fastify'
  * 4. 版本更新信息
  */
 const app = Fastify({ logger: true })
-const DEEPSEEK = 'https://api.deepseek.com'
+const DEEPSEEK = process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com'
 
 // --- 简易内存积分（MVP；上线换数据库） ---
 const credits = new Map<string, number>([['demo-token', 1000]])
@@ -30,14 +30,62 @@ const charge = (token: string, n: number) => {
 app.get('/health', async () => ({ ok: true }))
 app.get('/v1/me', async (req) => ({ credits: credits.get((req as any).token) }))
 
-app.post('/v1/llm/chat', async (req) => {
+app.post('/v1/llm/chat', async (req, reply) => {
+  if (!process.env.DEEPSEEK_API_KEY) return reply.code(503).send({ error: '服务端未配置 DEEPSEEK_API_KEY' })
   charge((req as any).token, 1)
+  const body = (req.body ?? {}) as Record<string, any>
+  const ac = new AbortController()
+  // 客户端断开时中止上游请求，避免白白消耗 token
+  reply.raw.on('close', () => ac.abort())
   const r = await fetch(`${DEEPSEEK}/chat/completions`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
-    body: JSON.stringify(req.body),
+    body: JSON.stringify(body),
+    signal: ac.signal,
   })
+  if (!r.ok) return reply.code(r.status).send({ error: `DeepSeek ${r.status}: ${await r.text()}` })
+  if (body.stream && r.body) {
+    // SSE 透传：原样转发上游 data: 帧
+    reply.raw.writeHead(200, {
+      'content-type': 'text/event-stream; charset=utf-8',
+      'cache-control': 'no-cache, no-transform',
+      connection: 'keep-alive',
+      'x-accel-buffering': 'no',
+    })
+    reply.hijack()
+    try {
+      for await (const chunk of r.body as any as AsyncIterable<Uint8Array>) reply.raw.write(chunk)
+    } catch (e) {
+      if (!ac.signal.aborted) reply.raw.write(`data: ${JSON.stringify({ error: { message: String(e) } })}\n\n`)
+    }
+    reply.raw.end()
+    return reply
+  }
   return r.json()
+})
+
+// --- 云端 ComfyUI 中转：桌面端“云端生图”模式把 ComfyUI 请求发到这里，鉴权扣费后转发到集群 ---
+const COMFY = process.env.COMFY_CLOUD_URL ?? 'http://127.0.0.1:8188'
+app.all('/v1/comfy/*', async (req, reply) => {
+  const sub = req.url.replace(/^\/v1\/comfy/, '')
+  if (!/^\/(prompt|history|view|queue|system_stats)\b/.test(sub)) return reply.code(404).send({ error: '不支持的 ComfyUI 接口' })
+  if (req.method === 'POST' && sub.startsWith('/prompt')) {
+    // 按批量张数计费：每张 2 积分
+    const latent = Object.values(((req.body as any)?.prompt ?? {}) as Record<string, any>).find((n) => n?.class_type === 'EmptyLatentImage')
+    charge((req as any).token, 2 * Number(latent?.inputs?.batch_size ?? 1))
+  }
+  let r: Response
+  try {
+    r = await fetch(`${COMFY}${sub}`, {
+      method: req.method,
+      headers: req.method === 'POST' ? { 'content-type': 'application/json' } : undefined,
+      body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : undefined,
+    })
+  } catch (e) {
+    return reply.code(502).send({ error: `云端 ComfyUI 不可用：${String(e)}` })
+  }
+  reply.code(r.status).header('content-type', r.headers.get('content-type') ?? 'application/octet-stream')
+  return reply.send(Buffer.from(await r.arrayBuffer()))
 })
 
 // 抖音开放平台事件回调（评论、私信等），需在开放平台控制台配置此地址
