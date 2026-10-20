@@ -1,6 +1,7 @@
 import { motion } from 'framer-motion'
 import { LayoutGrid, Image, Clapperboard, Scissors, Headset, Magnet } from 'lucide-react'
 import clsx from 'clsx'
+import { AccountBadge } from './AccountBadge'
 
 export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads'
 const ITEMS: { id: PageId; label: string; icon: any }[] = [
@@ -23,9 +24,7 @@ export function Sidebar({ current, onChange }: { current: PageId; onChange: (p: 
           <span className="relative">{label}</span>
         </button>
       ))}
-      <div className="mt-auto rounded-xl border border-line p-3 text-xs text-zinc-400">
-        剩余积分 <span className="grad-text text-base font-semibold">1,000</span>
-      </div>
+      <AccountBadge />
     </nav>
   )
 }

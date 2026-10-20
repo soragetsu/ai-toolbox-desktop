@@ -7,11 +7,11 @@ import imagePlugin from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import { getToken, registerAuthIpc, trackResponse } from './auth'
 
 const SERVER = process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787'
 let win: BrowserWindow
 let core: AgentCore
-let token = 'demo-token' // TODO: 登录后由 server 下发并安全存储（safeStorage）
 
 function createWindow() {
   win = new BrowserWindow({
@@ -45,9 +45,10 @@ async function initCore() {
     cloud: async (path, body) => {
       const r = await fetch(`${SERVER}${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${getToken()}` },
         body: JSON.stringify(body ?? {}),
       })
+      trackResponse(r)
       if (!r.ok) throw new Error(`云端错误 ${r.status}: ${await r.text()}`)
       return r.json()
     },
@@ -58,6 +59,7 @@ async function initCore() {
   await core.start().catch((e) => console.error('Agent 启动失败', e))
 }
 
+registerAuthIpc(SERVER, () => win)
 ipcMain.handle('win:minimize', () => win.minimize())
 ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
 ipcMain.handle('win:close', () => win.close())
