@@ -3,7 +3,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test:dsh": "tsx scripts/dsh-smoke.ts",
-    "dsh:prepare": "node scripts/prepare-dsh-runtime.mjs"
+    "dsh:prepare": "node scripts/prepare-dsh-runtime.mjs",
+    "dsh:prepare:win": "node scripts/prepare-dsh-runtime.mjs --platform win32 --arch x64 --node"
   },
   "dependencies": {
     "@toolbox/plugin-sdk": "workspace:*",

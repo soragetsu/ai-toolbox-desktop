@@ -160,7 +160,7 @@ try {
   console.log('  events:', JSON.stringify(ev4).slice(0, 600))
   assert(ev4.some((e) => e.type === 'fallback'), '会话出错时发出 fallback 事件')
   assert(textOf(ev4).includes('图片已生成') && ev4.at(-1)?.type === 'done', 'DirectAdapter 重跑成功')
-  assert(core4.status.mode === 'compat', '之后保持兼容模式')
+  assert((core4.status as { mode: string }).mode === 'compat', '之后保持兼容模式')
   console.log('\n全部通过 ✅')
 } catch (e) {
   console.error(e)
