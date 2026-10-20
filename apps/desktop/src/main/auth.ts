@@ -10,6 +10,35 @@ import { join } from 'node:path'
  */
 export interface AccountUser { id: number; phone: string | null; email: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
 
+/**
+ * 离线 / 本地体验模式：不连接云端服务也能进入主界面测试本地功能（本地 ComfyUI、FFmpeg 剪辑、知识库等）。
+ * - 登录页点「离线体验」进入，选择保存在 userData/offline.flag，下次启动直接进入；退出登录即清除。
+ * - 环境变量 TOOLBOX_OFFLINE=1 或启动参数 --offline 强制离线（不可在界面退出）。
+ * - 离线时所有云端调用（AI 助手、积分、卡密、云端生图/生视频、抖音获客）直接抛出 OFFLINE_ERROR，不会发起请求。
+ */
+export const OFFLINE_USER: AccountUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+export const OFFLINE_ERROR = '离线体验模式下不可用：该功能需要连接云端服务。请退出离线体验并登录，或在「设置 → 云端服务」中配置服务器地址'
+export const offlineForced = () => process.env.TOOLBOX_OFFLINE === '1' || process.env.TOOLBOX_OFFLINE === 'true' || process.argv.includes('--offline')
+let offlineChosen: boolean | null = null
+const offlineFile = () => join(app.getPath('userData'), 'offline.flag')
+export function isOffline(): boolean {
+  if (offlineForced()) return true
+  if (offlineChosen === null && app.isReady()) offlineChosen = existsSync(offlineFile())
+  return Boolean(offlineChosen)
+}
+function setOffline(on: boolean) {
+  offlineChosen = on
+  try {
+    if (on) writeFileSync(offlineFile(), String(Date.now()))
+    else rmSync(offlineFile(), { force: true })
+  } catch (e) {
+    console.error('保存离线模式失败', e)
+  }
+}
+/** 发给渲染进程的登录态 */
+const authState = () =>
+  isOffline() ? { loggedIn: true, user: OFFLINE_USER, localMode: true, forced: offlineForced() } : { loggedIn: !!token, user, localMode: false }
+
 /** 云端地址取自设置页（可随时修改） */
 let server: () => string = () => ''
 let token: string | null = null
@@ -52,7 +81,7 @@ export const getToken = () => (loadToken(), token ?? '')
 
 function setUser(u: AccountUser | null) {
   user = u
-  emit('auth:changed', { loggedIn: !!token, user })
+  emit('auth:changed', authState())
 }
 
 /** 每次云端调用后调用：同步积分余额，令牌失效时回到登录页 */
@@ -70,6 +99,7 @@ export function trackResponse(r: Response) {
 }
 
 async function call(path: string, body?: unknown, auth = true) {
+  if (isOffline()) throw new Error(OFFLINE_ERROR)
   let r: Response
   try {
     r = await fetch(`${server()}${path}`, {
@@ -78,7 +108,7 @@ async function call(path: string, body?: unknown, auth = true) {
       body: JSON.stringify(body ?? {}),
     })
   } catch {
-    throw new Error('无法连接云端服务，请检查网络')
+    throw new Error(`无法连接云端服务（${server() || '未配置地址'}），请检查网络或服务器地址`)
   }
   if (auth) trackResponse(r)
   const j: any = await r.json().catch(() => ({}))
@@ -99,6 +129,7 @@ export function registerAuthIpc(serverUrl: string | (() => string), win: () => B
 
   ipcMain.handle('auth:state', async () => {
     loadToken()
+    if (isOffline()) return authState()
     if (!token) return { loggedIn: false, user: null }
     try {
       return { loggedIn: true, user: await refreshMe() }
@@ -122,7 +153,17 @@ export function registerAuthIpc(serverUrl: string | (() => string), win: () => B
     setUser(r.user)
     return r.user as AccountUser
   })
+  ipcMain.handle('auth:enterOffline', () => {
+    setOffline(true)
+    emit('auth:changed', authState())
+    return authState()
+  })
   ipcMain.handle('auth:logout', async () => {
+    if (isOffline()) {
+      if (offlineForced()) throw new Error('已通过 TOOLBOX_OFFLINE=1 / --offline 强制离线，去掉后重启即可登录')
+      setOffline(false)
+      return emit('auth:changed', authState())
+    }
     await call('/v1/auth/logout').catch(() => {})
     saveToken(null)
     setUser(null)
@@ -132,6 +173,6 @@ export function registerAuthIpc(serverUrl: string | (() => string), win: () => B
     setUser(r.user)
     return r
   })
-  ipcMain.handle('auth:me', () => refreshMe())
-  ipcMain.handle('auth:ledger', (_e, limit = 20) => call('/v1/credits/ledger', { limit }))
+  ipcMain.handle('auth:me', () => (isOffline() ? OFFLINE_USER : refreshMe()))
+  ipcMain.handle('auth:ledger', (_e, limit = 20) => (isOffline() ? { balance: 0, items: [] } : call('/v1/credits/ledger', { limit })))
 }

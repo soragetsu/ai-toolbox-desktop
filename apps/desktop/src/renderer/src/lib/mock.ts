@@ -64,12 +64,15 @@ export function installMock() {
     return { images, seed }
   }
 
-  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页
-  const authSubs = new Set<(s: { loggedIn: boolean; user: any }) => void>()
+  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页，带 ?offline 时直接进入离线体验模式
+  const authSubs = new Set<(s: { loggedIn: boolean; user: any; localMode?: boolean }) => void>()
   const creditSubs = new Set<(c: number) => void>()
   const mockUser = { id: 1, phone: '13800138000', email: null, credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
   let user: typeof mockUser | null = new URLSearchParams(location.search).has('login') ? null : { ...mockUser }
-  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f({ loggedIn: !!u, user: u })) }
+  const offlineUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+  let localMode = new URLSearchParams(location.search).has('offline')
+  const authState = () => (localMode ? { loggedIn: true, user: offlineUser, localMode: true } : { loggedIn: !!user, user, localMode: false })
+  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f(authState())) }
   const ledger = [
     { id: 3, delta: -2, balance: 1000, kind: 'charge', sku: 'llm.chat', note: '预扣 ≈1200 tokens', created_at: now - 600_000 },
     { id: 2, delta: 1002, balance: 1002, kind: 'redeem', sku: null, note: '积分卡', created_at: now - 3_600_000 },
@@ -80,12 +83,13 @@ export function installMock() {
   const api: ToolboxApi & { __mock: true } = {
     __mock: true,
     auth: {
-      state: async () => ({ loggedIn: !!user, user }),
+      state: async () => authState(),
+      enterOffline: async () => { localMode = true; setUser(null); return authState() },
       login: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
       register: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
-      logout: async () => setUser(null),
+      logout: async () => { localMode = false; setUser(null) },
       redeem: async () => { await sleep(300); throw new Error('浏览器预览模式不支持兑换卡密') },
-      me: async () => user,
+      me: async () => (localMode ? offlineUser : user),
       ledger: async () => ({ balance: user?.credits ?? 0, items: ledger }),
       onChange: (cb: any) => unsub(authSubs, cb),
       onCredits: (cb: any) => unsub(creditSubs, cb),
@@ -109,6 +113,10 @@ export function installMock() {
     },
     agent: {
       async chat(messages: any[], onEvent: (e: any) => void) {
+        if (localMode) {
+          onEvent({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务才能对话。' })
+          return onEvent({ type: 'done' })
+        }
         const last = String(messages[messages.length - 1]?.content ?? '')
         const stream = async (text: string) => {
           for (const ch of text.match(/.{1,3}/gsu) ?? []) {

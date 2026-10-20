@@ -1,17 +1,30 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Crown, LogOut, Ticket, X } from 'lucide-react'
+import { Crown, LogOut, Ticket, WifiOff, X } from 'lucide-react'
 import type { LedgerItem } from '../../../preload/auth'
 import { Button, inputCls } from './ui'
 import { errMsg, useAccount } from '../lib/account'
+
+/** 弹窗渲染到 body：侧边栏的 backdrop-filter 会让 fixed 定位相对侧边栏，导致弹窗被裁切 */
+const Portal = ({ children }: { children: ReactNode }) => createPortal(children, document.body)
 
 const KIND: Record<string, string> = { charge: '消费', refund: '退还', redeem: '卡密兑换', admin: '人工调整', bonus: '赠送' }
 
 /** 侧边栏底部：真实积分余额；点击打开卡密兑换 / 流水 / 退出 */
 export function AccountBadge() {
-  const { user, logout } = useAccount()
+  const { user, logout, localMode } = useAccount()
   const [open, setOpen] = useState(false)
   if (!user) return null
+  if (localMode) return (
+    <>
+      <button onClick={() => setOpen(true)} className="mt-1 rounded-xl border border-line p-3 text-left text-xs text-zinc-400 transition hover:bg-white/5" data-testid="offline-badge">
+        <div className="flex items-center gap-1 text-amber-300"><WifiOff size={12} />离线体验模式</div>
+        <div className="mt-1 text-[11px] text-zinc-500">未连接云端 · 积分与 AI 助手不可用</div>
+      </button>
+      <Portal><AnimatePresence>{open && <OfflineDialog onClose={() => setOpen(false)} onLogout={logout} />}</AnimatePresence></Portal>
+    </>
+  )
   return (
     <>
       <button onClick={() => setOpen(true)} className="mt-1 rounded-xl border border-line p-3 text-left text-xs text-zinc-400 transition hover:bg-white/5">
@@ -22,7 +35,7 @@ export function AccountBadge() {
         <span className="grad-text text-base font-semibold">{user.credits.toLocaleString()}</span>
         <div className="mt-1 truncate text-[11px] text-zinc-500">{user.phone ?? user.email}</div>
       </button>
-      <AnimatePresence>{open && <AccountDialog onClose={() => setOpen(false)} onLogout={logout} />}</AnimatePresence>
+      <Portal><AnimatePresence>{open && <AccountDialog onClose={() => setOpen(false)} onLogout={logout} />}</AnimatePresence></Portal>
     </>
   )
 }
@@ -82,6 +95,34 @@ function AccountDialog({ onClose, onLogout }: { onClose: () => void; onLogout: (
         </div>
 
         <Button variant="ghost" className="mt-5 w-full" onClick={async () => { await onLogout(); onClose() }}><LogOut size={14} />退出登录（解绑本设备）</Button>
+      </motion.div>
+    </motion.div>
+  )
+}
+
+/** 离线体验模式的账号菜单：说明不可用的功能，提供退出离线体验（回到登录页） */
+function OfflineDialog({ onClose, onLogout }: { onClose: () => void; onLogout: () => Promise<void> }) {
+  const { forced } = useAccount()
+  const [err, setErr] = useState('')
+  return (
+    <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 grid place-items-center bg-black/50 backdrop-blur-sm" onClick={onClose}>
+      <motion.div initial={{ scale: 0.96, y: 8 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.96, y: 8 }} onClick={(e) => e.stopPropagation()}
+        className="glass w-[440px] rounded-xl2 bg-bg/80 p-6">
+        <div className="flex items-start justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-lg font-semibold"><WifiOff size={16} className="text-amber-300" />离线体验模式</div>
+            <div className="mt-1 text-xs text-zinc-400">本地假账号，未连接云端服务</div>
+          </div>
+          <button onClick={onClose} className="rounded-md p-1 text-zinc-400 hover:bg-white/10"><X size={16} /></button>
+        </div>
+        <div className="mt-5 space-y-2 text-xs leading-5 text-zinc-300">
+          <div><span className="text-emerald-400">可用：</span>AI 生图 / 生视频（本地 ComfyUI）、信息流剪辑（FFmpeg）、客服知识库与本地测试（回答使用资料原文摘录）、素材库、设置</div>
+          <div><span className="text-red-400">需要云端：</span>AI 助手对话、积分与卡密、云端生图 / 生视频、抖音获客授权与同步、客服的 AI 生成回答</div>
+        </div>
+        {forced
+          ? <div className="mt-5 text-xs text-zinc-500">已通过 TOOLBOX_OFFLINE=1 或 --offline 强制离线，去掉后重启应用即可登录。</div>
+          : <Button variant="ghost" className="mt-5 w-full" onClick={async () => { try { await onLogout(); onClose() } catch (e) { setErr(errMsg(e)) } }}><LogOut size={14} />退出离线体验（去登录）</Button>}
+        {err && <div className="mt-2 text-xs text-red-400">{err}</div>}
       </motion.div>
     </motion.div>
   )

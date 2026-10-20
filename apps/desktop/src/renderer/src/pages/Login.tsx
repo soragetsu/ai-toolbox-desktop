@@ -4,6 +4,7 @@ import { Sparkles, Lock, User, Ticket, Loader2 } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, inputCls } from '../components/ui'
 import { errMsg } from '../lib/account'
+import { ServerConnect } from '../components/ServerConnect'
 
 const FEATURES = ['AI 生图 · 生视频', '信息流批量剪辑', 'AI 自动客服', '抖音获客线索看板']
 
@@ -90,6 +91,8 @@ export function LoginPage() {
           <Button type="submit" disabled={busy || !account || !password} className="mt-2 w-full">
             {busy && <Loader2 size={16} className="animate-spin" />}{mode === 'login' ? '登录' : '注册并登录'}
           </Button>
+          {/* 云端地址 / 连接状态 / 离线体验入口（没有部署服务器时也能进入主界面测试） */}
+          <ServerConnect recheck={error} />
           <p className="mt-auto pt-6 text-center text-xs text-zinc-500">登录即绑定本设备；每个账号可绑定的设备数有限，可在账号菜单中退出以释放。</p>
         </form>
       </motion.div>

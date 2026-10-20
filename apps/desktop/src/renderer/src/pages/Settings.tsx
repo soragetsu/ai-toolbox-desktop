@@ -3,6 +3,7 @@ import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download } from 'lucide-
 import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
 import type { Settings, AgentStatusInfo } from '../../../preload'
+import { useAccount } from '../lib/account'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -20,6 +21,7 @@ export function SettingsPage() {
 
   const [agent, setAgent] = useState<AgentStatusInfo | null>(null)
   const [installMsg, setInstallMsg] = useState<string>()
+  const { localMode } = useAccount()
 
   useEffect(() => { window.toolbox.settings.get().then(setS) }, [])
   useEffect(() => { window.toolbox.agentStatus.get().then(setAgent); return window.toolbox.agentStatus.onChange(setAgent) }, [])
@@ -102,6 +104,7 @@ export function SettingsPage() {
             </Button>
           </div>
           <TestResult t={cloudTest} />
+          {localMode && <p className="mt-2 text-xs text-amber-300/90">当前为离线体验模式：地址测试通过后，点击侧边栏底部「离线体验模式」→ 退出离线体验，即可登录。</p>}
         </div>
       </Card>
 

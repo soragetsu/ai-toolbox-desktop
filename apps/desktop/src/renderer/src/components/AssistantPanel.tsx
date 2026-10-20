@@ -5,12 +5,15 @@ import { Markdown } from './Markdown'
 import { ToolCard, type ToolPart } from './ToolCard'
 import { AssetPreview } from './AssetPreview'
 import { isMock } from '../lib/mock'
+import { useAccount } from '../lib/account'
 
 type Part = { kind: 'text'; text: string } | ToolPart | { kind: 'error'; text: string } | { kind: 'notice'; text: string }
 type Msg = { id: string; role: 'user' | 'assistant'; parts: Part[]; local?: boolean }
 
 const uid = () => Math.random().toString(36).slice(2)
 const WELCOME: Msg = { id: 'welcome', role: 'assistant', local: true, parts: [{ kind: 'text', text: '你好！我可以帮你**生图**、做视频、批量剪辑、回复客户。\n\n试试：“帮我生成 3 张咖啡店海报”' }] }
+/** 离线体验模式：助手依赖云端 LLM 中转，欢迎语下方提示 */
+const OFFLINE_NOTICE: Part = { kind: 'notice', text: '离线体验模式：AI 助手需要连接云端服务，当前无法对话；本地生图、剪辑、知识库可在左侧页面直接使用。' }
 const SUGGESTIONS = ['帮我生成 2 张咖啡店海报', '做一张国潮风月饼礼盒主图', '最近生成了哪些图片？']
 
 /** 把单个 AgentEvent 合并进助手消息：text 增量拼接到最后一个文本段，工具调用 / 结果更新对应卡片 */
@@ -53,7 +56,8 @@ function toHistory(msgs: Msg[]) {
 }
 
 export function AssistantPanel() {
-  const [msgs, setMsgs] = useState<Msg[]>([WELCOME])
+  const { localMode } = useAccount()
+  const [msgs, setMsgs] = useState<Msg[]>(() => [localMode ? { ...WELCOME, parts: [...WELCOME.parts, OFFLINE_NOTICE] } : WELCOME])
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<{ paths: string[]; index: number } | null>(null)

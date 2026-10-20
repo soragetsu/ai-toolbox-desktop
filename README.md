@@ -40,6 +40,32 @@ pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音
 ```
 
 首次启动桌面端会显示登录页，注册后用管理接口生成卡密充值积分（见 [docs/DEPLOY.md](docs/DEPLOY.md)）。
+没有部署云端服务时，可以用下面的「离线体验模式」直接进入主界面测试本地功能。
+
+### 离线体验模式（不接服务器也能测试）
+
+登录页底部会自动检测云端服务地址（默认 `http://127.0.0.1:8787`）：
+
+- 连不上时显示「无法连接云端服务」提示；点「修改地址」可直接填写服务器地址并「测试连接」（与「设置 → 云端服务」是同一个配置）。
+- 点 **「离线体验（跳过登录）」** 进入主界面，使用本地假账号，侧边栏底部显示「离线体验模式」标记。该选择保存在 `userData/offline.flag`，下次启动直接进入；点标记 →「退出离线体验（去登录）」即回到登录页。
+- 强制离线：环境变量 `TOOLBOX_OFFLINE=1` 或启动参数 `--offline`（此时界面上不能退出离线）。
+
+```bash
+# dev
+TOOLBOX_OFFLINE=1 pnpm dev                       # PowerShell：$env:TOOLBOX_OFFLINE=1; pnpm dev
+# exe（Windows，安装版 / 便携版均可）
+AI-Toolbox.exe --offline           # 已安装版；便携版：AI-Toolbox-Portable-x.y.z.exe --offline。也可给快捷方式「目标」末尾加 --offline
+set TOOLBOX_OFFLINE=1 && AI-Toolbox.exe   # cmd 下用环境变量
+```
+
+| 离线可用 | 离线不可用（需要云端，界面会提示“需要连接云端服务”） |
+| --- | --- |
+| AI 生图 / 生视频（本地 ComfyUI）、素材库 | AI 助手对话（DeepSeek 经云端中转） |
+| 信息流剪辑（FFmpeg） | 积分、卡密兑换、积分流水 |
+| 客服知识库导入 / 检索 / 本地测试（回答用资料原文摘录） | 云端生图 / 云端生视频（含 ComfyUI 不可用时的自动云端兜底） |
+| 设置（ComfyUI / 云端地址测试连接） | 抖音获客授权、同步、AI 打分与回复；客服的 AI 生成回答 |
+
+离线时主进程不会发起任何云端请求（`cloudFetch` / `auth` 调用直接返回明确的中文错误）。想在本机体验 AI 助手全链路，可按下文「没有 Key / 没有显卡时联调」在本地起 server + mock，再退出离线体验正常登录。
 抖音获客的接口与权限见 [docs/DOUYIN.md](docs/DOUYIN.md)。
 
 生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
@@ -78,7 +104,7 @@ pnpm --filter @toolbox/server e2e    # 端到端自测：注册/登录拿 JWT �
 
 ### 浏览器预览 / 截图
 
-渲染层在浏览器里没有 `window.toolbox` 时会自动注入 mock（假数据、假生图、假流式对话），不会白屏：
+渲染层在浏览器里没有 `window.toolbox` 时会自动注入 mock（假数据、假生图、假流式对话），不会白屏（`?login` 显示登录页，`?offline` 直接进入离线体验模式）：
 
 ```bash
 pnpm build && cd apps/desktop/out/renderer && python3 -m http.server 5181
