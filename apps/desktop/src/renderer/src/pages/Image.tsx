@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type ButtonHTMLAttributes } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud } from 'lucide-react'
+import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud, Maximize2, Loader2 } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, PageHeader, Label, Segmented, ProgressBar, inputCls } from '../components/ui'
+import { Button, Card, Chip, EmptyState, IconButton, Label, ProgressRing, Segmented, Stagger, inputCls } from '../components/ui'
+import { rowIn, stagger } from '../lib/motion'
 import { AssetPreview, assetUrl, type PreviewItem } from '../components/AssetPreview'
 import type { Asset, Settings } from '../../../preload'
 
@@ -27,6 +28,7 @@ const STYLES = [
 ]
 const DEFAULT_NEGATIVE = '低质量，模糊，水印，文字错误，变形，多余的手指，lowres, blurry, watermark, deformed'
 const MAX_SEED = 2 ** 32 - 1
+const COUNTS = ['1', '2', '4', '8'] as const
 const randomSeed = () => Math.floor(Math.random() * MAX_SEED)
 
 export function ImagePage() {
@@ -44,6 +46,11 @@ export function ImagePage() {
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<number | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [view, setView] = useState<'batch' | 'library'>('library')
+  const [batch, setBatch] = useState<{ n: number; paths: string[] } | null>(null)
+  const [selected, setSelected] = useState<string | null>(null)
+  const [elapsed, setElapsed] = useState(0)
+  const startAt = useRef(0)
 
   const refresh = useCallback(async () => {
     try { setAssets(await window.toolbox.assets.list({ kind: 'image' })) } catch {}
@@ -69,17 +76,28 @@ export function ImagePage() {
     })
   }
 
+  // 生成计时（本次生成 · 已用 N 秒）
+  useEffect(() => {
+    if (!busy) return
+    const t = setInterval(() => setElapsed(Math.round((Date.now() - startAt.current) / 1000)), 500)
+    return () => clearInterval(t)
+  }, [busy])
+
   async function run() {
     setBusy(true); setErr(''); setProgress({ value: 0, note: '提交任务' })
+    setBatch({ n: count, paths: [] }); setView('batch'); setSelected(null); startAt.current = Date.now(); setElapsed(0)
     const useSeed = seed
     try {
       const res = await window.toolbox.tools.invoke('image.generate', { prompt, negative: negative.trim() || undefined, width: r.w, height: r.h, count, seed: useSeed })
       setFresh(new Set(res.images as string[]))
+      setBatch({ n: count, paths: res.images as string[] })
+      setSelected((res.images as string[])[0] ?? null)
       await refresh()
       if (!seedLocked) setSeed(randomSeed())
     } catch (e: any) {
       setErr(String(e?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''))
-    } finally { setBusy(false) }
+      setBatch((b) => (b && b.paths.length ? b : null))
+    } finally { setBusy(false); setElapsed(Math.round((Date.now() - startAt.current) / 1000)) }
   }
 
   function reuse(item: PreviewItem) {
@@ -92,119 +110,182 @@ export function ImagePage() {
   }
 
   const ModeIcon = settings?.imageMode === 'cloud' ? Cloud : Cpu
+  const cloud = settings?.imageMode === 'cloud'
+  const done = busy ? Math.min(count - 1, Math.floor(progress.value * count)) : batch?.paths.length ?? 0
+  const batchItems: PreviewItem[] = (batch?.paths ?? []).map((p) => assets.find((a) => a.path === p) ?? { path: p })
+  const open = (path: string) => { const i = assets.findIndex((a) => a.path === path); if (i >= 0) setPreview(i) }
+  const cols = (n: number) => (n <= 1 ? 1 : n <= 4 ? 2 : 4)
 
   return (
-    <div>
-      <div className="flex items-start justify-between gap-4">
-        <PageHeader title="AI 生图" desc="基于 ComfyUI 工作流，支持本地显卡或云端算力" />
-        {settings && (
-          <span className="mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-zinc-400">
-            <ModeIcon size={12} className="text-brand-2" />{settings.imageMode === 'cloud' ? '云端算力' : '本地 ComfyUI'}
-          </span>
-        )}
-      </div>
-
-      <Card className="space-y-5">
-        <div>
-          <Label hint={`${prompt.length} 字`}>画面描述</Label>
-          <textarea rows={4} className={clsx(inputCls, 'resize-none')} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-            onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && prompt && !busy && run()}
-            placeholder="例如：极简风咖啡店海报，暖色调，晨光，高级感" />
-          <div className="mt-3 flex flex-wrap gap-2">
-            {STYLES.map((s) => (
-              <button key={s.name} onClick={() => toggleStyle(s)} title={s.text}
-                className={clsx('rounded-full border px-3 py-1 text-xs transition', activeStyles.has(s.name) ? 'border-brand/60 bg-brand/20 text-white' : 'border-line text-zinc-400 hover:border-brand/40 hover:text-zinc-200')}>
-                <span className="mr-1">{s.emoji}</span>{s.name}
-              </button>
-            ))}
+    <Stagger className="grid h-full min-h-0 grid-cols-[340px_minmax(0,1fr)] gap-4">
+      {/* 左：参数卡 */}
+      <Card hover={false} pad={false} className="flex min-h-0 flex-col">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-[22px] pb-3">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-[20px] font-bold tracking-[-0.02em]">AI 生图</h1>
+              {settings && <Chip tone="accent" round><ModeIcon size={11} />{cloud ? '云端算力' : '本地 ComfyUI'}</Chip>}
+            </div>
+            <p className="mt-1 text-xs text-sub">描述你想要的画面，风格可叠加，Ctrl / ⌘ + Enter 快速生成</p>
           </div>
-        </div>
 
-        <div className="grid grid-cols-3 gap-5">
+          <div>
+            <Label>画面描述</Label>
+            <div className="relative">
+              <textarea rows={5} className={clsx(inputCls, '!h-auto resize-none !rounded-2xl !pb-7 leading-relaxed')} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+                onKeyDown={(e) => (e.metaKey || e.ctrlKey) && e.key === 'Enter' && prompt && !busy && run()}
+                placeholder="例如：极简风咖啡店海报，暖色调，晨光，高级感" />
+              <span className="pointer-events-none absolute bottom-2.5 right-3 text-[11px] tabular-nums text-faint">{prompt.length} 字</span>
+            </div>
+          </div>
+
+          <div>
+            <Label hint={activeStyles.size ? `已选 ${activeStyles.size}` : '可多选'}>风格</Label>
+            <div className="flex flex-wrap gap-1.5">
+              {STYLES.map((s) => (
+                <button key={s.name} onClick={() => toggleStyle(s)} title={s.text} className={clsx('tag', activeStyles.has(s.name) && 'tag-on')}>
+                  <span>{s.emoji}</span>{s.name}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div>
             <Label hint={`${r.w}×${r.h}`}>比例</Label>
             <Segmented value={ratio} onChange={setRatio} options={RATIOS.map((x) => ({ value: x.l, label: x.l }))} />
           </div>
           <div>
             <Label hint={`${count} 张`}>数量</Label>
-            <input type="range" min={1} max={8} value={count} onChange={(e) => setCount(+e.target.value)} className="mt-2 w-full accent-violet-500" />
+            <Segmented value={String(count) as (typeof COUNTS)[number]} onChange={(v) => setCount(+v)} options={COUNTS.map((x) => ({ value: x, label: x }))} />
           </div>
+
           <div>
-            <Label hint={seedLocked ? '已锁定' : '每次随机'}>种子</Label>
-            <div className="flex gap-1.5">
-              <input className={clsx(inputCls, 'py-1.5 font-mono text-xs')} value={seed} inputMode="numeric"
+            <Label hint={seedLocked ? '已锁定，可复现结果' : '每次生成后随机'}>种子</Label>
+            <div className="flex items-center gap-1.5">
+              <input className={clsx(inputCls, 'font-mono !text-xs')} value={seed} inputMode="numeric"
                 onChange={(e) => { const v = e.target.value.replace(/\D/g, ''); setSeed(Math.min(MAX_SEED, Number(v || 0))); setSeedLocked(true) }} />
-              <IconBtn title="随机种子" onClick={() => setSeed(randomSeed())}><Dices size={14} /></IconBtn>
-              <IconBtn title={seedLocked ? '解锁：每次生成后换新种子' : '锁定：固定种子以复现结果'} active={seedLocked} onClick={() => setSeedLocked((v) => !v)}>
+              <IconButton size={36} title="随机种子" onClick={() => setSeed(randomSeed())}><Dices size={15} /></IconButton>
+              <IconButton size={36} title={seedLocked ? '解锁：每次生成后换新种子' : '锁定：固定种子以复现结果'} active={seedLocked} onClick={() => setSeedLocked((v) => !v)}>
                 {seedLocked ? <Lock size={14} /> : <Unlock size={14} />}
-              </IconBtn>
+              </IconButton>
             </div>
+          </div>
+
+          <div className="rounded-2xl bg-fill">
+            <button onClick={() => setNegOpen((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-sub-2 transition hover:text-ink">
+              <span>负面提示词 <span className="text-faint">· 不希望出现的内容</span></span>
+              <ChevronDown size={14} className={clsx('transition duration-300', negOpen && 'rotate-180')} />
+            </button>
+            <AnimatePresence initial={false}>
+              {negOpen && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="px-2 pb-2">
+                    <textarea rows={3} className={clsx(inputCls, '!h-auto resize-none !text-xs leading-relaxed')} value={negative} onChange={(e) => setNegative(e.target.value)} />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
 
-        <div className="rounded-xl border border-line">
-          <button onClick={() => setNegOpen((v) => !v)} className="flex w-full items-center justify-between px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200">
-            <span>负面提示词 <span className="text-zinc-600">· 不希望画面出现的内容</span></span>
-            <ChevronDown size={14} className={clsx('transition', negOpen && 'rotate-180')} />
-          </button>
-          <AnimatePresence initial={false}>
-            {negOpen && (
-              <motion.div initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} className="overflow-hidden">
-                <div className="px-3 pb-3">
-                  <textarea rows={2} className={clsx(inputCls, 'resize-none text-xs')} value={negative} onChange={(e) => setNegative(e.target.value)} />
-                </div>
+        <div className="space-y-2 p-[22px] pt-3">
+          {err && <p className="line-clamp-3 select-text text-xs text-danger">{err}</p>}
+          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
+            {busy ? `生成中 ${Math.round(progress.value * 100)}%` : <>生成 {count} 张<span className="font-normal opacity-60">· {cloud ? '云端算力 · 消耗积分' : '本地显卡 · 不扣积分'}</span></>}
+          </Button>
+        </div>
+      </Card>
+
+      {/* 右：舞台 */}
+      <Card hover={false} pad={false} className="flex min-h-0 flex-col p-4">
+        <div className="flex items-center gap-3 px-1.5 pb-3 pt-0.5">
+          <div className="min-w-0">
+            <div className="text-[15px] font-semibold tracking-tight">
+              {view === 'library' ? <>素材库 <span className="font-normal text-sub">{assets.length} 张</span></>
+                : batch ? <>本次生成 {busy ? done : batch.paths.length}/{batch.n} <span className="font-normal text-sub">· 已用 {elapsed} 秒</span></> : '本次生成'}
+            </div>
+            {view === 'batch' && busy && <div className="mt-0.5 truncate text-[11px] text-sub">{progress.note ?? '生成中'}</div>}
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {view === 'library' && <IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton>}
+            <Segmented inline value={view} onChange={setView} options={[{ value: 'batch', label: '本次' }, { value: 'library', label: '素材库' }]} />
+          </div>
+        </div>
+
+        <div className="min-h-0 flex-1">
+          <AnimatePresence mode="wait" initial={false}>
+            {view === 'batch' ? (
+              <motion.div key="batch" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="h-full">
+                {!batch ? (
+                  <EmptyState className="h-full" icon={<Wand2 size={22} />} title="还没有本次生成" desc="在左侧写下画面描述，点「生成」后结果会出现在这里" />
+                ) : (
+                  <motion.div variants={stagger(0, 0.06)} initial="hidden" animate="show" className="grid h-full gap-3"
+                    style={{ gridTemplateColumns: `repeat(${cols(batch.n)}, minmax(0,1fr))`, gridAutoRows: 'minmax(0,1fr)' }}>
+                    {Array.from({ length: batch.n }, (_, i) => {
+                      const item = batchItems[i]
+                      if (item) return (
+                        <Cell key={item.path} n={i + 1} src={assetUrl(item.path)} title={item.meta?.prompt} selected={selected === item.path}
+                          onSelect={() => setSelected(item.path)} onOpen={() => open(item.path)} />
+                      )
+                      return (
+                        <motion.div key={`p${i}`} variants={rowIn} className="relative grid min-h-0 place-items-center overflow-hidden rounded-[18px] bg-fill">
+                          {busy && i === done ? (
+                            <div className="flex flex-col items-center gap-3">
+                              <ProgressRing value={Math.min(1, progress.value * count - done)} size={64} />
+                              <span className="text-xs text-sub">正在生成第 {i + 1} 张</span>
+                            </div>
+                          ) : busy ? <span className="text-xs text-faint">{i < done ? '等待返回' : '排队中'}</span>
+                            : <span className="flex items-center gap-1.5 text-xs text-faint"><ImageOff size={14} />未生成</span>}
+                          <span className="absolute bottom-2.5 left-2.5 rounded-full bg-fg/[0.08] px-2 py-0.5 text-[11px] font-semibold text-sub">#{i + 1}</span>
+                        </motion.div>
+                      )
+                    })}
+                  </motion.div>
+                )}
+              </motion.div>
+            ) : (
+              <motion.div key="lib" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="h-full overflow-y-auto pr-1">
+                {assets.length === 0 ? (
+                  <EmptyState className="h-full" icon={<ImageOff size={22} />} title="素材库是空的" desc="生成的图片会自动保存到这里" />
+                ) : (
+                  <motion.div variants={stagger(0, 0.03)} initial="hidden" animate="show" className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
+                    {assets.map((a, i) => (
+                      <Cell key={a.path} square n={i + 1} src={assetUrl(a.path)} title={a.meta?.prompt ?? a.name} fresh={fresh.has(a.path)} selected={selected === a.path}
+                        caption={new Date(a.mtime).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
+                        onSelect={() => setSelected(a.path)} onOpen={() => setPreview(i)} />
+                    ))}
+                  </motion.div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
         </div>
-
-        <div className="flex items-center gap-4">
-          <div className="min-w-0 flex-1">
-            {busy ? (
-              <div>
-                <ProgressBar value={progress.value} />
-                <div className="mt-1.5 flex justify-between text-xs text-zinc-500"><span>{progress.note ?? '生成中'}</span><span>{Math.round(progress.value * 100)}%</span></div>
-              </div>
-            ) : err ? <p className="text-xs text-red-400">{err}</p> : <p className="text-xs text-zinc-500">Ctrl / ⌘ + Enter 快速生成</p>}
-          </div>
-          <Button className="w-40 shrink-0" disabled={!prompt.trim() || busy} onClick={run}><Wand2 size={16} />{busy ? '生成中…' : '立即生成'}</Button>
-        </div>
       </Card>
 
-      <div className="mb-3 mt-8 flex items-center justify-between">
-        <div className="text-sm font-medium">生成历史 <span className="ml-1 text-xs text-zinc-500">{assets.length} 张</span></div>
-        <button onClick={refresh} className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-200"><RefreshCw size={12} />刷新</button>
-      </div>
-      <div className="grid grid-cols-3 gap-3 xl:grid-cols-4">
-        {busy && Array.from({ length: count }, (_, i) => (
-          <div key={`s${i}`} className="relative aspect-square overflow-hidden rounded-xl2 border border-line bg-white/[0.03]">
-            <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-brand/10 to-brand-2/5" />
-            <div className="absolute inset-x-3 bottom-3"><ProgressBar value={progress.value} /></div>
-          </div>
-        ))}
-        {assets.map((a, i) => (
-          <motion.button key={a.path} layout onClick={() => setPreview(i)}
-            className="group relative aspect-square overflow-hidden rounded-xl2 border border-line bg-black/20 text-left">
-            <img src={assetUrl(a.path)} loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-            {fresh.has(a.path) && <span className="absolute left-2 top-2 rounded-full bg-gradient-to-r from-brand to-brand-2 px-2 py-0.5 text-[10px] font-medium">新</span>}
-            <div className="absolute inset-x-0 bottom-0 translate-y-1 bg-gradient-to-t from-black/80 to-transparent p-3 pt-8 opacity-0 transition group-hover:translate-y-0 group-hover:opacity-100">
-              <div className="line-clamp-2 text-xs text-zinc-200">{a.meta?.prompt ?? a.name}</div>
-              <div className="mt-1 text-[10px] text-zinc-400">{new Date(a.mtime).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</div>
-            </div>
-          </motion.button>
-        ))}
-        {!busy && assets.length === 0 && (
-          <div className="col-span-full grid h-56 place-items-center rounded-xl2 border border-dashed border-line text-sm text-zinc-500">
-            <div className="flex flex-col items-center gap-2"><ImageOff size={20} />生成的图片会出现在这里</div>
-          </div>
-        )}
-      </div>
-
       <AssetPreview items={assets} index={preview} onClose={() => setPreview(null)} onIndex={setPreview} onReuse={reuse} />
-    </div>
+    </Stagger>
   )
 }
 
-function IconBtn({ active, className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean }) {
-  return <button {...p} className={clsx('grid h-[34px] w-[34px] shrink-0 place-items-center rounded-xl border transition', active ? 'border-brand/60 bg-brand/20 text-white' : 'border-line text-zinc-400 hover:bg-white/5 hover:text-zinc-200', className)} />
+/** 结果格：选中 3px 蓝环；右上圆形放大按钮；左下 #n 毛玻璃标签；双击放大 */
+function Cell({ n, src, title, caption, selected, fresh, square, onSelect, onOpen }: {
+  n: number; src: string; title?: string; caption?: string; selected?: boolean; fresh?: boolean; square?: boolean; onSelect: () => void; onOpen: () => void
+}) {
+  return (
+    <motion.div variants={rowIn} role="button" tabIndex={0} title={title} onClick={onSelect} onDoubleClick={onOpen}
+      onKeyDown={(e) => e.key === 'Enter' && onOpen()}
+      className={clsx('group relative min-h-0 cursor-pointer overflow-hidden rounded-[18px] bg-fill outline-none transition-shadow duration-200', square && 'aspect-square',
+        selected ? 'shadow-[0_0_0_3px_#0A84FF]' : 'hover:shadow-[0_0_0_3px_rgb(10_132_255/0.35)]')}>
+      <img src={src} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
+      <button title="放大预览" onClick={(e) => { e.stopPropagation(); onOpen() }}
+        className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/35 text-[#fff] opacity-0 backdrop-blur-md transition hover:bg-black/55 group-hover:opacity-100">
+        <Maximize2 size={14} />
+      </button>
+      <span className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-black/35 px-2 py-0.5 text-[11px] font-semibold text-[#fff] backdrop-blur-md">
+        #{n}{caption && <span className="font-normal opacity-80">{caption}</span>}
+      </span>
+      {fresh && <span className="absolute left-2.5 top-2.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-[#fff]">新</span>}
+    </motion.div>
+  )
 }

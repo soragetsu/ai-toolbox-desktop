@@ -59,9 +59,9 @@ export function ToolCard({ part, onOpenImage }: { part: ToolPart; onOpenImage?: 
   const inputEntries = Object.entries((part.input ?? {}) as Record<string, unknown>)
 
   return (
-    <div className={clsx('overflow-hidden rounded-xl border bg-black/20 text-xs', failed ? 'border-red-500/30' : 'border-line')}>
+    <div className={clsx('overflow-hidden rounded-2xl border bg-canvas/60 text-xs', failed ? 'border-red-500/30' : 'border-line')}>
       <button onClick={() => setOpen((v) => !v)} className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-gradient-to-br from-brand/40 to-brand-2/20 text-white"><Icon size={13} /></span>
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-md bg-accent/15 text-accent"><Icon size={13} /></span>
         <span className="min-w-0 flex-1">
           <span className="block font-medium text-zinc-200">{meta.label}</span>
           <span className={clsx('block truncate', failed ? 'text-red-400' : 'text-zinc-500')}>{summarize(part)}</span>
@@ -98,7 +98,7 @@ export function ToolCard({ part, onOpenImage }: { part: ToolPart; onOpenImage?: 
             </dl>
           )}
           {part.output !== undefined && (
-            <pre className="max-h-40 select-text overflow-auto rounded-lg bg-black/30 p-2 font-mono text-[10px] text-zinc-400">{JSON.stringify(part.output, null, 2)}</pre>
+            <pre className="max-h-40 select-text overflow-auto rounded-lg bg-fill p-2 font-mono text-[10px] text-zinc-400">{JSON.stringify(part.output, null, 2)}</pre>
           )}
         </div>
       )}
