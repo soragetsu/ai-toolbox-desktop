@@ -26,7 +26,7 @@ const MIME: Record<string, string> = {
   '.srt': 'text/plain; charset=utf-8', '.ass': 'text/plain; charset=utf-8', '.vtt': 'text/vtt',
 }
 
-async function handleMedia(req: Request) {
+export async function handleMedia(req: Request) {
   const path = new URL(req.url).searchParams.get('path') ?? ''
   const type = MIME[extname(path).toLowerCase()]
   if (!path || !type) return new Response('forbidden', { status: 403 })
