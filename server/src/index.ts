@@ -1,4 +1,5 @@
 import Fastify from 'fastify'
+import { videoRoutes } from './video'
 
 /**
  * 云端服务（必须）：
@@ -54,5 +55,8 @@ app.post('/v1/douyin/events', async (req) => {
 })
 app.post('/v1/douyin/comment-reply', async () => ({ todo: '调用开放平台 评论回复 接口' }))
 app.post('/v1/douyin/message-send', async () => ({ todo: '调用开放平台 私信发送 接口' }))
+
+// 云端商用视频 API 兜底通道（厂商在环境变量配置）
+app.register(videoRoutes, { charge })
 
 app.listen({ port: Number(process.env.PORT ?? 8787), host: '0.0.0.0' })

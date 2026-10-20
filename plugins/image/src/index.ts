@@ -1,8 +1,11 @@
 import { definePlugin, defineTool } from '@toolbox/plugin-sdk'
 import { ComfyClient } from './comfy'
 import { WORKFLOWS, type WorkflowId } from './workflows'
+import { videoTool } from './video'
 
 export { ComfyClient }
+export * from './video'
+export * from './video-workflows'
 
 /**
  * 生图 / 生视频插件，基座为 ComfyUI。
@@ -40,23 +43,6 @@ export default definePlugin({
         return { images }
       },
     }),
-    defineTool<{ prompt: string; image?: string; seconds?: number }, { videos: string[] }>({
-      name: 'video.generate',
-      description: '文生视频或图生视频（ComfyUI 视频工作流，如 Wan / HunyuanVideo），返回视频路径',
-      parameters: {
-        type: 'object',
-        properties: {
-          prompt: { type: 'string' },
-          image: { type: 'string', description: '可选，首帧图片路径' },
-          seconds: { type: 'number', default: 5 },
-        },
-        required: ['prompt'],
-      },
-      async run(input, ctx) {
-        const wf = WORKFLOWS[input.image ? 'img2video' : 'txt2video'](input)
-        const videos = await client.runAndDownload(wf, ctx.dataDir, (p) => ctx.progress('video', p))
-        return { videos }
-      },
-    }),
+    videoTool(() => client),
   ],
 })
