@@ -7,6 +7,21 @@ export interface Settings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
   advancedAgent: boolean
+  /** 外观主题：system 跟随系统（浅色→晨雾，深色→夜幕） */
+  theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite'
+  /** 减少透明度（关闭毛玻璃模糊） */
+  reduceTransparency: boolean
+  /** 原生毛玻璃（Win11 acrylic / macOS vibrancy） */
+  nativeGlass: boolean
+}
+
+/** 原生毛玻璃能力：supported=false 时界面回退到 CSS 绘制的背景色块 */
+export interface WindowMaterialInfo {
+  supported: boolean
+  /** 当前是否正在使用原生材质（设置开启 + 系统支持 + 非石墨主题） */
+  active: boolean
+  kind: 'acrylic' | 'vibrancy' | 'none'
+  reason?: string
 }
 
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
@@ -36,6 +51,8 @@ const api = {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),
     close: () => ipcRenderer.invoke('win:close'),
+    /** 查询 / 应用原生毛玻璃（主题或开关变化后调用） */
+    material: (): Promise<WindowMaterialInfo> => ipcRenderer.invoke('win:material'),
   },
   tools: {
     list: () => ipcRenderer.invoke('tools:list'),

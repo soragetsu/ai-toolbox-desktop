@@ -48,7 +48,7 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024 },
   }))
-  let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false }
+  let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, theme: 'system', reduceTransparency: false, nativeGlass: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -101,7 +101,7 @@ export function installMock() {
       install: async () => {},
       onStatus: () => () => {},
     },
-    win: { minimize: async () => {}, maximize: async () => {}, close: async () => {} },
+    win: { minimize: async () => {}, maximize: async () => {}, close: async () => {}, material: async () => ({ supported: false, active: false, kind: 'none' as const, reason: '浏览器预览无原生材质' }) },
     tools: {
       list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }],
       invoke: async (name: string, input: any) => {

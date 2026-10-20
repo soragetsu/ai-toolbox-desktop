@@ -2,6 +2,9 @@ import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 
+export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite'] as const
+export type ThemeSetting = (typeof THEMES)[number]
+
 /** 用户可编辑的设置（持久化到 userData/settings.json） */
 export interface UserSettings {
   /** 生图模式：本地 ComfyUI / 云端集群 */
@@ -12,6 +15,12 @@ export interface UserSettings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness）：需额外下载组件，未安装时自动走直连。重启后生效 */
   advancedAgent: boolean
+  /** 外观主题：跟随系统（浅色→晨雾，深色→夜幕）或指定主题 */
+  theme: ThemeSetting
+  /** 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明 */
+  reduceTransparency: boolean
+  /** 原生毛玻璃：Win11 acrylic / macOS vibrancy，不支持时自动回退 CSS 背景 */
+  nativeGlass: boolean
   [key: string]: unknown
 }
 
@@ -20,6 +29,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   comfyUrl: 'http://127.0.0.1:8188',
   cloudUrl: process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787',
   advancedAgent: false,
+  theme: 'system',
+  reduceTransparency: false,
+  nativeGlass: false,
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')
@@ -49,5 +61,8 @@ export function sanitizePatch(patch: Record<string, unknown>): Partial<UserSetti
   if (typeof patch.comfyUrl === 'string') out.comfyUrl = trimUrl(patch.comfyUrl) || DEFAULT_SETTINGS.comfyUrl
   if (typeof patch.cloudUrl === 'string') out.cloudUrl = trimUrl(patch.cloudUrl) || DEFAULT_SETTINGS.cloudUrl
   if (typeof patch.advancedAgent === 'boolean') out.advancedAgent = patch.advancedAgent
+  if (typeof patch.theme === 'string' && (THEMES as readonly string[]).includes(patch.theme)) out.theme = patch.theme as ThemeSetting
+  if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
+  if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
   return out
 }

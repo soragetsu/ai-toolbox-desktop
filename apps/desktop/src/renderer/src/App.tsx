@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
+import { AnimatePresence, MotionConfig, PresenceContext, motion } from 'framer-motion'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar, type PageId } from './components/Sidebar'
 import { AssistantPanel } from './components/AssistantPanel'
+import { Wallpaper } from './components/Wallpaper'
 import { HomePage } from './pages/Home'
 import { ImagePage } from './pages/Image'
 import { VideoPage } from './pages/Video'
@@ -12,10 +13,15 @@ import { LeadsPage } from './pages/Leads'
 import { LoginPage } from './pages/Login'
 import { SettingsPage } from './pages/Settings'
 import { AccountProvider, useAccount } from './lib/account'
+import { AppearanceProvider } from './lib/appearance'
+import { NavCtx } from './lib/nav'
+import { EASE } from './lib/motion'
 
 const PAGES: Record<PageId, () => JSX.Element | null> = {
   home: HomePage, image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
 }
+/** 需要铺满一屏的 bento 页面（内部自行处理滚动） */
+const FILL: Partial<Record<PageId, true>> = { home: true, image: true }
 
 /** 页面路由同步到 location.hash（#/image），便于刷新保持页面、截图时直达指定页面 */
 const pageFromHash = (): PageId => {
@@ -23,11 +29,19 @@ const pageFromHash = (): PageId => {
   return id in PAGES ? id : 'home'
 }
 
+const ASSISTANT_KEY = 'toolbox:assistantOpen'
+
 export default function App() {
   return (
-    <AccountProvider>
-      <AuthGate />
-    </AccountProvider>
+    // reducedMotion="user"：系统开启“减少动态效果”时只保留透明度过渡
+    <MotionConfig reducedMotion="user">
+      <AppearanceProvider>
+        <AccountProvider>
+          <Wallpaper />
+          <AuthGate />
+        </AccountProvider>
+      </AppearanceProvider>
+    </MotionConfig>
   )
 }
 
@@ -36,10 +50,8 @@ function AuthGate() {
   const { ready, user } = useAccount()
   if (ready && user) return <Shell />
   return (
-    <div className="relative flex h-full flex-col">
-      <div className="pointer-events-none absolute -left-40 -top-40 h-[480px] w-[480px] rounded-full bg-brand/20 blur-[120px]" />
-      <div className="pointer-events-none absolute -bottom-40 right-0 h-[420px] w-[420px] rounded-full bg-brand-2/10 blur-[120px]" />
-      <TitleBar />
+    <div className="glass-win relative z-[1] flex h-full flex-col p-3">
+      <TitleBar brand />
       {ready && <LoginPage />}
     </div>
   )
@@ -47,6 +59,7 @@ function AuthGate() {
 
 function Shell() {
   const [page, setPage] = useState<PageId>(pageFromHash)
+  const [assistantOpen, setAssistantOpen] = useState(() => new URLSearchParams(location.search).has('demo') || localStorage.getItem(ASSISTANT_KEY) === '1')
   useEffect(() => {
     const onHash = () => setPage(pageFromHash())
     window.addEventListener('hashchange', onHash)
@@ -56,28 +69,33 @@ function Shell() {
     setPage(p)
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}`)
   }
+  const toggleAssistant = (open?: boolean) => setAssistantOpen((v) => {
+    const next = open ?? !v
+    localStorage.setItem(ASSISTANT_KEY, next ? '1' : '0')
+    return next
+  })
   const Page = PAGES[page]
   return (
-    // reducedMotion="user"：系统开启“减少动态效果”时只保留透明度过渡
-    <MotionConfig reducedMotion="user">
-    <div className="relative flex h-full flex-col">
-      {/* 背景光晕 */}
-      <div className="pointer-events-none absolute -left-40 -top-40 h-[480px] w-[480px] rounded-full bg-brand/20 blur-[120px]" />
-      <div className="pointer-events-none absolute -bottom-40 right-0 h-[420px] w-[420px] rounded-full bg-brand-2/10 blur-[120px]" />
-      <TitleBar />
-      <div className="relative flex min-h-0 flex-1 gap-3 px-3 pb-3">
-        <Sidebar current={page} onChange={go} />
-        <main className="glass min-w-0 flex-1 overflow-y-auto rounded-xl2">
-          {/* initial={false}：首屏直接渲染最终状态，动画不执行时内容也可见 */}
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div key={page} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={{ duration: 0.18 }} className="p-8">
-              <Page />
-            </motion.div>
-          </AnimatePresence>
-        </main>
-        <AssistantPanel />
+    <NavCtx.Provider value={{ page, go, assistantOpen, toggleAssistant }}>
+      <div className="glass-win relative z-[1] flex h-full gap-3 p-3">
+        <Sidebar current={page} onChange={go} assistantOpen={assistantOpen} onAssistant={() => toggleAssistant()} />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <TitleBar assistant={{ open: assistantOpen, toggle: () => toggleAssistant() }} />
+          <main className="relative mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden" data-testid="page-scroll">
+            {/* initial={false}：首屏不做页面级淡入，动画不执行时内容也可见；页面切换时淡入上移 */}
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={page} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.28, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
+                {/* 重置 presence 上下文：首屏卡片仍可依次浮入（无头 / ?noanim / 减少动态效果时由 configureMotion 跳过动画） */}
+                <PresenceContext.Provider value={null}>
+                  <Page />
+                </PresenceContext.Provider>
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
+        <AssistantPanel open={assistantOpen} onClose={() => toggleAssistant(false)} />
       </div>
-    </div>
-    </MotionConfig>
+    </NavCtx.Provider>
   )
 }

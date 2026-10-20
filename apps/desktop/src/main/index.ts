@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
@@ -12,6 +12,7 @@ import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } fr
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
+import { applyWindowMaterial, wallColor } from './appearance'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -29,12 +30,16 @@ function createWindow() {
     minWidth: 1100,
     minHeight: 700,
     frame: false, // 无边框，自绘标题栏
-    backgroundColor: '#0b0b12',
+    // 按主题设置底色避免首屏闪烁；原生毛玻璃在 ready-to-show 后由 applyWindowMaterial 应用
+    backgroundColor: wallColor(userSettings),
     titleBarStyle: 'hidden',
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true },
   })
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    applyWindowMaterial(win, userSettings)
+    win.show()
+  })
   win.webContents.setWindowOpenHandler(({ url }) => (shell.openExternal(url), { action: 'deny' }))
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -109,6 +114,7 @@ registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?
 ipcMain.handle('win:minimize', () => win.minimize())
 ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
 ipcMain.handle('win:close', () => win.close())
+ipcMain.handle('win:material', () => applyWindowMaterial(win, userSettings))
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
 ipcMain.handle('settings:get', () => userSettings)
@@ -116,6 +122,8 @@ ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
   userSettings = { ...userSettings, ...sanitizePatch(patch ?? {}) }
   saveSettings(userSettings)
   if (ctx) Object.assign(ctx.settings, userSettings)
+  // 外观相关设置变化：重新应用原生材质 / 窗口底色（石墨主题始终不透明）
+  if (patch && ['theme', 'nativeGlass', 'reduceTransparency'].some((k) => k in patch)) applyWindowMaterial(win, userSettings)
   return userSettings
 })
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
@@ -152,6 +160,8 @@ app.whenReady().then(async () => {
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()
+  // 跟随系统主题时，系统深浅色切换后同步窗口底色
+  nativeTheme.on('updated', () => userSettings.theme === 'system' && applyWindowMaterial(win, userSettings))
   setupUpdater(() => win)
   await initCore()
 })

@@ -1,0 +1,222 @@
+/*
+ * 五套主题：晨雾 mist（默认）/ 暮光 dawn / 青苔 mint / 夜幕 night / 石墨 graphite
+ * 根元素 <html data-theme="..."> 切换；颜色变量 --c-* 为 RGB 通道，供 Tailwind 的 rgb(var() / alpha) 使用。
+ * 数值取自已确认的设计稿 design/v2（base.css / glass.css / themes.css）。
+ */
+:root,
+[data-theme='mist'] {
+  color-scheme: light;
+  /* 文字：sub 比设计稿 #86868B 稍深，保证 12px 小字在白色玻璃上达到 WCAG AA */
+  --c-ink: 29 29 31;
+  --c-ink2: 58 58 60;
+  --c-sub2: 84 84 90;
+  --c-sub: 108 108 114;
+  --c-faint: 134 134 139;
+  --c-fg: 0 0 0;
+  --c-canvas: 255 255 255;
+  --c-primary: 29 29 31;
+  --c-on-primary: 255 255 255;
+  --c-accent: 10 132 255;
+  --c-success: 24 138 74;
+  --c-warning: 178 94 0;
+  --c-danger: 215 38 61;
+  --c-info: 0 104 214;
+  --c-violet: 108 92 231;
+  --em: #c7c7cc;
+  --line: rgba(0, 0, 0, 0.06);
+  --fill: rgba(120, 120, 140, 0.1);
+  --fill-strong: rgba(120, 120, 140, 0.16);
+
+  /* 背景四团色块 */
+  --wall: #dce3f2;
+  --blob-1: #9ec5ff;
+  --blob-2: #ffc2d6;
+  --blob-3: #c9b8ff;
+  --blob-4: #ffe3a3;
+  --blob-opacity: 0.85;
+
+  /* 玻璃层 */
+  --win-bg: rgba(255, 255, 255, 0.28);
+  --win-ring: rgba(255, 255, 255, 0.6);
+  --win-filter: blur(40px) saturate(180%);
+  --side-bg: rgba(255, 255, 255, 0.38);
+  --side-ring: rgba(255, 255, 255, 0.55);
+  --side-filter: blur(24px) saturate(160%);
+  --card-bg: rgba(255, 255, 255, 0.62);
+  --card-ring: rgba(255, 255, 255, 0.7);
+  --card-ring-hover: rgba(255, 255, 255, 0.8);
+  --card-filter: blur(30px) saturate(180%);
+  --card-shadow: 0 8px 24px -12px rgba(30, 30, 80, 0.18);
+  --card-shadow-hover: 0 18px 40px -16px rgba(30, 30, 80, 0.28);
+  --pop-bg: rgba(255, 255, 255, 0.82);
+  --scrim: rgba(30, 30, 60, 0.28);
+
+  /* 控件 */
+  --ind-bg: rgba(255, 255, 255, 0.85);
+  --ind-shadow: 0 1px 3px rgba(0, 0, 0, 0.08), inset 0 0 0 1px rgba(255, 255, 255, 0.9);
+  --seg-bg: rgba(120, 120, 140, 0.12);
+  --knob: #fff;
+  --knob-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+  --pill-bg: #fff;
+  --pill-ring: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --input-bg: rgba(255, 255, 255, 0.55);
+  --input-ring: rgba(0, 0, 0, 0.08);
+  --logo-bg: #1d1d1f;
+  --logo-fg: #fff;
+
+  /* 状态标签 / 徽章 */
+  --chip-ok-bg: #e3f6ea;
+  --chip-ok-fg: #17803f;
+  --chip-mid-bg: rgba(120, 120, 140, 0.12);
+  --chip-mid-fg: #5e5e63;
+  --chip-bad-bg: #fdebec;
+  --chip-bad-fg: #c9303a;
+  --chip-warn-bg: #fff1dc;
+  --chip-warn-fg: #9a5200;
+  --badge-v-bg: #ecebfe;
+  --badge-v-fg: #5a49d6;
+  --badge-g-bg: #e3f6ea;
+  --badge-g-fg: #17803f;
+
+  /* 装饰：数据条与光球 */
+  --bar-solid: linear-gradient(90deg, #b8b2ff, #d7b9ff);
+  --bar-a: #8ec5ff;
+  --bar-a2: #5e8bff;
+  --bar-b: #7fd8a6;
+  --orb: radial-gradient(circle at 30% 30%, #ffe1a8 0, #ff9a9e 35%, #c1a3ff 70%, #8ec5ff 100%);
+}
+
+[data-theme='dawn'] {
+  --wall: #f6e3da;
+  --blob-1: #ffc2a1;
+  --blob-2: #ff9fb6;
+  --blob-3: #ffd98e;
+  --blob-4: #f5b5e3;
+}
+
+[data-theme='mint'] {
+  --wall: #ddf0ea;
+  --blob-1: #9fe3c8;
+  --blob-2: #a9d8ff;
+  --blob-3: #cff3b8;
+  --blob-4: #8ed6e6;
+}
+
+/* 深色主题共用 */
+[data-theme='night'],
+[data-theme='graphite'] {
+  color-scheme: dark;
+  --c-ink: 245 245 247;
+  --c-ink2: 229 229 234;
+  --c-sub2: 199 199 204;
+  --c-sub: 161 161 168;
+  --c-faint: 142 142 147;
+  --c-fg: 255 255 255;
+  --c-canvas: 28 28 30;
+  --c-primary: 255 255 255;
+  --c-on-primary: 0 0 0;
+  --c-accent: 64 156 255;
+  --c-success: 127 216 166;
+  --c-warning: 255 179 64;
+  --c-danger: 255 105 97;
+  --c-info: 100 181 255;
+  --c-violet: 195 190 255;
+  --em: #5a5a66;
+  --line: rgba(255, 255, 255, 0.08);
+  --fill: rgba(255, 255, 255, 0.07);
+  --fill-strong: rgba(255, 255, 255, 0.12);
+  --pop-bg: rgba(30, 30, 44, 0.82);
+  --scrim: rgba(0, 0, 0, 0.5);
+  --ind-bg: rgba(255, 255, 255, 0.12);
+  --ind-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  --seg-bg: rgba(255, 255, 255, 0.08);
+  --knob: rgba(255, 255, 255, 0.18);
+  --knob-shadow: none;
+  --pill-bg: rgba(255, 255, 255, 0.1);
+  --pill-ring: 0 0 0 0 transparent;
+  --input-bg: rgba(255, 255, 255, 0.06);
+  --input-ring: rgba(255, 255, 255, 0.08);
+  --logo-bg: #fff;
+  --logo-fg: #000;
+  --chip-ok-bg: rgba(127, 216, 166, 0.15);
+  --chip-ok-fg: #7fd8a6;
+  --chip-mid-bg: rgba(255, 255, 255, 0.08);
+  --chip-mid-fg: #aeaeb2;
+  --chip-bad-bg: rgba(255, 105, 97, 0.15);
+  --chip-bad-fg: #ff7b74;
+  --chip-warn-bg: rgba(255, 179, 64, 0.15);
+  --chip-warn-fg: #ffc266;
+  --badge-v-bg: rgba(162, 155, 254, 0.2);
+  --badge-v-fg: #c3beff;
+  --badge-g-bg: rgba(127, 216, 166, 0.16);
+  --badge-g-fg: #7fd8a6;
+}
+
+[data-theme='night'] {
+  --wall: #0a0a12;
+  --blob-1: #2f49b8;
+  --blob-2: #7a2fa0;
+  --blob-3: #0f6b7a;
+  --blob-4: #b0476e;
+  --blob-opacity: 0.7;
+  --win-bg: rgba(18, 18, 28, 0.35);
+  --win-ring: rgba(255, 255, 255, 0.1);
+  --side-bg: rgba(10, 10, 18, 0.45);
+  --side-ring: rgba(255, 255, 255, 0.08);
+  --card-bg: rgba(30, 30, 44, 0.55);
+  --card-ring: rgba(255, 255, 255, 0.09);
+  --card-ring-hover: rgba(255, 255, 255, 0.14);
+  --card-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.5);
+  --card-shadow-hover: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* 石墨：纯色深色，无毛玻璃（低配电脑 / 专注模式） */
+[data-theme='graphite'] {
+  --wall: #16161a;
+  --blob-opacity: 0;
+  --win-bg: #0e0e10;
+  --win-ring: rgba(255, 255, 255, 0.06);
+  --win-filter: none;
+  --side-bg: #000;
+  --side-ring: transparent;
+  --side-filter: none;
+  --card-bg: #1c1c1e;
+  --card-ring: rgba(255, 255, 255, 0.07);
+  --card-ring-hover: rgba(255, 255, 255, 0.12);
+  --card-filter: none;
+  --card-shadow: 0 0 0 0 transparent;
+  --card-shadow-hover: 0 12px 30px -16px rgba(0, 0, 0, 0.8);
+  --pop-bg: #1c1c1e;
+  --input-bg: rgba(255, 255, 255, 0.05);
+}
+
+/* 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明（低配 / 可读性优先） */
+[data-reduce-transparency] {
+  --win-filter: none;
+  --side-filter: none;
+  --card-filter: none;
+  --blob-opacity: 0.35;
+}
+[data-reduce-transparency]:not([data-theme='night']):not([data-theme='graphite']) {
+  --win-bg: rgba(255, 255, 255, 0.55);
+  --side-bg: rgba(255, 255, 255, 0.8);
+  --card-bg: rgba(255, 255, 255, 0.94);
+  --pop-bg: #fff;
+}
+[data-reduce-transparency][data-theme='night'] {
+  --win-bg: rgba(18, 18, 28, 0.85);
+  --side-bg: rgba(14, 14, 22, 0.95);
+  --card-bg: rgba(34, 34, 48, 0.96);
+  --pop-bg: #22222e;
+}
+
+/* 原生毛玻璃（Win11 acrylic / macOS vibrancy）：系统负责模糊真实桌面，隐藏 CSS 色块，窗口层更通透 */
+[data-native-glass]:not([data-theme='graphite']) {
+  --wall: transparent;
+  --blob-opacity: 0;
+  --win-filter: none;
+  --win-bg: rgba(255, 255, 255, 0.18);
+}
+[data-native-glass][data-theme='night'] {
+  --win-bg: rgba(14, 14, 22, 0.3);
+}
