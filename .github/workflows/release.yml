@@ -1,22 +1,102 @@
 name: Build Windows installer
+
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      publish:
+        description: '更新源（写入安装包的 app-update.yml）'
+        type: choice
+        options: [github, generic, none]
+        default: github
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # 打 tag 时创建 Release
+
 jobs:
-  build:
+  build-win:
     runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1' # electron-builder 会自行下载 Windows 版 Electron
+      ELECTRON_CACHE: ${{ github.workspace }}\.cache\electron
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}\.cache\electron-builder
+      TOOLBOX_PUBLISH: ${{ inputs.publish || vars.TOOLBOX_PUBLISH || 'github' }}
+      TOOLBOX_UPDATE_URL: ${{ vars.TOOLBOX_UPDATE_URL }}
+      # 代码签名：在仓库 Secrets 配置后自动生效（见 docs/RELEASE.md）；未配置时为空字符串，electron-builder 跳过签名
+      CSC_LINK: ${{ secrets.CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: pnpm }
-      - run: pnpm install --frozen-lockfile=false
-      - run: pnpm --filter @toolbox/desktop exec electron-builder --version
-      - run: pnpm dist:win
+      - uses: actions/checkout@v5
+
+      # 不写 version：自动读取 package.json 的 packageManager（pnpm@9.12.0）
+      - uses: pnpm/action-setup@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: 缓存 Electron / electron-builder 下载
+        uses: actions/cache@v5
+        with:
+          path: .cache
+          key: electron-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: electron-${{ runner.os }}-
+
+      - name: 缓存 FFmpeg
+        id: ffmpeg-cache
+        uses: actions/cache@v5
+        with:
+          path: apps/desktop/resources/bin
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('apps/desktop/scripts/fetch-ffmpeg.ps1') }}
+
+      - name: 下载并校验 FFmpeg
+        shell: pwsh
+        run: ./apps/desktop/scripts/fetch-ffmpeg.ps1
+
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 类型检查
+        run: pnpm -r --no-bail typecheck
+
+      - name: 校验 tag 与版本号一致
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $v = (Get-Content apps/desktop/package.json | ConvertFrom-Json).version
+          if ("v$v" -ne "${{ github.ref_name }}") { throw "tag ${{ github.ref_name }} 与 apps/desktop/package.json 版本 $v 不一致" }
+
+      - name: 打包（NSIS 安装包 + 便携版）
+        run: pnpm dist:win
+
+      - name: 产物清单
+        shell: pwsh
+        run: Get-ChildItem apps/desktop/release -File | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: AI-Toolbox-win-x64
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: 创建 GitHub Release 并上传
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: apps/desktop/release/*.exe
+        run: |
+          cd apps/desktop/release
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --title "AI 工具箱 $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" *.exe *.blockmap latest.yml --clobber

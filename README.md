@@ -43,12 +43,13 @@ pnpm dev                    # 终端 2：桌面端
 
 ## 打包 exe
 
-```bash
-# 把 ffmpeg.exe 放到 apps/desktop/resources/bin/
-pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y.z.exe
+```powershell
+pwsh apps/desktop/scripts/fetch-ffmpeg.ps1   # 下载并校验 ffmpeg/ffprobe 到 apps/desktop/resources/bin/
+pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y.z.exe 与 AI-Toolbox-Portable-x.y.z.exe
 ```
 
-推送 `v*` 标签会触发 GitHub Actions 在 Windows 上自动打包并上传到 Release。
+推送 `v*` 标签会触发 GitHub Actions 在 Windows 上自动打包并上传到 Release；也可在 Actions 页面手动触发，产物在 Artifacts。
+自动更新、私有仓库更新源、代码签名与发版流程见 [docs/RELEASE.md](docs/RELEASE.md)。
 
 ## 路线图
 
@@ -58,4 +59,5 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 - [ ] 剪辑：拖拽导入、ASR 字幕、TTS 配音、模板
 - [ ] 客服：向量检索、渠道接入
 - [ ] 获客：开放平台授权流程、线索看板、回复发送
-- [ ] 登录 / 卡密 / 自动更新 / 代码签名
+- [ ] 登录 / 卡密
+- [x] 安装包 / 便携版 / 自动更新（主进程）/ 代码签名接入（待采购证书）

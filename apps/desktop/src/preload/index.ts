@@ -22,6 +22,17 @@ const api = {
       return ipcRenderer.invoke('agent:chat', id, messages)
     },
   },
+  update: {
+    status: () => ipcRenderer.invoke('update:status'),
+    check: () => ipcRenderer.invoke('update:check'),
+    download: () => ipcRenderer.invoke('update:download'),
+    install: () => ipcRenderer.invoke('update:install'),
+    onStatus(cb: (s: any) => void) {
+      const l = (_: unknown, s: any) => cb(s)
+      ipcRenderer.on('update:status', l)
+      return () => ipcRenderer.removeListener('update:status', l)
+    },
+  },
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
     const l = (_: unknown, p: any) => cb(p)
     ipcRenderer.on('task:progress', l)
