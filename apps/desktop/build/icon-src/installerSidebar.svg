@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="164" height="314" viewBox="0 0 164 314">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1a1530"/>
+      <stop offset="1" stop-color="#07070d"/>
+    </linearGradient>
+    <linearGradient id="g" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+      <stop offset="0" stop-color="#a78bfa"/>
+      <stop offset="0.5" stop-color="#7c3aed"/>
+      <stop offset="1" stop-color="#22d3ee"/>
+    </linearGradient>
+    <linearGradient id="face" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0.18"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#22d3ee" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#22d3ee" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="halo" cx="0.3" cy="0.2" r="0.9">
+      <stop offset="0" stop-color="#8b5cf6" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <defs>
+    <linearGradient id="sbg" x1="0" y1="0" x2="0.4" y2="1"><stop offset="0" stop-color="#1d1638"/><stop offset="1" stop-color="#07070d"/></linearGradient>
+    <radialGradient id="sh1" cx="0.1" cy="0.05" r="0.8"><stop offset="0" stop-color="#8b5cf6" stop-opacity="0.45"/><stop offset="1" stop-color="#8b5cf6" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sh2" cx="1" cy="1" r="0.7"><stop offset="0" stop-color="#22d3ee" stop-opacity="0.30"/><stop offset="1" stop-color="#22d3ee" stop-opacity="0"/></radialGradient>
+    <linearGradient id="line" x1="0" x2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient>
+  </defs>
+  <rect width="164" height="314" fill="url(#sbg)"/>
+  <rect width="164" height="314" fill="url(#sh1)"/>
+  <rect width="164" height="314" fill="url(#sh2)"/>
+  <g stroke="#ffffff" stroke-opacity="0.05" stroke-width="1">
+    <path d="M0 0 V314"/><path d="M20 0 V314"/><path d="M40 0 V314"/><path d="M60 0 V314"/><path d="M80 0 V314"/><path d="M100 0 V314"/><path d="M120 0 V314"/><path d="M140 0 V314"/><path d="M160 0 V314"/>
+    <path d="M0 0 H164"/><path d="M0 20 H164"/><path d="M0 40 H164"/><path d="M0 60 H164"/><path d="M0 80 H164"/><path d="M0 100 H164"/><path d="M0 120 H164"/><path d="M0 140 H164"/><path d="M0 160 H164"/><path d="M0 180 H164"/><path d="M0 200 H164"/><path d="M0 220 H164"/><path d="M0 240 H164"/><path d="M0 260 H164"/><path d="M0 280 H164"/><path d="M0 300 H164"/>
+  </g>
+  <g transform="translate(22 50) scale(0.117)">
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#bg)"/>
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#halo)"/>
+  <rect x="34" y="34" width="956" height="956" rx="214" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="4"/>
+  <!-- 等轴魔方 -->
+  <g stroke="url(#g)" stroke-width="44" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M512 232 L770 381 L770 679 L512 828 L254 679 L254 381 Z" fill="url(#face)"/>
+    <path d="M254 381 L512 530 L770 381 M512 530 L512 828" fill="none"/>
+  </g>
+  <!-- 火花 -->
+  <circle cx="742" cy="282" r="170" fill="url(#glow)"/>
+  <path d="M742 150 C754 240 774 262 864 282 C774 302 754 324 742 414 C730 324 710 302 620 282 C710 262 730 240 742 150 Z" fill="#ffffff"/>
+  <path d="M742 150 C754 240 774 262 864 282 C774 302 754 324 742 414 C730 324 710 302 620 282 C710 262 730 240 742 150 Z" fill="url(#g)" fill-opacity="0.25"/>
+</g>
+  <text x="82" y="200" text-anchor="middle" font-family="Noto Sans SC, Noto Sans CJK SC, sans-serif" font-weight="700" font-size="22" fill="#ffffff">AI 工具箱</text>
+  <rect x="52" y="214" width="60" height="3" rx="1.5" fill="url(#line)"/>
+  <text x="82" y="240" text-anchor="middle" font-family="Noto Sans SC, sans-serif" font-size="10" fill="#c4b5fd" fill-opacity="0.85">生图 · 生视频 · 剪辑</text>
+  <text x="82" y="256" text-anchor="middle" font-family="Noto Sans SC, sans-serif" font-size="10" fill="#a5f3fc" fill-opacity="0.75">客服 · 获客 · AI 助手</text>
+</svg>
