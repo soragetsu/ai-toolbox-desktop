@@ -39,7 +39,7 @@ pnpm dev                    # 终端 2：桌面端
 ```
 
 生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
-切换 Agent 内核：`TOOLBOX_AGENT=dsh pnpm dev`。
+Agent 内核默认 DeepSeek Harness（失败自动降级到直连），`TOOLBOX_AGENT=direct pnpm dev` 强制直连；说明见 [docs/DSH.md](docs/DSH.md)，冒烟测试 `pnpm test:dsh`。
 
 ## 打包 exe
 

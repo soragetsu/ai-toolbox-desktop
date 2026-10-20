@@ -6,10 +6,10 @@
 
 ## AgentCore 隔离 DeepSeek Harness
 DeepSeek Harness 处于 developer preview，会有不兼容变更。业务代码只依赖 `AgentCore`：
-- `DshAdapter`：以子进程运行 `dsh web --no-open`，版本锁定在 `DSH_VERSION`
-- `DirectAdapter`：经云端中转直连 DeepSeek（OpenAI 兼容）接口，含工具调用循环
+- `DshAdapter`：以子进程运行 `dsh --profile sdk-minimal`（SDK JSON-RPC 协议），版本锁定在 `DSH_VERSION`，运行时随安装包内置
+- `DirectAdapter`：经云端中转直连 DeepSeek（OpenAI 兼容）接口，含工具调用循环；dsh 启动失败或会话出错时 AgentCore 自动切换到它（兼容模式）
 
-**dsh 插件桥（待办）**：把 `ToolPlugin.tools` 注册为 dsh 插件，让 dsh 会话直接调用我们的工具。
+**dsh 插件桥**：`ToolPlugin.tools` 由自动生成的 `toolbox-bridge` 插件注册进 dsh，执行时回调宿主本地桥；模型请求也经本地桥转发到云端。详见 [DSH.md](DSH.md)。
 
 ## 安全
 - exe 不内置任何 API Key，所有付费调用经 `server` 鉴权、扣积分后转发
