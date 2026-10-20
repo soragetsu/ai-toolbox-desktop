@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
@@ -7,10 +7,14 @@ import imagePlugin from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import { mediaScheme, registerMediaHandlers } from './media'
 
 const SERVER = process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787'
 let win: BrowserWindow
 let core: AgentCore
+// 自定义协议须在 ready 前注册；如有其他协议请合并进同一个数组
+protocol.registerSchemesAsPrivileged([mediaScheme])
+
 let token = 'demo-token' // TODO: 登录后由 server 下发并安全存储（safeStorage）
 
 function createWindow() {
@@ -68,6 +72,7 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
 })
 
 app.whenReady().then(async () => {
+  registerMediaHandlers()
   createWindow()
   await initCore()
 })
