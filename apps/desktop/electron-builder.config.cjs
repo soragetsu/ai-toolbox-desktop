@@ -46,6 +46,8 @@ module.exports = {
       { target: 'portable', arch: ['x64'] },
     ],
     icon: 'build/icon.ico',
+    // 可执行文件用 ASCII 名，避免部分杀软 / 命令行工具对中文路径的兼容问题；快捷方式仍显示中文名
+    executableName: 'AI-Toolbox',
     // 代码签名：设置 CSC_LINK / CSC_KEY_PASSWORD 即自动签名（见 docs/RELEASE.md）
   },
   nsis: {
