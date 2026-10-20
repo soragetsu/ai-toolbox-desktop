@@ -50,12 +50,20 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 
 推送 `v*` 标签会触发 GitHub Actions 在 Windows 上自动打包并上传到 Release。
 
+## 测试
+
+```bash
+pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
+pnpm --filter @toolbox/plugin-image test    # 生视频：模拟 ComfyUI
+pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx + reportlab 生成样本
+```
+
 ## 路线图
 
 - [x] 骨架：外壳、设计规范、插件体系、AgentCore、云端积分
 - [ ] 生图：工作流模板库、本地/云端切换、素材库
-- [ ] 生视频：导出 Wan / HunyuanVideo 工作流；商用 API 兜底
-- [ ] 剪辑：拖拽导入、ASR 字幕、TTS 配音、模板
-- [ ] 客服：向量检索、渠道接入
+- [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码；待办：HunyuanVideo、商用 API 厂商适配器（server/src/video.ts）
+- [ ] 剪辑：已完成 拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面；待办：ASR 字幕、TTS 配音
+- [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [ ] 获客：开放平台授权流程、线索看板、回复发送
 - [ ] 登录 / 卡密 / 自动更新 / 代码签名
