@@ -7,6 +7,7 @@ import imagePlugin from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import { setupUpdater } from './updater'
 
 const SERVER = process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787'
 let win: BrowserWindow
@@ -69,6 +70,7 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
 
 app.whenReady().then(async () => {
   createWindow()
+  setupUpdater(() => win)
   await initCore()
 })
 app.on('window-all-closed', async () => {
