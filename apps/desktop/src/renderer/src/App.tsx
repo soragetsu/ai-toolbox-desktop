@@ -15,6 +15,7 @@ import { SettingsPage } from './pages/Settings'
 import { AccountProvider, useAccount } from './lib/account'
 import { AppearanceProvider } from './lib/appearance'
 import { NavCtx } from './lib/nav'
+import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
 
 const PAGES: Record<PageId, () => JSX.Element | null> = {
@@ -37,8 +38,10 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <AppearanceProvider>
         <AccountProvider>
-          <Wallpaper />
-          <AuthGate />
+          <WindowStateProvider>
+            <Wallpaper />
+            <AuthGate />
+          </WindowStateProvider>
         </AccountProvider>
       </AppearanceProvider>
     </MotionConfig>
@@ -77,8 +80,10 @@ function Shell() {
   const Page = PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go, assistantOpen, toggleAssistant }}>
-      <div className="glass-win relative z-[1] flex h-full gap-3 p-3">
+      {/* 最外层铺满窗口、不画圆角 / 外边距：Win11 由系统 DWM 提供窗口圆角与阴影，最大化时自动直角 */}
+      <div className="glass-win relative z-[1] flex h-full">
         <Sidebar current={page} onChange={go} assistantOpen={assistantOpen} onAssistant={() => toggleAssistant()} />
+        <div className="flex min-w-0 flex-1 gap-3 p-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <TitleBar assistant={{ open: assistantOpen, toggle: () => toggleAssistant() }} />
           <main className="relative mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden" data-testid="page-scroll">
@@ -95,6 +100,7 @@ function Shell() {
           </main>
         </div>
         <AssistantPanel open={assistantOpen} onClose={() => toggleAssistant(false)} />
+        </div>
       </div>
     </NavCtx.Provider>
   )

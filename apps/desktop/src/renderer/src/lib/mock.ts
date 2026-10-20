@@ -49,6 +49,8 @@ export function installMock() {
   }))
   let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, theme: 'system', reduceTransparency: false, nativeGlass: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
+  const q = new URLSearchParams(location.search)
+  if (q.has('native')) settings.nativeGlass = true
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
   async function generate(input: any) {
@@ -100,7 +102,19 @@ export function installMock() {
       install: async () => {},
       onStatus: () => () => {},
     },
-    win: { minimize: async () => {}, maximize: async () => {}, close: async () => {}, material: async () => ({ supported: false, active: false, kind: 'none' as const, reason: '浏览器预览无原生材质' }) },
+    // 浏览器预览：?blur 模拟窗口失焦，?maximized 模拟最大化，?native 模拟原生毛玻璃生效（截图 / 调试用）
+    win: {
+      minimize: async () => {}, maximize: async () => {}, close: async () => {}, relaunch: async () => location.reload(),
+      material: async () => (q.has('native')
+        ? { supported: true, active: settings.nativeGlass && !settings.reduceTransparency, kind: 'acrylic' as const }
+        : { supported: false, active: false, kind: 'none' as const, reason: '浏览器预览无原生材质（需 Windows 11 22H2 及以上）' }),
+      state: async () => ({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' }),
+      onState: (cb: (s: { focused: boolean; maximized: boolean; platform: string }) => void) => {
+        const emit = () => cb({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' })
+        window.addEventListener('focus', emit); window.addEventListener('blur', emit)
+        return () => { window.removeEventListener('focus', emit); window.removeEventListener('blur', emit) }
+      },
+    },
     tools: {
       list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }],
       invoke: async (name: string, input: any) => {

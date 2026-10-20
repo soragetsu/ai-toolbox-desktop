@@ -13,7 +13,8 @@ body {
   background: var(--wall);
   -webkit-font-smoothing: antialiased;
 }
-html[data-native-glass] body, html[data-native-glass] { background: transparent; }
+html[data-native-glass]:not([data-theme='graphite']), html[data-native-glass]:not([data-theme='graphite']) body, html[data-native-glass]:not([data-theme='graphite']) #root { background: transparent; }
+html[data-native-glass]:not([data-theme='graphite']) .wall { display: none; }
 .drag { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
 textarea, input { @apply select-text; }
@@ -39,8 +40,11 @@ textarea, input { @apply select-text; }
   .wall i:nth-child(4) { width: 340px; height: 340px; right: 18%; bottom: 10%; background: var(--blob-4); animation-duration: 20s; }
 
   /* 窗口 / 侧边栏 / 卡片 三层玻璃 */
-  .glass-win { background: var(--win-bg); backdrop-filter: var(--win-filter); box-shadow: inset 0 0 0 1px var(--win-ring); }
+  /* 窗口层铺满窗口：不画外圈描边（Win11 由 DWM 画窗口边框，避免双重边线） */
+  .glass-win { background: var(--win-bg); backdrop-filter: var(--win-filter); }
   .glass-side { background: var(--side-bg); backdrop-filter: var(--side-filter); box-shadow: inset 0 0 0 1px var(--side-ring); }
+  /* 贴边侧边栏：只在右侧画一条分隔线 */
+  .side-flush { box-shadow: inset -1px 0 0 var(--side-edge); }
   .glass-card { background: var(--card-bg); backdrop-filter: var(--card-filter); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); }
   .glass-pop { background: var(--pop-bg); backdrop-filter: blur(30px) saturate(180%); box-shadow: inset 0 0 0 1px var(--card-ring), 0 30px 80px -20px rgba(0, 0, 0, 0.35); }
   [data-reduce-transparency] .glass-pop, [data-theme='graphite'] .glass-pop { backdrop-filter: none; }
@@ -84,6 +88,17 @@ textarea, input { @apply select-text; }
   /* 大数字：小数 / 单位用浅灰 */
   .big { font-weight: 700; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
   .big em { font-style: normal; color: var(--em); }
+
+  /* 窗口控制红绿灯（12px，间距 8px）：悬停整组显示图标，窗口失焦变灰 */
+  .tl-dot { position: relative; display: grid; place-items: center; width: 12px; height: 12px; border-radius: 9999px; padding: 0; transition: background-color 0.15s, box-shadow 0.15s, filter 0.15s; }
+  .tl-dot svg { width: 10px; height: 10px; fill: none; stroke: rgba(0, 0, 0, 0.58); stroke-width: 1.35; stroke-linecap: round; opacity: 0; transition: opacity 0.12s; }
+  .tl:hover .tl-dot svg, .tl-dot:focus-visible svg { opacity: 1; }
+  .tl-dot:active { filter: brightness(0.82); }
+  .tl-dot:focus-visible { outline-offset: 1px; }
+  .tl-close { background: #ff5f57; box-shadow: inset 0 0 0 0.5px #e0443e; }
+  .tl-min { background: #febc2e; box-shadow: inset 0 0 0 0.5px #dea123; }
+  .tl-max { background: #28c840; box-shadow: inset 0 0 0 0.5px #1dad2b; }
+  [data-win-blur] .tl:not(:hover) .tl-dot { background: var(--tl-idle); box-shadow: inset 0 0 0 0.5px var(--tl-idle-ring); }
 
   .logo-tile { background: var(--logo-bg); color: var(--logo-fg); }
   .bar-solid { background: var(--bar-solid); }

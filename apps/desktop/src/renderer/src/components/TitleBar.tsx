@@ -1,16 +1,18 @@
-import { Minus, Square, X, PanelRight, Zap } from 'lucide-react'
+import { PanelRight, Zap } from 'lucide-react'
+import { TrafficLights } from './TrafficLights'
 import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { THEMES, themeSwatch, useAppearance } from '../lib/appearance'
 import { SPRING } from '../lib/motion'
 
 /**
- * 无边框窗口的标题栏：整条可拖拽，右侧为主题快速切换、AI 助手开关与窗口控制（逻辑沿用 win.minimize / maximize / close）。
- * brand：登录页等没有侧边栏的场景显示 Logo。
+ * 隐藏原生标题栏后的自绘标题栏：整条可拖拽（双击由系统最大化 / 还原），右侧为主题快速切换与 AI 助手开关。
+ * 窗口控制为苹果红绿灯：主界面在侧边栏左上角；brand（登录页等没有侧边栏的场景）时放在标题栏左上角并显示 Logo。
  */
 export function TitleBar({ brand, assistant }: { brand?: boolean; assistant?: { open: boolean; toggle: () => void } }) {
   return (
     <div className="drag relative z-10 flex h-9 shrink-0 items-center gap-2 pl-1">
+      {brand && <TrafficLights className="ml-1.5 mr-3" />}
       {brand && (
         <div className="flex items-center gap-2.5 text-[13px] font-semibold text-ink">
           <span className="logo-tile grid h-7 w-7 place-items-center rounded-[9px]"><Zap size={14} fill="currentColor" strokeWidth={0} /></span>
@@ -25,22 +27,11 @@ export function TitleBar({ brand, assistant }: { brand?: boolean; assistant?: { 
             <PanelRight size={16} strokeWidth={1.7} />
           </button>
         )}
-        <WindowControls />
       </div>
     </div>
   )
 }
 
-function WindowControls() {
-  const b = 'no-drag grid h-8 w-8 place-items-center rounded-full text-sub-2 transition hover:bg-fg/[0.08] hover:text-ink active:scale-90'
-  return (
-    <div className="flex items-center gap-0.5">
-      <button title="最小化" className={b} onClick={() => window.toolbox.win.minimize()}><Minus size={15} strokeWidth={1.7} /></button>
-      <button title="最大化" className={b} onClick={() => window.toolbox.win.maximize()}><Square size={12} strokeWidth={1.8} /></button>
-      <button title="关闭" className={clsx(b, 'hover:!bg-[#FF5F57] hover:!text-[#fff]')} onClick={() => window.toolbox.win.close()}><X size={15} strokeWidth={1.7} /></button>
-    </div>
-  )
-}
 
 /** 主题快速切换（设计稿 .tsw）：五个色点，完整选项在 设置 → 外观 */
 export function ThemeDots() {

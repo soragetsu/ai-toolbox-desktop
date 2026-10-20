@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { House, Image, Video, Scissors, MessageCircle, Magnet, Bot, Settings, Zap, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { AccountBadge } from './AccountBadge'
+import { TrafficLights } from './TrafficLights'
 import { SPRING } from '../lib/motion'
 import { useAccount } from '../lib/account'
 
@@ -32,8 +33,12 @@ export function Sidebar({ current, onChange, assistantOpen, onAssistant }: { cur
   const leads = useNewLeads()
   const badge: Partial<Record<PageId, { n: number; tone: 'v' | 'g' }>> = leads ? { leads: { n: leads, tone: 'g' } } : {}
   return (
-    <nav className="glass-side relative flex w-[224px] shrink-0 flex-col gap-0.5 rounded-panel px-3 pb-3 pt-4">
-      <div className="drag mb-4 flex items-center gap-2.5 px-1.5">
+    // 侧边栏贴满窗口左侧（不画外圆角），左上角为红绿灯；顶部空白处可拖动窗口
+    <nav className="glass-side side-flush relative flex w-[224px] shrink-0 flex-col gap-0.5 px-3 pb-3 pt-3">
+      <div className="drag flex h-9 shrink-0 items-center px-1.5">
+        <TrafficLights />
+      </div>
+      <div className="drag mb-3 mt-1 flex items-center gap-2.5 px-1.5">
         <span className="logo-tile grid h-[38px] w-[38px] place-items-center rounded-[11px]"><Zap size={18} fill="currentColor" strokeWidth={0} /></span>
         <div className="leading-tight">
           <div className="text-[14px] font-bold tracking-[-0.01em] text-ink">AI 工具箱</div>

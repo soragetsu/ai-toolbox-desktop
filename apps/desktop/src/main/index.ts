@@ -12,7 +12,7 @@ import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } fr
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
-import { applyWindowMaterial, wallColor } from './appearance'
+import { applyWindowMaterial, initialWindowOptions } from './appearance'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -23,23 +23,32 @@ let ctx: PluginContext
 let dataDir = ''
 let userSettings: UserSettings
 
+function winState() {
+  return { focused: win?.isFocused() ?? true, maximized: Boolean(win?.isMaximized() || win?.isFullScreen()), platform: process.platform }
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1360,
     height: 860,
     minWidth: 1100,
     minHeight: 700,
-    frame: false, // 无边框，自绘标题栏
-    // 按主题设置底色避免首屏闪烁；原生毛玻璃在 ready-to-show 后由 applyWindowMaterial 应用
-    backgroundColor: wallColor(userSettings),
+    // 隐藏原生标题栏但保留 DWM 边框：Win11 上获得系统圆角、阴影与边缘缩放，acrylic 也只在有边框窗口上可靠生效。
+    // 不用 frame:false / transparent:true（会失去 acrylic、圆角和阴影）；窗口按钮由渲染层的红绿灯绘制，不使用 titleBarOverlay。
     titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 18, y: 18 } } : {}),
+    // 底色 / 原生材质：开启原生毛玻璃时以 acrylic + 全透明底色创建，否则用主题底色避免首屏闪烁
+    ...initialWindowOptions(userSettings),
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true },
   })
   win.once('ready-to-show', () => {
-    applyWindowMaterial(win, userSettings)
     win.show()
+    applyWindowMaterial(win, userSettings)
   })
+  // 窗口状态同步给渲染层：红绿灯失焦变灰、最大化时去掉内容区圆角
+  const sendState = () => !win.isDestroyed() && win.webContents.send('win:state', winState())
+  for (const ev of ['focus', 'blur', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) win.on(ev as any, sendState)
   win.webContents.setWindowOpenHandler(({ url }) => (shell.openExternal(url), { action: 'deny' }))
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
@@ -115,6 +124,8 @@ ipcMain.handle('win:minimize', () => win.minimize())
 ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
 ipcMain.handle('win:close', () => win.close())
 ipcMain.handle('win:material', () => applyWindowMaterial(win, userSettings))
+ipcMain.handle('win:state', () => winState())
+ipcMain.handle('win:relaunch', () => { app.relaunch(); app.exit(0) })
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
 ipcMain.handle('settings:get', () => userSettings)
@@ -123,7 +134,7 @@ ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
   saveSettings(userSettings)
   if (ctx) Object.assign(ctx.settings, userSettings)
   // 外观相关设置变化：重新应用原生材质 / 窗口底色（石墨主题始终不透明）
-  if (patch && ['theme', 'nativeGlass', 'reduceTransparency'].some((k) => k in patch)) applyWindowMaterial(win, userSettings)
+  if (patch && ['theme', 'nativeGlass', 'reduceTransparency'].some((k) => k in patch)) applyWindowMaterial(win, userSettings, { repaint: true })
   return userSettings
 })
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())

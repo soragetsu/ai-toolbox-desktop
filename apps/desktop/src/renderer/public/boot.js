@@ -8,6 +8,8 @@
     if (t === 'system') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'mist'
     d.setAttribute('data-theme', t)
     if (a.reduceTransparency || q.has('solid')) d.setAttribute('data-reduce-transparency', '')
+    // 上次原生毛玻璃生效：首帧即透明，避免先画出不透明色块
+    if (localStorage.getItem('toolbox:nativeGlassActive') === '1' && t !== 'graphite') d.setAttribute('data-native-glass', '')
   } catch (e) {
     document.documentElement.setAttribute('data-theme', 'mist')
   }

@@ -24,6 +24,12 @@ export interface WindowMaterialInfo {
   reason?: string
 }
 
+export interface WindowState {
+  focused: boolean
+  maximized: boolean
+  platform: string
+}
+
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
 export interface AgentStatusInfo {
   adapter: string
@@ -53,6 +59,15 @@ const api = {
     close: () => ipcRenderer.invoke('win:close'),
     /** 查询 / 应用原生毛玻璃（主题或开关变化后调用） */
     material: (): Promise<WindowMaterialInfo> => ipcRenderer.invoke('win:material'),
+    /** 窗口状态：是否聚焦（红绿灯失焦变灰）、是否最大化 / 全屏 */
+    state: (): Promise<WindowState> => ipcRenderer.invoke('win:state'),
+    onState(cb: (s: WindowState) => void) {
+      const l = (_: unknown, s: WindowState) => cb(s)
+      ipcRenderer.on('win:state', l)
+      return () => { ipcRenderer.removeListener('win:state', l) }
+    },
+    /** 重启应用（原生材质个别情况下需重启才能完全生效） */
+    relaunch: () => ipcRenderer.invoke('win:relaunch'),
   },
   tools: {
     list: () => ipcRenderer.invoke('tools:list'),

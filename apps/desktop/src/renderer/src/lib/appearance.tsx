@@ -17,6 +17,7 @@ export const themeSwatch = (t: (typeof THEMES)[number]) => (t.id === 'graphite' 
 export interface Appearance { theme: ThemeSetting; reduceTransparency: boolean; nativeGlass: boolean }
 const DEFAULTS: Appearance = { theme: 'system', reduceTransparency: false, nativeGlass: false }
 const CACHE = 'toolbox:appearance'
+const NATIVE_CACHE = 'toolbox:nativeGlassActive'
 
 type Ctx = Appearance & {
   /** 实际生效的主题（跟随系统时解析为晨雾 / 夜幕） */
@@ -61,8 +62,13 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const d = document.documentElement
     d.setAttribute('data-theme', resolved)
     d.toggleAttribute('data-reduce-transparency', reduce)
-    d.toggleAttribute('data-native-glass', Boolean(material?.active) && resolved !== 'graphite')
-    try { localStorage.setItem(CACHE, JSON.stringify(a)) } catch {}
+    // 原生材质状态未知（首帧）时沿用上次结果（boot.js 已按缓存设置），避免透明 ↔ 色块闪一下
+    const native = material ? material.active && resolved !== 'graphite' : d.hasAttribute('data-native-glass')
+    d.toggleAttribute('data-native-glass', native)
+    try {
+      localStorage.setItem(CACHE, JSON.stringify(a))
+      if (material) localStorage.setItem(NATIVE_CACHE, material.active ? '1' : '0')
+    } catch {}
   }, [resolved, reduce, material, a])
 
   // 主进程按设置应用原生材质（Win11 acrylic / macOS vibrancy）；浏览器预览没有该接口

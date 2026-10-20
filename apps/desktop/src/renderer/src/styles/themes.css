@@ -63,6 +63,9 @@
   --input-ring: rgba(0, 0, 0, 0.08);
   --logo-bg: #1d1d1f;
   --logo-fg: #fff;
+  --tl-idle: #d4d4d9;
+  --tl-idle-ring: rgba(0, 0, 0, 0.1);
+  --side-edge: rgba(0, 0, 0, 0.06);
 
   /* 状态标签 / 徽章 */
   --chip-ok-bg: #e3f6ea;
@@ -138,6 +141,9 @@
   --input-ring: rgba(255, 255, 255, 0.08);
   --logo-bg: #fff;
   --logo-fg: #000;
+  --tl-idle: rgba(255, 255, 255, 0.2);
+  --tl-idle-ring: rgba(255, 255, 255, 0.08);
+  --side-edge: rgba(255, 255, 255, 0.07);
   --chip-ok-bg: rgba(127, 216, 166, 0.15);
   --chip-ok-fg: #7fd8a6;
   --chip-mid-bg: rgba(255, 255, 255, 0.08);
@@ -210,13 +216,32 @@
   --pop-bg: #22222e;
 }
 
-/* 原生毛玻璃（Win11 acrylic / macOS vibrancy）：系统负责模糊真实桌面，隐藏 CSS 色块，窗口层更通透 */
+/*
+ * 原生毛玻璃（Win11 acrylic / macOS vibrancy）：系统负责模糊真实桌面。
+ * html / body / #root / 背景色块 / 窗口层全部透明或半透明，不能有任何不透明底色；
+ * CSS backdrop-filter 无法模糊桌面，统一关闭以省性能。面板单独一套更实的透明度，保证透出桌面时文字可读。
+ */
 [data-native-glass]:not([data-theme='graphite']) {
   --wall: transparent;
   --blob-opacity: 0;
   --win-filter: none;
-  --win-bg: rgba(255, 255, 255, 0.18);
+  --side-filter: none;
+  --card-filter: none;
+  --win-bg: rgba(255, 255, 255, 0.22);
+  --win-ring: transparent;
+  --side-bg: rgba(255, 255, 255, 0.34);
+  --side-ring: rgba(255, 255, 255, 0.4);
+  --card-bg: rgba(255, 255, 255, 0.74);
+  --card-ring: rgba(255, 255, 255, 0.75);
+  --input-bg: rgba(255, 255, 255, 0.7);
+  --pop-bg: rgba(255, 255, 255, 0.92);
 }
 [data-native-glass][data-theme='night'] {
-  --win-bg: rgba(14, 14, 22, 0.3);
+  --win-bg: rgba(12, 12, 20, 0.36);
+  --side-bg: rgba(14, 14, 22, 0.42);
+  --side-ring: rgba(255, 255, 255, 0.07);
+  --card-bg: rgba(28, 28, 40, 0.76);
+  --card-ring: rgba(255, 255, 255, 0.1);
+  --input-bg: rgba(28, 28, 40, 0.6);
+  --pop-bg: rgba(28, 28, 40, 0.94);
 }
