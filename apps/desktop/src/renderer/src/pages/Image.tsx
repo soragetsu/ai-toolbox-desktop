@@ -237,7 +237,7 @@ export function ImagePage() {
                             </div>
                           ) : busy ? <span className="text-xs text-faint">{i < done ? '等待返回' : '排队中'}</span>
                             : <span className="flex items-center gap-1.5 text-xs text-faint"><ImageOff size={14} />未生成</span>}
-                          <span className="absolute bottom-2.5 left-2.5 rounded-full bg-fg/[0.08] px-2 py-0.5 text-[11px] font-semibold text-sub">#{i + 1}</span>
+                          <span className="absolute left-2.5 top-2.5 rounded-full bg-fg/[0.08] px-2 py-0.5 text-[11px] font-semibold text-sub">#{i + 1}</span>
                         </motion.div>
                       )
                     })}
@@ -251,7 +251,7 @@ export function ImagePage() {
                 ) : (
                   <motion.div variants={stagger(0, 0.03)} initial="hidden" animate="show" className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
                     {assets.map((a, i) => (
-                      <Cell key={a.path} square n={i + 1} src={assetUrl(a.path)} title={a.meta?.prompt ?? a.name} fresh={fresh.has(a.path)} selected={selected === a.path}
+                      <Cell key={a.path} square n={i + 1} src={assetUrl(a.path)} title={a.meta?.prompt ?? a.name} name={a.meta?.prompt ?? a.name.replace(/\.[^.]+$/, '')} fresh={fresh.has(a.path)} selected={selected === a.path}
                         caption={new Date(a.mtime).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
                         onSelect={() => setSelected(a.path)} onOpen={() => setPreview(i)} />
                     ))}
@@ -268,24 +268,31 @@ export function ImagePage() {
   )
 }
 
-/** 结果格：选中 3px 蓝环；右上圆形放大按钮；左下 #n 毛玻璃标签；双击放大 */
-function Cell({ n, src, title, caption, selected, fresh, square, onSelect, onOpen }: {
-  n: number; src: string; title?: string; caption?: string; selected?: boolean; fresh?: boolean; square?: boolean; onSelect: () => void; onOpen: () => void
+/** 结果格：选中 3px 蓝环；右上圆形放大按钮；左上 #n 毛玻璃标签；双击放大。
+ *  caption（素材库）显示在图片下方：名称单行省略 + 时间靠右，不压在画面上 */
+function Cell({ n, src, title, name, caption, selected, fresh, square, onSelect, onOpen }: {
+  n: number; src: string; title?: string; name?: string; caption?: string; selected?: boolean; fresh?: boolean; square?: boolean; onSelect: () => void; onOpen: () => void
 }) {
   return (
     <motion.div variants={rowIn} role="button" tabIndex={0} title={title} onClick={onSelect} onDoubleClick={onOpen}
-      onKeyDown={(e) => e.key === 'Enter' && onOpen()}
-      className={clsx('group relative min-h-0 cursor-pointer overflow-hidden rounded-[18px] bg-fill outline-none transition-shadow duration-200', square && 'aspect-square',
-        selected ? 'shadow-[0_0_0_3px_#0A84FF]' : 'hover:shadow-[0_0_0_3px_rgb(10_132_255/0.35)]')}>
-      <img src={src} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
-      <button title="放大预览" onClick={(e) => { e.stopPropagation(); onOpen() }}
-        className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/35 text-[#fff] opacity-0 backdrop-blur-md transition hover:bg-black/55 group-hover:opacity-100">
-        <Maximize2 size={14} />
-      </button>
-      <span className="absolute bottom-2.5 left-2.5 flex items-center gap-1.5 rounded-full bg-black/35 px-2 py-0.5 text-[11px] font-semibold text-[#fff] backdrop-blur-md">
-        #{n}{caption && <span className="font-normal opacity-80">{caption}</span>}
-      </span>
-      {fresh && <span className="absolute left-2.5 top-2.5 rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-[#fff]">新</span>}
+      onKeyDown={(e) => e.key === 'Enter' && onOpen()} className="group flex min-h-0 min-w-0 cursor-pointer flex-col gap-2 outline-none">
+      <div className={clsx('relative min-h-0 overflow-hidden rounded-[18px] bg-fill transition-shadow duration-200', square ? 'aspect-square' : 'flex-1',
+        selected ? 'shadow-[0_0_0_3px_#0A84FF]' : 'group-hover:shadow-[0_0_0_3px_rgb(10_132_255/0.35)]')}>
+        <img src={src} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
+        <button title="放大预览" onClick={(e) => { e.stopPropagation(); onOpen() }}
+          className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/35 text-[#fff] opacity-0 backdrop-blur-md transition hover:bg-black/55 group-hover:opacity-100">
+          <Maximize2 size={14} />
+        </button>
+        <span className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/35 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#fff] backdrop-blur-md">
+          #{n}{fresh && <span className="rounded-full bg-accent px-1.5 text-[10px]">新</span>}
+        </span>
+      </div>
+      {(name || caption) && (
+        <div className="flex min-w-0 items-baseline gap-2 px-1 text-[12px] leading-tight">
+          <span className="min-w-0 flex-1 truncate font-medium text-ink-2">{name}</span>
+          {caption && <span className="shrink-0 text-[11px] tabular-nums text-sub">{caption}</span>}
+        </div>
+      )}
     </motion.div>
   )
 }

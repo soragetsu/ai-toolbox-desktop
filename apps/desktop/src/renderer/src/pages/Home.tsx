@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ArrowRight, Cpu, ImageIcon, MessageCircle, Plus, Search, Sparkles } from 'lucide-react'
 import clsx from 'clsx'
@@ -21,27 +21,30 @@ const ago = (t: number) => { const m = Math.max(1, Math.round((Date.now() - t) /
 export function HomePage() {
   const { go } = useNav()
   const [q, setQ] = useState('')
+  const [ref, w] = useWidth<HTMLDivElement>()
+  /** 内容区 ≥ 820px 用参考稿比例；更窄时（小窗口 / 打开助手）自动换行，整页滚动 */
+  const wide = w === 0 || w >= 820
   return (
-    <Stagger className="flex h-full min-h-0 flex-col gap-4">
+    <Stagger ref={ref} className="flex min-h-full flex-col gap-4">
       <motion.header variants={rowIn} className="flex items-center gap-3 px-1">
         <div className="min-w-0">
-          <h1 className="text-[26px] font-bold leading-tight tracking-[-0.02em]">{greet()}，欢迎回来</h1>
-          <p className="mt-0.5 text-xs text-sub">一句话交给 AI 助手，或从左侧选择模块开始。</p>
+          <h1 className="truncate text-[26px] font-bold leading-tight tracking-[-0.02em]">{greet()}，欢迎回来</h1>
+          <p className="mt-0.5 truncate text-xs text-sub">一句话交给 AI 助手，或从左侧选择模块开始。</p>
         </div>
         <div className="ml-auto flex items-center gap-2">
           <form className="relative" onSubmit={(e) => { e.preventDefault(); if (q.trim()) go('image') }}>
             <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索作品、线索、功能" className="field !h-9 w-60 !rounded-full !pl-8" />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索作品、线索、功能" className="field !h-9 w-44 !rounded-full !pl-8 xl:w-60" />
           </form>
           <Button onClick={() => go('image')}><Plus size={15} />新建任务</Button>
         </div>
       </motion.header>
-      <div className="grid h-[250px] shrink-0 grid-cols-[1.05fr_1fr_.9fr] gap-4">
+      <div className="grid shrink-0 auto-rows-[250px] gap-4" style={{ gridTemplateColumns: wide ? '1.05fr 1fr .9fr' : 'repeat(auto-fit, minmax(240px, 1fr))' }}>
         <CreditsCard />
         <OutputCard />
         <GpuCard onGo={() => go('image')} />
       </div>
-      <div className="grid min-h-[260px] flex-1 grid-cols-[1.6fr_1fr] gap-4">
+      <div className="grid min-h-[300px] flex-1 gap-4" style={{ gridTemplateColumns: wide ? 'minmax(0,1.6fr) minmax(0,1fr)' : 'minmax(0,1fr)', gridAutoRows: wide ? undefined : 'minmax(320px, auto)' }}>
         <RecentCard onGo={() => go('image')} />
         <LeadsCard onGo={() => go('leads')} />
       </div>
@@ -145,26 +148,53 @@ function GpuCard({ onGo }: { onGo: () => void }) {
   )
 }
 
+/** 按卡片宽度决定缩略图列数，窗口变窄 / 打开助手时不溢出 */
+function useWidth<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  const [w, setW] = useState(0)
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  return [ref, w] as const
+}
+
 function RecentCard({ onGo }: { onGo: () => void }) {
   const list = useAssets(24)
-  const items = (list ?? []).filter((a) => a.kind === 'image').slice(0, 6)
+  const [ref, w] = useWidth<HTMLDivElement>()
+  const cols = w >= 520 ? 3 : 2
+  const all = (list ?? []).filter((a) => a.kind === 'image')
+  const items = all.slice(0, cols * 2)
   const [idx, setIdx] = useState<number | null>(null)
   return (
-    <Card className="flex min-h-0 flex-col">
+    <Card className="flex min-h-0 min-w-0 flex-col">
       <CardTitle extra={<button onClick={onGo} className="flex items-center gap-1 text-xs text-sub transition hover:text-ink">全部作品<ArrowRight size={12} /></button>}>最近作品</CardTitle>
-      {list && items.length === 0 ? (
-        <EmptyState className="flex-1" icon={<ImageIcon size={22} />} title="还没有作品" desc="生成的图片会自动保存到素材库" action={<Button size="sm" onClick={onGo}>去生图</Button>} />
-      ) : (
-        <motion.div variants={stagger(0.25, 0.06)} initial="hidden" animate="show" className="mt-4 grid min-h-0 flex-1 grid-cols-3 grid-rows-2 gap-3">
-          {items.map((a, i) => (
-            <motion.button key={a.path} variants={rowIn} onClick={() => setIdx(i)} title={a.meta?.prompt ?? a.name}
-              className="group relative min-h-0 overflow-hidden rounded-[18px] bg-fill">
-              <img src={assetUrl(a.path)} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.06]" />
-              <span className="absolute bottom-2 left-2 rounded-full bg-black/35 px-2 py-0.5 text-[10px] text-[#fff] backdrop-blur-md">{ago(a.mtime)}</span>
-            </motion.button>
-          ))}
-        </motion.div>
-      )}
+      <div ref={ref} className="mt-4 flex min-h-0 flex-1 flex-col">
+        {list && items.length === 0 ? (
+          <EmptyState className="flex-1" icon={<ImageIcon size={22} />} title="还没有作品" desc="生成的图片会自动保存到素材库" action={<Button size="sm" onClick={onGo}>去生图</Button>} />
+        ) : (
+          <motion.div variants={stagger(0.25, 0.06)} initial="hidden" animate="show" className="grid min-h-0 flex-1 gap-x-3 gap-y-3"
+            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))`, gridTemplateRows: 'repeat(2, minmax(0,1fr))' }}>
+            {items.map((a, i) => {
+              const name = a.meta?.prompt ?? a.name.replace(/\.[^.]+$/, '')
+              return (
+                <motion.button key={a.path} variants={rowIn} onClick={() => setIdx(i)} title={name} className="group flex min-h-0 min-w-0 flex-col gap-1.5 text-left">
+                  <span className="relative block min-h-0 w-full flex-1 overflow-hidden rounded-[18px] bg-fill">
+                    <img src={assetUrl(a.path)} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.06]" />
+                  </span>
+                  <span className="flex w-full min-w-0 items-baseline gap-2 px-1 text-[12px] leading-tight">
+                    <span className="min-w-0 flex-1 truncate font-medium text-ink-2">{name}</span>
+                    <span className="shrink-0 text-[11px] text-sub">{ago(a.mtime)}</span>
+                  </span>
+                </motion.button>
+              )
+            })}
+          </motion.div>
+        )}
+      </div>
       <AssetPreview items={items} index={idx} onClose={() => setIdx(null)} onIndex={setIdx} />
     </Card>
   )

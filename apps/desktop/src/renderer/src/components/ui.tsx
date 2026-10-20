@@ -38,9 +38,9 @@ export function Card({ className, children, hover = true, pad = true, ...p }: HT
 }
 
 /** 入场容器：子元素（Card / Rise）以 70ms 间隔依次浮入 */
-export function Stagger({ className, children, delay, gap, ...p }: HTMLMotionProps<'div'> & { delay?: number; gap?: number; children?: ReactNode }) {
-  return <motion.div variants={stagger(delay, gap)} initial="hidden" animate="show" {...p} className={className}>{children}</motion.div>
-}
+export const Stagger = forwardRef<HTMLDivElement, HTMLMotionProps<'div'> & { delay?: number; gap?: number; children?: ReactNode }>(function Stagger({ className, children, delay, gap, ...p }, ref) {
+  return <motion.div ref={ref} variants={stagger(delay, gap)} initial="hidden" animate="show" {...p} className={className}>{children}</motion.div>
+})
 export function Rise({ className, children, ...p }: HTMLMotionProps<'div'> & { children?: ReactNode }) {
   return <motion.div variants={rise} {...p} className={className}>{children}</motion.div>
 }
