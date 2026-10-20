@@ -94,6 +94,15 @@ async function toMp4(file: string, ffmpegPath = 'ffmpeg') {
   return out
 }
 
+export const videoModelsTool = defineTool<Record<string, never>, { models: (typeof VIDEO_MODELS)[VideoModelId][] }>({
+  name: 'video.models',
+  description: '列出可用的视频模型预设（支持文生/图生、建议显存、各比例分辨率、帧率）',
+  parameters: { type: 'object', properties: {} },
+  async run() {
+    return { models: Object.values(VIDEO_MODELS) }
+  },
+})
+
 export function videoTool(getClient: () => ComfyClient) {
   return defineTool<VideoGenerateInput, VideoGenerateOutput>({
     name: 'video.generate',

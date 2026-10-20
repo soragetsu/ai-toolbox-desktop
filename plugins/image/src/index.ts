@@ -1,7 +1,7 @@
 import { definePlugin, defineTool } from '@toolbox/plugin-sdk'
 import { ComfyClient } from './comfy'
 import { WORKFLOWS, type WorkflowId } from './workflows'
-import { videoTool } from './video'
+import { videoModelsTool, videoTool } from './video'
 
 export { ComfyClient }
 export * from './video'
@@ -44,5 +44,6 @@ export default definePlugin({
       },
     }),
     videoTool(() => client),
+    videoModelsTool,
   ],
 })
