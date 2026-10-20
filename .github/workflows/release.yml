@@ -80,7 +80,7 @@ jobs:
         shell: pwsh
         run: Get-ChildItem apps/desktop/release -File | Format-Table Name, Length
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v6
         with:
           name: AI-Toolbox-win-x64
           path: |
