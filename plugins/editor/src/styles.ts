@@ -118,8 +118,11 @@ export const SUBTITLE_STYLES: Record<SubtitleStyleId, SubtitleStyle> = {
   },
 }
 
+const PLATFORM = (globalThis as { process?: { platform?: string } }).process?.platform
+
 export const DEFAULT_SUBTITLE_FONT =
-  process.platform === 'win32' ? 'Microsoft YaHei' : process.platform === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC'
+  // 该文件也会被渲染进程（浏览器环境）导入，不能直接访问 process
+  PLATFORM === 'win32' ? 'Microsoft YaHei' : PLATFORM === 'darwin' ? 'PingFang SC' : 'Noto Sans CJK SC'
 
 const assTime = (t: number) => {
   const cs = Math.max(0, Math.round(t * 100))
