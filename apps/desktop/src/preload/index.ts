@@ -1,6 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import { authApi } from './auth'
 
 const api = {
+  auth: authApi,
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),

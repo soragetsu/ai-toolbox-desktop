@@ -36,7 +36,11 @@ pnpm install
 cp .env.example .env        # 填 DEEPSEEK_API_KEY
 pnpm server                 # 终端 1：云端服务 :8787
 pnpm dev                    # 终端 2：桌面端
+pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音）
 ```
+
+首次启动桌面端会显示登录页，注册后用管理接口生成卡密充值积分（见 [docs/DEPLOY.md](docs/DEPLOY.md)）。
+抖音获客的接口与权限见 [docs/DOUYIN.md](docs/DOUYIN.md)。
 
 生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
 切换 Agent 内核：`TOOLBOX_AGENT=dsh pnpm dev`。
@@ -58,6 +62,6 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 - [ ] 生视频：导出 Wan / HunyuanVideo 工作流；商用 API 兜底
 - [ ] 剪辑：拖拽导入、ASR 字幕、TTS 配音、模板
 - [ ] 客服：向量检索、渠道接入
-- [ ] 获客：开放平台授权流程、线索看板、回复发送
-- [ ] 登录 / 卡密
+- [x] 获客：开放平台授权流程、线索看板、回复发送
+- [x] 登录 / 卡密 / 积分计费
 - [x] 安装包 / 便携版 / 自动更新（主进程）/ 代码签名接入（待采购证书）

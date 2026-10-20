@@ -1,0 +1,89 @@
+# 云端服务部署
+
+服务端是一个无原生依赖的 Fastify 进程，数据存在单个 SQLite 文件（Node 内置 `node:sqlite`，要求 Node ≥ 22.13，镜像用 Node 24）。
+
+## 1. 准备
+
+- 一台有公网 IP 的 Linux 服务器（1C1G 足够起步），已安装 Docker / Docker Compose v2
+- 域名解析到服务器（抖音 OAuth 回调和 Webhook **必须 HTTPS**）
+
+```bash
+git clone https://github.com/soragetsu/ai-toolbox-desktop.git && cd ai-toolbox-desktop
+cp server/.env.example server/.env
+# 编辑 server/.env：至少填 JWT_SECRET（openssl rand -hex 32）、ADMIN_TOKEN、DEEPSEEK_API_KEY、DOMAIN
+```
+
+## 2. 启动
+
+```bash
+# 附带 Caddy，自动申请 Let's Encrypt 证书，监听 80/443
+docker compose -f server/docker-compose.yml --profile https up -d --build
+
+# 已有 Nginx 等反向代理：只起服务（仅监听 127.0.0.1:8787），自行把 https://域名 反代过去
+docker compose -f server/docker-compose.yml up -d --build
+
+curl https://<域名>/health   # {"ok":true}
+```
+
+数据在 volume `toolbox-data`（容器内 `/data/toolbox.db`）。备份：
+
+```bash
+docker run --rm -v server_toolbox-data:/data -v $PWD:/backup alpine cp /data/toolbox.db /backup/toolbox-$(date +%F).db
+```
+
+> SQLite 为 WAL 模式，单实例部署。需要多实例时请先迁移到 PostgreSQL，并把限流器换成 Redis。
+
+## 3. 桌面端指向
+
+打包或运行桌面端时设置 `TOOLBOX_SERVER_URL=https://<域名>`。
+
+## 4. 管理员操作（ADMIN_TOKEN）
+
+```bash
+H='x-admin-token: <ADMIN_TOKEN>'
+# 生成 100 张 500 积分卡（可选 expiresInDays）
+curl -X POST https://<域名>/admin/licenses -H "$H" -H 'content-type: application/json' \
+  -d '{"kind":"credits","amount":500,"count":100,"batch":"2026-10"}'
+# 生成 30 天会员卡
+curl -X POST https://<域名>/admin/licenses -H "$H" -H 'content-type: application/json' -d '{"kind":"vip","amount":30}'
+# 查卡密批次 / 查用户 / 用户详情（含设备、流水）
+curl "https://<域名>/admin/licenses?batch=2026-10" -H "$H"
+curl "https://<域名>/admin/users?q=138" -H "$H"
+curl https://<域名>/admin/users/1 -H "$H"
+# 调积分（负数为扣减）
+curl -X POST https://<域名>/admin/users/1/credits -H "$H" -H 'content-type: application/json' -d '{"delta":200,"note":"补偿"}'
+# 改设备上限 / 停用 / 重置设备
+curl -X POST https://<域名>/admin/users/1 -H "$H" -H 'content-type: application/json' -d '{"maxDevices":3,"resetDevices":true}'
+```
+
+## 5. 接口一览
+
+| 接口 | 鉴权 | 说明 |
+| --- | --- | --- |
+| `POST /v1/auth/register` `POST /v1/auth/login` | 无 | `{account(手机号/邮箱), password, machineId, deviceName}` → `{token, user}` |
+| `GET /v1/me` | JWT | 用户信息与积分；所有登录接口响应头带 `x-credits-balance` |
+| `POST /v1/license/redeem` | JWT | `{code}` 兑换积分或会员时长 |
+| `GET /v1/credits/ledger` | JWT | 积分流水（`limit`、`before` 分页） |
+| `GET /v1/devices` `POST /v1/devices/unbind` `POST /v1/auth/logout` | JWT | 设备管理；退出登录即解绑当前设备 |
+| `POST /v1/llm/chat` | JWT | DeepSeek 中转，按 token 预扣、按实际用量多退少补 |
+| `POST /v1/image/generate` `POST /v1/video/generate` | JWT | 按次计费，透传到 `IMAGE_API_URL` / `VIDEO_API_URL` |
+| `/v1/douyin/*`、`/oauth/douyin/callback`、`/webhook/douyin` | 见 [DOUYIN.md](./DOUYIN.md) | 抖音获客 |
+| `/admin/*` | ADMIN_TOKEN | 见上 |
+
+## 6. 计费规则
+
+计价表默认值（`PRICING_JSON` 可覆盖）：
+
+| SKU | 规则 |
+| --- | --- |
+| `llm.chat` | 每 1K tokens 1 积分，最低 1；预扣按 输入估算 + `max_tokens`（默认 1024），返回后按 `usage.total_tokens` 结算 |
+| `image.generate` | 每次 10 积分 |
+| `video.generate` | 每次 50 积分 |
+
+流程：**先扣**（余额不足返回 402，不调用上游）→ 调用上游 → 失败**自动全额退还**；所有变动写入 `credit_ledger`（`charge` / `refund` / `redeem` / `admin` / `bonus`，退款通过 `ref_id` 关联原扣费）。
+
+## 7. 测试
+
+```bash
+pnpm --filter @toolbox/server test   # node:test 集成测试，上游全部 mock，不访问外网
+```

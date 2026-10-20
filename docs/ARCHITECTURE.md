@@ -13,7 +13,7 @@ DeepSeek Harness 处于 developer preview，会有不兼容变更。业务代码
 
 ## 安全
 - exe 不内置任何 API Key，所有付费调用经 `server` 鉴权、扣积分后转发
-- 登录令牌用 Electron `safeStorage` 加密存储（待办）
+- 登录令牌用 Electron `safeStorage` 加密存储（userData/auth.bin）
 
 ## 获客合规
 基于抖音开放平台授权的企业号：接收自己账号下的评论 / 私信事件，AI 打分与起草回复，人工确认后经官方接口发送。
