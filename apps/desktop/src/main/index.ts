@@ -52,8 +52,24 @@ async function initCore() {
       return r.json()
     },
   }
-  const adapter = process.env.TOOLBOX_AGENT === 'dsh' ? new DshAdapter() : new DirectAdapter(ctx)
-  core = new AgentCore(adapter, ctx)
+  // 默认走 DeepSeek Harness，失败自动降级到直连（兼容模式）；TOOLBOX_AGENT=direct 可强制直连
+  const direct = new DirectAdapter(ctx)
+  core =
+    process.env.TOOLBOX_AGENT === 'direct'
+      ? new AgentCore(direct, ctx)
+      : new AgentCore(
+          new DshAdapter(ctx, {
+            home: join(app.getPath('userData'), 'dsh'),
+            workspace: dataDir,
+            // 打包后：resources/bin/dsh（prepare-dsh-runtime 产物，含 node.exe）；开发时从 @toolbox/agent 依赖解析
+            runtimeDirs: app.isPackaged
+              ? [join(process.resourcesPath, 'bin', 'dsh')]
+              : [join(app.getAppPath(), 'resources', 'bin', 'dsh'), join(app.getAppPath(), '..', '..', 'packages', 'agent')],
+          }),
+          ctx,
+          { fallback: direct },
+        )
+  core.onStatus((s) => win?.webContents.send('agent:status', s))
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
   await core.start().catch((e) => console.error('Agent 启动失败', e))
 }
@@ -63,6 +79,7 @@ ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win
 ipcMain.handle('win:close', () => win.close())
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
+ipcMain.handle('agent:status', () => core?.status)
 ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
   await core.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev))
 })
