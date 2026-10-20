@@ -154,3 +154,13 @@ function OfflineDialog({ onClose, onLogout }: { onClose: () => void; onLogout: (
     </Dialog>
   )
 }
+
+/** 在其他页面（如工作台积分卡）打开账号弹窗：离线体验模式显示离线说明 */
+export function AccountSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { user, logout, localMode } = useAccount()
+  return (
+    <Portal><AnimatePresence>
+      {open && user && (localMode ? <OfflineDialog onClose={onClose} onLogout={logout} /> : <AccountDialog onClose={onClose} onLogout={logout} />)}
+    </AnimatePresence></Portal>
+  )
+}

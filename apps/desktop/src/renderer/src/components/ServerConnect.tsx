@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Loader2, PlugZap, WifiOff } from 'lucide-react'
-import { Button, StatusDot, inputCls } from './ui'
+import { Button, Notice, StatusDot, inputCls } from './ui'
 import { errMsg, useAccount } from '../lib/account'
 
 type Check = { state: 'busy' | 'ok' | 'error'; error?: string }
@@ -48,13 +48,13 @@ export function ServerConnect({ recheck }: { recheck?: unknown }) {
   }
 
   return (
-    <div className="mt-4 space-y-2 text-xs text-zinc-400" data-testid="server-connect">
+    <div className="mt-4 space-y-2.5 text-xs text-sub" data-testid="server-connect">
       <div className="flex items-center gap-2">
         <StatusDot tone={check.state === 'ok' ? 'ok' : check.state === 'error' ? 'error' : 'busy'} />
         <span className="min-w-0 flex-1 truncate">
           云端服务 {url || '未配置'}：{check.state === 'busy' ? '检测中…' : check.state === 'ok' ? '已连接' : '无法连接'}
         </span>
-        <button type="button" className="shrink-0 text-zinc-300 hover:text-white" onClick={() => setEditing((v) => !v)}>{editing ? '取消' : '修改地址'}</button>
+        <button type="button" className="shrink-0 font-medium text-accent transition hover:opacity-80" onClick={() => setEditing((v) => !v)}>{editing ? '取消' : '修改地址'}</button>
       </div>
 
       {editing && (
@@ -68,15 +68,15 @@ export function ServerConnect({ recheck }: { recheck?: unknown }) {
       )}
 
       {check.state === 'error' && (
-        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-amber-200">
+        <Notice tone="warn" className="!text-[11.5px] leading-relaxed">
           无法连接云端服务{check.error ? `（${check.error}）` : ''}，暂时无法登录。没有部署服务器时，可以先「离线体验」本地功能（本地 ComfyUI 生图、FFmpeg 剪辑、客服知识库）。
-        </div>
+        </Notice>
       )}
 
       <Button type="button" variant="ghost" className="w-full" disabled={entering} onClick={goOffline} data-testid="enter-offline">
         {entering ? <Loader2 size={14} className="animate-spin" /> : <WifiOff size={14} />}离线体验（跳过登录）
       </Button>
-      {offlineErr && <div className="text-red-400">{offlineErr}</div>}
+      {offlineErr && <div className="text-danger">{offlineErr}</div>}
     </div>
   )
 }

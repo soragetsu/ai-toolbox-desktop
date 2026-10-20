@@ -1,14 +1,20 @@
 import { useState, type FormEvent } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Sparkles, Lock, User, Ticket, Loader2 } from 'lucide-react'
+import { Zap, Lock, User, Ticket, Loader2, ImageIcon, Scissors, MessageCircle, Magnet } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, inputCls } from '../components/ui'
+import { Button, Segmented, inputCls } from '../components/ui'
+import { EASE, popIn } from '../lib/motion'
 import { errMsg } from '../lib/account'
 import { ServerConnect } from '../components/ServerConnect'
 
-const FEATURES = ['AI 生图 · 生视频', '信息流批量剪辑', 'AI 自动客服', '抖音获客线索看板']
+const FEATURES = [
+  { icon: ImageIcon, t: 'AI 生图 · 生视频', d: '本地显卡出图不扣积分' },
+  { icon: Scissors, t: '信息流批量剪辑', d: '一键混剪、批量导出' },
+  { icon: MessageCircle, t: 'AI 自动客服', d: '导入资料即可自动回复' },
+  { icon: Magnet, t: '抖音获客线索看板', d: '高意向评论私信不漏接' },
+]
 
-/** 首次启动的全屏登录 / 注册页（深色玻璃风格） */
+/** 首次启动的全屏登录 / 注册页（毛玻璃卡片） */
 export function LoginPage() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [account, setAccount] = useState('')
@@ -38,40 +44,41 @@ export function LoginPage() {
 
   const field = (icon: JSX.Element, input: JSX.Element) => (
     <label className="relative block">
-      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500">{icon}</span>
+      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint">{icon}</span>
       {input}
     </label>
   )
 
   return (
-    <div className="relative flex min-h-0 flex-1 items-center justify-center px-6 pb-10">
-      <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
-        className="glass grid w-full max-w-4xl grid-cols-2 overflow-hidden rounded-xl2 shadow-2xl">
+    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pb-10">
+      <motion.div {...popIn}
+        className="glass-pop grid w-full max-w-[880px] grid-cols-[1fr_1.05fr] overflow-hidden rounded-[28px]">
         {/* 左侧品牌区 */}
-        <div className="relative flex flex-col justify-between bg-gradient-to-br from-brand/25 via-brand/5 to-brand-2/10 p-10">
-          <div>
-            <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-brand to-brand-2 shadow-glow"><Sparkles size={22} /></div>
-            <h1 className="mt-6 text-3xl font-semibold tracking-tight">AI 工具箱</h1>
-            <p className="mt-2 text-sm text-zinc-300">一站式 AI 营销工作台</p>
+        <div className="relative flex flex-col justify-between overflow-hidden border-r border-line p-10">
+          <div aria-hidden className="orb pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full opacity-50 blur-sm" />
+          <div className="relative">
+            <motion.div initial={{ scale: 0.6, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.1 }}
+              className="logo-tile grid h-12 w-12 place-items-center rounded-[15px]"><Zap size={22} /></motion.div>
+            <h1 className="mt-6 text-[30px] font-bold tracking-[-0.03em]">AI 工具箱</h1>
+            <p className="mt-1.5 text-[13px] text-sub">一站式 AI 营销工作台</p>
           </div>
-          <ul className="space-y-3 text-sm text-zinc-300">
-            {FEATURES.map((f) => (
-              <li key={f} className="flex items-center gap-2"><span className="h-1.5 w-1.5 rounded-full bg-brand-2" />{f}</li>
+          <ul className="relative mt-10 space-y-3.5">
+            {FEATURES.map((f, i) => (
+              <motion.li key={f.t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, delay: 0.25 + i * 0.07, ease: EASE }}
+                className="flex items-center gap-3">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-fill text-ink-2"><f.icon size={15} /></span>
+                <span><b className="block text-[13px] font-semibold">{f.t}</b><span className="block text-[11.5px] text-sub">{f.d}</span></span>
+              </motion.li>
             ))}
           </ul>
         </div>
 
         {/* 右侧表单 */}
         <form onSubmit={submit} className="flex flex-col p-10">
-          <div className="mb-6 flex gap-1 rounded-xl border border-line bg-black/20 p-1 text-sm">
-            {(['login', 'register'] as const).map((m) => (
-              <button type="button" key={m} onClick={() => { setMode(m); setError('') }}
-                className={clsx('relative flex-1 rounded-lg py-2 transition', mode === m ? 'text-white' : 'text-zinc-400 hover:text-zinc-200')}>
-                {mode === m && <motion.div layoutId="auth-tab" className="absolute inset-0 rounded-lg bg-white/10" />}
-                <span className="relative">{m === 'login' ? '登录' : '注册'}</span>
-              </button>
-            ))}
-          </div>
+          <h2 className="text-[20px] font-bold tracking-tight">{mode === 'login' ? '欢迎回来' : '创建账号'}</h2>
+          <p className="mb-5 mt-1 text-xs text-sub">{mode === 'login' ? '登录后同步积分、云端生图与 AI 助手' : '注册即可领取体验积分'}</p>
+          <Segmented className="mb-5" value={mode} onChange={(m) => { setMode(m); setError('') }}
+            options={[{ value: 'login', label: '登录' }, { value: 'register', label: '注册' }]} />
 
           <div className="space-y-3">
             {field(<User size={16} />, <input className={clsx(inputCls, 'pl-9')} placeholder="手机号或邮箱" value={account} onChange={(e) => setAccount(e.target.value)} autoFocus required />)}
@@ -86,14 +93,14 @@ export function LoginPage() {
             </AnimatePresence>
           </div>
 
-          <div className="mt-3 min-h-5 text-xs text-red-400">{error}</div>
+          <div className="mt-3 min-h-5 text-xs text-danger">{error}</div>
 
-          <Button type="submit" disabled={busy || !account || !password} className="mt-2 w-full">
+          <Button type="submit" disabled={busy || !account || !password} size="lg" className="mt-1 w-full">
             {busy && <Loader2 size={16} className="animate-spin" />}{mode === 'login' ? '登录' : '注册并登录'}
           </Button>
           {/* 云端地址 / 连接状态 / 离线体验入口（没有部署服务器时也能进入主界面测试） */}
           <ServerConnect recheck={error} />
-          <p className="mt-auto pt-6 text-center text-xs text-zinc-500">登录即绑定本设备；每个账号可绑定的设备数有限，可在账号菜单中退出以释放。</p>
+          <p className="mt-auto pt-6 text-center text-[11px] leading-relaxed text-faint">登录即绑定本设备；每个账号可绑定的设备数有限，可在账号菜单中退出以释放。</p>
         </form>
       </motion.div>
     </div>
