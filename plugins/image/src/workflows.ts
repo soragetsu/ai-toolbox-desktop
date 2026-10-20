@@ -2,6 +2,8 @@
  * ComfyUI 工作流模板（API 格式）。
  * 在 ComfyUI 里调好的工作流用 “Save (API Format)” 导出 JSON 放进来，这里只做参数注入。
  */
+import { buildWanWorkflow } from './video-workflows'
+
 export type WorkflowId = 'txt2img' | 'txt2video' | 'img2video'
 
 export const randomSeed = () => Math.floor(Math.random() * 2 ** 32)
@@ -20,7 +22,7 @@ export const WORKFLOWS: Record<WorkflowId, (i: any) => Record<string, unknown>> 
     '8': { class_type: 'VAEDecode', inputs: { samples: ['3', 0], vae: ['4', 2] } },
     '9': { class_type: 'SaveImage', inputs: { filename_prefix: 'toolbox', images: ['8', 0] } },
   }),
-  // TODO: 替换为导出的 Wan2.x / HunyuanVideo 工作流
-  txt2video: (i) => ({ _todo: 'export txt2video workflow', prompt: i.prompt }),
-  img2video: (i) => ({ _todo: 'export img2video workflow', prompt: i.prompt, image: i.image }),
+  // Wan2.1 / 2.2 视频工作流见 video-workflows.ts；img2video 的 i.image 需为已上传到 ComfyUI 的文件名（ComfyClient.uploadImage）
+  txt2video: (i) => buildWanWorkflow({ ...i, image: undefined }),
+  img2video: (i) => buildWanWorkflow({ ...i, model: i.model ?? 'wan2.2-5b' }),
 }

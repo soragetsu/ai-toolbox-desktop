@@ -30,6 +30,10 @@ export interface Config {
   imageApiKey: string
   videoApiUrl: string
   videoApiKey: string
+  /** 异步型视频厂商（/v1/video/submit + status） */
+  videoVendor: string
+  videoApiBase: string
+  videoCreditsPerSecond: number
   /** 云端 ComfyUI 集群地址（/v1/comfy/* 中转），为空则返回 503 */
   comfyCloudUrl: string
   pricing: Pricing
@@ -59,6 +63,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     imageApiKey: env.IMAGE_API_KEY ?? '',
     videoApiUrl: env.VIDEO_API_URL ?? '',
     videoApiKey: env.VIDEO_API_KEY ?? '',
+    videoVendor: env.VIDEO_VENDOR ?? '',
+    videoApiBase: (env.VIDEO_API_BASE ?? '').replace(/\/+$/, ''),
+    videoCreditsPerSecond: num(env.VIDEO_CREDITS_PER_SECOND, 10),
     comfyCloudUrl: (env.COMFY_CLOUD_URL ?? '').replace(/\/+$/, ''),
     pricing,
     douyin: {

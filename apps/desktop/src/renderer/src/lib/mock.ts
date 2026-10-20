@@ -3,6 +3,10 @@
  * 这里注入一个 mock，保证页面能渲染、可截图、可点通主要交互，不会白屏。
  */
 import type { ToolboxApi, Settings, Asset } from '../../../preload'
+// 纯数据模块（无 node 依赖），与插件保持一致
+import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
+import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
+import { RATIO_SIZES } from './mock-data'
 
 const PALETTES = [
   ['#8b5cf6', '#22d3ee', '#0b0b12'],
@@ -70,6 +74,7 @@ export function installMock() {
     { id: 3, delta: -2, balance: 1000, kind: 'charge', sku: 'llm.chat', note: '预扣 ≈1200 tokens', created_at: now - 600_000 },
     { id: 2, delta: 1002, balance: 1002, kind: 'redeem', sku: null, note: '积分卡', created_at: now - 3_600_000 },
   ]
+  const extraTools = mockTools(generate, sleep)
   const unsub = <T,>(set: Set<T>, f: T) => (set.add(f), () => void set.delete(f))
 
   const api: ToolboxApi & { __mock: true } = {
@@ -98,6 +103,7 @@ export function installMock() {
       invoke: async (name: string, input: any) => {
         if (name === 'image.generate') return generate(input)
         if (name === 'image.history') return { images: assets.map((a) => ({ path: a.path, prompt: a.meta?.prompt, time: a.mtime })) }
+        if (name in extraTools) return extraTools[name](input ?? {})
         throw new Error(`浏览器预览模式不支持 ${name}`)
       },
     },
@@ -139,6 +145,18 @@ export function installMock() {
       copy: async () => ({ image: false }),
       url: (p: string) => p,
     },
+    files: {
+      open: async () => [],
+      pickDir: async () => null,
+      pathOf: (f: File) => f.name,
+      showInFolder: async () => {},
+      openPath: async () => '',
+      mediaUrl: (p: string) => p,
+    },
+    agentStatus: {
+      get: async () => ({ adapter: 'direct', mode: 'direct', dshInstalled: false }),
+      onChange: () => () => {},
+    },
     onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
       progressSubs.add(cb)
       return () => {
@@ -151,3 +169,68 @@ export function installMock() {
 }
 
 export const isMock = () => Boolean((window as any).toolbox?.__mock)
+
+/** 剪辑 / 生视频 / 客服 / 获客 页面用到的工具的假数据，保证浏览器预览各页面都有内容 */
+function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: number }>, sleep: (ms: number) => Promise<unknown>): Record<string, (input: any) => Promise<any>> {
+  const now = Date.now()
+  const docs = [
+    { id: 'd1', title: '售后政策', source: '售后政策.docx', type: 'docx', createdAt: now - 86_400_000, chunks: 6, chars: 1820, preview: '七天无理由退换货，商品需保持完好…' },
+    { id: 'd2', title: '常见问题', source: 'FAQ.md', type: 'md', createdAt: now - 3_600_000, chunks: 12, chars: 4210, preview: '发货时间：工作日 16:00 前下单当天发出…' },
+  ]
+  let config = { persona: '你是「小助手」，语气亲切专业', welcome: '您好，有什么可以帮您？', handoffKeywords: ['人工', '投诉'], handoffReply: '已为您转接人工客服，请稍候～', fallbackReply: '这个问题我需要确认一下，稍后人工客服会联系您。', autoReply: true, maxChars: 200 }
+  const convs = new Map<string, any>()
+  const leads = [
+    { id: 'l1', kind: 'comment', user: '小鹿', text: '多少钱？怎么买？', score: 92, reason: '明确询价', status: 'new', time: now - 600_000 },
+    { id: 'l2', kind: 'message', user: '阿杰', text: '可以加盟吗，想了解一下', score: 85, reason: '合作意向', status: 'new', time: now - 1_800_000 },
+    { id: 'l3', kind: 'comment', user: 'Momo', text: '已下单，期待！', score: 40, reason: '已成交客户', status: 'replied', time: now - 7_200_000, replyText: '感谢支持～' },
+  ]
+  return {
+    'video.models': async () => ({ models: Object.values(VIDEO_MODELS) }),
+    'video.generate': async (i) => {
+      const r = await generate({ prompt: i.prompt, count: 1, width: i.ratio === '9:16' ? 720 : 1280, height: i.ratio === '9:16' ? 1280 : 720 })
+      return { videos: r.images, provider: 'comfy', model: i.model ?? 'wan2.2-5b' }
+    },
+    'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
+    'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
+    'editor.batchMix': async () => { await sleep(600); throw new Error('浏览器预览模式无法调用 ffmpeg，请在桌面端使用') },
+    'service.listKnowledge': async () => ({ docs }),
+    'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
+    'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },
+    'service.importFile': async () => ({ imported: [], failed: [] }),
+    'service.deleteKnowledge': async (i) => { const k = i.all ? docs.length : docs.findIndex((d) => d.id === i.id); if (i.all) docs.length = 0; else if (k >= 0) docs.splice(k, 1); return { ok: true } },
+    'service.search': async (i) => ({ hits: docs.map((d, k) => ({ docId: d.id, chunkId: `${d.id}-0`, title: d.title, source: d.source, text: d.preview, snippet: d.preview, score: 8 - k * 3 })).filter(() => !!i.query) }),
+    'service.getConfig': async () => config,
+    'service.saveConfig': async (i) => (config = { ...config, ...i }),
+    'service.channels': async () => ({ channels: [
+      { id: 'local', name: '本地测试', kind: 'local', state: 'running' },
+      { id: 'douyin', name: '抖音私信', kind: 'douyin', state: 'unconfigured', detail: '需在云端配置开放平台应用' },
+      { id: 'wecom', name: '企业微信', kind: 'wecom', state: 'unconfigured' },
+    ] }),
+    'service.simulateIncoming': async (i) => {
+      const id = i.conversationId ?? `test-${Date.now()}`
+      const c = convs.get(id) ?? { id, userName: i.userName, handoff: false, messages: [{ id: 'w', role: 'bot', text: config.welcome, at: Date.now(), mode: 'welcome' }] }
+      c.messages.push({ id: `c${Date.now()}`, role: 'customer', text: i.text, at: Date.now() })
+      await sleep(400)
+      c.messages.push({ id: `b${Date.now()}`, role: 'bot', text: '（浏览器预览）支持七天无理由退换货，质量问题运费由我们承担～', at: Date.now(), sources: ['售后政策'], mode: 'local' })
+      convs.set(id, c)
+      return { conversation: c }
+    },
+    'service.conversations': async (i) => {
+      const c = convs.get(i.id) ?? null
+      if (c && i.action === 'delete') convs.delete(i.id)
+      if (c && i.action === 'takeover') c.handoff = true
+      if (c && i.action === 'resume') c.handoff = false
+      if (c && i.action === 'reply') c.messages.push({ id: `h${Date.now()}`, role: 'human', text: i.text, at: Date.now() })
+      return { conversation: c }
+    },
+    'leads.accounts': async () => ({ accounts: [{ openId: 'mock-open-id', nickname: '示例门店', avatar: null, status: 'active', expiresAt: now + 10 * 86_400_000 }] }),
+    'leads.list': async () => ({ leads }),
+    'leads.sync': async () => (await sleep(400), { added: 0, leads }),
+    'leads.authorize': async () => { throw new Error('浏览器预览模式不支持抖音授权') },
+    'leads.unbindAccount': async () => ({ ok: true }),
+    'leads.setStatus': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) l.status = i.status; return { lead: l } },
+    'leads.draftReply': async (i) => (await sleep(400), { draft: '您好～感谢关注！已私信您详细价格和购买方式 😊', leadId: i.leadId }),
+    'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
+    'leads.exportCsv': async () => ({ csv: 'user,text,score\n小鹿,多少钱？怎么买？,92\n', path: 'leads.csv' }),
+  }
+}

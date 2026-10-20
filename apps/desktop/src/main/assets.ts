@@ -1,4 +1,4 @@
-import { protocol, net, shell, clipboard, nativeImage } from 'electron'
+import { protocol, net, shell, clipboard, nativeImage, type CustomScheme } from 'electron'
 import { resolve, relative, isAbsolute, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { existsSync } from 'node:fs'
@@ -9,11 +9,13 @@ import { existsSync } from 'node:fs'
  */
 export const ASSET_SCHEME = 'toolbox-asset'
 
-/** 必须在 app ready 之前调用 */
-export function registerAssetScheme() {
-  protocol.registerSchemesAsPrivileged([
-    { scheme: ASSET_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } },
-  ])
+/**
+ * 需在 app ready 之前与其他 scheme（如 toolbox-media）一起传给 protocol.registerSchemesAsPrivileged ——
+ * 该 API 全局只能调用一次，见 main/index.ts
+ */
+export const assetScheme: CustomScheme = {
+  scheme: ASSET_SCHEME,
+  privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
 }
 
 export function isInside(root: string, p: string) {

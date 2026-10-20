@@ -1,5 +1,20 @@
-{ "name": "@toolbox/plugin-image", "version": "0.1.0", "private": true, "type": "module",
-  "main": "src/index.ts", "types": "src/index.ts",
-  "scripts": { "typecheck": "tsc -p ." },
-  "dependencies": { "@toolbox/plugin-sdk": "workspace:*" },
-  "devDependencies": { "typescript": "^5.6.0", "@types/node": "^22.0.0" } }
+{
+  "name": "@toolbox/plugin-image",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "tsx test/video.mjs"
+  },
+  "dependencies": {
+    "@toolbox/plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

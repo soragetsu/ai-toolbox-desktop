@@ -2,10 +2,13 @@ import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sd
 import { ComfyClient } from './comfy'
 import { WORKFLOWS, randomSeed, type WorkflowId } from './workflows'
 import { listAssets } from './assets'
+import { videoModelsTool, videoTool } from './video'
 
 export { ComfyClient, listAssets }
 export type { ComfyStats, ComfyFetch } from './comfy'
 export type { AssetItem } from './assets'
+export * from './video'
+export * from './video-workflows'
 
 export type ImageMode = 'local' | 'cloud'
 
@@ -52,7 +55,7 @@ export default definePlugin({
         const params = { ...input, count, seed }
         const wf = WORKFLOWS[input.workflow ?? 'txt2img'](params)
         const meta = { prompt: input.prompt, negative: input.negative, width: input.width ?? 1024, height: input.height ?? 1024, count, seed, mode: ctx.settings.imageMode ?? 'local' }
-        const images = await comfyFor(ctx).runAndDownload(wf, ctx.dataDir, (p, note) => ctx.progress('image', p, note), meta)
+        const images = await comfyFor(ctx).runAndDownload(wf, ctx.dataDir, (p, note) => ctx.progress('image', p, note), { meta })
         return { images, seed }
       },
     }),
@@ -65,23 +68,7 @@ export default definePlugin({
         return { images: items.map((i) => ({ path: i.path, prompt: i.meta?.prompt, time: i.mtime })) }
       },
     }),
-    defineTool<{ prompt: string; image?: string; seconds?: number }, { videos: string[] }>({
-      name: 'video.generate',
-      description: '文生视频或图生视频（ComfyUI 视频工作流，如 Wan / HunyuanVideo），返回视频路径',
-      parameters: {
-        type: 'object',
-        properties: {
-          prompt: { type: 'string' },
-          image: { type: 'string', description: '可选，首帧图片路径' },
-          seconds: { type: 'number', default: 5 },
-        },
-        required: ['prompt'],
-      },
-      async run(input, ctx) {
-        const wf = WORKFLOWS[input.image ? 'img2video' : 'txt2video'](input)
-        const videos = await comfyFor(ctx).runAndDownload(wf, ctx.dataDir, (p, note) => ctx.progress('video', p, note))
-        return { videos }
-      },
-    }),
+    videoTool((ctx) => comfyFor(ctx)),
+    videoModelsTool,
   ],
 })

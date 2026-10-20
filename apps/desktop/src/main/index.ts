@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
@@ -10,9 +10,11 @@ import leadsPlugin from '@toolbox/plugin-leads'
 import { setupUpdater } from './updater'
 import { getToken, registerAuthIpc, trackResponse } from './auth'
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
-import { registerAssetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
+import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
+import { mediaScheme, registerMediaHandlers } from './media'
 
-registerAssetScheme()
+// 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
+protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
 
 let win: BrowserWindow
 let core: AgentCore
@@ -51,7 +53,9 @@ async function initCore() {
     // 同一个对象原地更新：插件每次读取 ctx.settings 都拿到最新设置
     settings: {
       ...userSettings,
+      // 打包后使用内置的 resources/bin/ffmpeg.exe / ffprobe.exe（见 scripts/fetch-ffmpeg.ps1）
       ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffmpeg.exe') : 'ffmpeg',
+      ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffprobe.exe') : 'ffprobe',
     },
     log: (...a) => console.log('[plugin]', ...a),
     progress: (taskId, value, note) => win?.webContents.send('task:progress', { taskId, value, note }),
@@ -107,6 +111,7 @@ app.whenReady().then(async () => {
   mkdirSync(dataDir, { recursive: true })
   userSettings = loadSettings()
   handleAssetProtocol(dataDir)
+  registerMediaHandlers()
   createWindow()
   setupUpdater(() => win)
   await initCore()

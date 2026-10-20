@@ -1,6 +1,6 @@
-import { writeFile, mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { writeFile, mkdir, readFile } from 'node:fs/promises'
+import { extname, join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
 
 export type ComfyFetch = (path: string, init?: RequestInit) => Promise<Response>
 
@@ -52,25 +52,42 @@ export class ComfyClient {
     return ((await r.json()) as any).prompt_id
   }
 
-  async wait(promptId: string, onProgress?: (p: number, note?: string) => void, timeoutMs = 15 * 60_000) {
+  /** 上传本地图片（如图生视频的首帧），返回可填入 LoadImage.image 的名称 */
+  async uploadImage(path: string, subfolder = 'toolbox') {
+    const buf = await readFile(path)
+    // 用内容哈希做 ASCII 文件名：避开中文/空格路径的编码问题，相同图片不重复上传
+    const name = `first_${createHash('sha1').update(buf).digest('hex').slice(0, 16)}${extname(path).toLowerCase() || '.png'}`
+    const form = new FormData()
+    form.append('image', new Blob([buf]), name)
+    form.append('subfolder', subfolder)
+    form.append('overwrite', 'true')
+    const r = await this.fetcher('/upload/image', { method: 'POST', body: form })
+    if (!r.ok) throw new Error(`ComfyUI 上传图片失败：${r.status} ${await r.text()}`)
+    const j = (await r.json()) as { name: string; subfolder?: string }
+    return j.subfolder ? `${j.subfolder}/${j.name}` : j.name
+  }
+
+  /** expectedMs：执行阶段预计耗时，用于估算进度（视频任务比图片慢得多；ComfyUI HTTP 接口不提供步数进度） */
+  async wait(promptId: string, onProgress?: (p: number, note?: string) => void, timeoutMs = 15 * 60_000, expectedMs = 30_000) {
     const t0 = Date.now()
     let startedAt = 0
     while (Date.now() - t0 < timeoutMs) {
       const h: any = await (await this.fetcher(`/history/${promptId}`)).json()
       const item = h[promptId]
-      if (item?.status?.status_str === 'error') {
-        const msg = item.status.messages?.find((m: any) => m[0] === 'execution_error')?.[1]?.exception_message
-        throw new Error(`ComfyUI 执行失败：${msg ?? '未知错误'}`)
+      const st = item?.status
+      if (st?.status_str === 'error') {
+        const msg = st.messages?.find((m: any) => m[0] === 'execution_error')?.[1]
+        throw new Error(`ComfyUI 执行失败：${msg ? `${msg.node_type ? `${msg.node_type}: ` : ''}${msg.exception_message}` : '未知错误'}`)
       }
-      if (item?.outputs && Object.keys(item.outputs).length) return item.outputs as Record<string, any>
-      // 判断排队还是执行中，执行阶段按经验时长估算进度（ComfyUI HTTP 接口不提供步数进度）
+      if (item?.outputs && Object.keys(item.outputs).length && (st?.completed ?? true)) return item.outputs as Record<string, any>
+      // 判断排队还是执行中，执行阶段按预计耗时估算进度
       let running = true
       try {
         const q: any = await (await this.fetcher('/queue')).json()
         running = (q.queue_running ?? []).some((x: any[]) => x[1] === promptId)
       } catch {}
       if (running && !startedAt) startedAt = Date.now()
-      if (running) onProgress?.(Math.min(0.95, 0.05 + (Date.now() - startedAt) / 40_000), '生成中')
+      if (running) onProgress?.(Math.min(0.95, 0.05 + 0.9 * (1 - Math.exp(-(Date.now() - startedAt) / expectedMs))), '生成中')
       else onProgress?.(0.02, '排队中')
       await new Promise((r) => setTimeout(r, 1000))
     }
@@ -81,11 +98,12 @@ export class ComfyClient {
     workflow: Record<string, unknown>,
     dataDir: string,
     onProgress?: (p: number, note?: string) => void,
-    meta?: Record<string, unknown>,
+    opts: { meta?: Record<string, unknown>; timeoutMs?: number; expectedMs?: number } = {},
   ) {
+    const { meta } = opts
     onProgress?.(0, '提交任务')
     const id = await this.queue(workflow)
-    const outputs = await this.wait(id, onProgress)
+    const outputs = await this.wait(id, onProgress, opts.timeoutMs, opts.expectedMs)
     onProgress?.(0.97, '下载结果')
     const dir = join(dataDir, 'assets', id)
     await mkdir(dir, { recursive: true })

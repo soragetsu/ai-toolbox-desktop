@@ -98,15 +98,26 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 推送 `v*` 标签会触发 GitHub Actions 在 Windows 上自动打包并上传到 Release；也可在 Actions 页面手动触发，产物在 Artifacts。
 自动更新、私有仓库更新源、代码签名与发版流程见 [docs/RELEASE.md](docs/RELEASE.md)。
 
+## 测试
+
+```bash
+pnpm -r --no-bail typecheck && pnpm build
+pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费（含流式结算、云端 ComfyUI）/ 抖音
+pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（本地 + 云端）
+pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
+pnpm --filter @toolbox/plugin-image test    # 生视频：模拟 ComfyUI
+pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx + reportlab 生成样本
+```
+
 ## 路线图
 
 - [x] 骨架：外壳、设计规范、插件体系、AgentCore、云端积分
 - [x] AI 助手：流式输出、Markdown、工具调用卡片
 - [x] 生图：本地/云端切换、设置页、素材库、风格预设、种子
 - [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
-- [ ] 生视频：导出 Wan / HunyuanVideo 工作流；商用 API 兜底
-- [ ] 剪辑：拖拽导入、ASR 字幕、TTS 配音、模板
-- [ ] 客服：向量检索、渠道接入
+- [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；待办：HunyuanVideo、商用 API 厂商适配器（server/src/video.ts）
+- [ ] 剪辑：已完成 拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面；待办：ASR 字幕、TTS 配音
+- [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送
 - [x] 登录 / 卡密 / 积分计费
 - [x] 安装包 / 便携版 / 自动更新（主进程）/ 代码签名接入（待采购证书）

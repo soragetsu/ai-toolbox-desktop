@@ -9,6 +9,7 @@ import { DouyinService } from './douyin/service'
 import { accountPublicRoutes, accountRoutes } from './routes/account'
 import { adminRoutes } from './routes/admin'
 import { proxyRoutes } from './routes/proxy'
+import { videoRoutes } from './video'
 
 /**
  * 云端服务：
@@ -53,6 +54,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     })
     accountRoutes(authed, ctx)
     proxyRoutes(authed, ctx)
+    videoRoutes(authed, ctx)
     douyinRoutes(authed, ctx)
   })
 
