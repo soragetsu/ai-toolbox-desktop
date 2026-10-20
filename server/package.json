@@ -5,8 +5,8 @@
   "type": "module",
   "engines": { "node": ">=22.13" },
   "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "start": "tsx src/index.ts",
+    "dev": "node --env-file-if-exists=../.env --env-file-if-exists=.env --disable-warning=ExperimentalWarning --watch --import tsx src/index.ts",
+    "start": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning --import tsx src/index.ts",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
     "typecheck": "tsc -p ."
   },

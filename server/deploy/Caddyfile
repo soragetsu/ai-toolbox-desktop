@@ -1,0 +1,5 @@
+# 自动申请 HTTPS 证书（抖音 Webhook / OAuth 回调要求 https）
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy server:8787
+}

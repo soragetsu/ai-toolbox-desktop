@@ -1,0 +1,35 @@
+# 用法见 docs/DEPLOY.md
+#   cp server/.env.example server/.env && 编辑
+#   docker compose -f server/docker-compose.yml up -d                 # 仅服务（自备反向代理）
+#   docker compose -f server/docker-compose.yml --profile https up -d # 附带 Caddy 自动 HTTPS
+services:
+  server:
+    build: .
+    image: ai-toolbox-server:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      DB_PATH: /data/toolbox.db
+    volumes:
+      - toolbox-data:/data
+    ports:
+      - "127.0.0.1:8787:8787"
+
+  caddy:
+    image: caddy:2-alpine
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      DOMAIN: ${DOMAIN:?请设置 DOMAIN，例如 api.example.com}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+
+volumes:
+  toolbox-data:
+  caddy-data:
