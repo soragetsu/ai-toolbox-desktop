@@ -1,5 +1,20 @@
 import { contextBridge, ipcRenderer } from 'electron'
 
+export interface Settings {
+  imageMode: 'local' | 'cloud'
+  comfyUrl: string
+  cloudUrl: string
+}
+
+export interface Asset {
+  path: string
+  name: string
+  kind: 'image' | 'video'
+  size: number
+  mtime: number
+  meta?: { prompt?: string; negative?: string; seed?: number; width?: number; height?: number; [k: string]: unknown }
+}
+
 const api = {
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),
@@ -21,6 +36,20 @@ const api = {
       ipcRenderer.on(ch, listener)
       return ipcRenderer.invoke('agent:chat', id, messages)
     },
+  },
+  settings: {
+    get: (): Promise<Settings> => ipcRenderer.invoke('settings:get'),
+    set: (patch: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke('settings:set', patch),
+    testComfy: (url?: string): Promise<{ ok: boolean; device?: string; vramTotal?: number; version?: string; error?: string }> =>
+      ipcRenderer.invoke('settings:testComfy', url),
+    testCloud: (url?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('settings:testCloud', url),
+  },
+  assets: {
+    list: (opts?: { kind?: 'image' | 'video'; limit?: number }): Promise<Asset[]> => ipcRenderer.invoke('assets:list', opts),
+    reveal: (path: string) => ipcRenderer.invoke('assets:reveal', path),
+    copy: (path: string): Promise<{ image: boolean }> => ipcRenderer.invoke('assets:copy', path),
+    /** 本地素材 → toolbox-asset:// 地址（主进程会校验路径位于素材库内） */
+    url: (path: string) => (/^(data|blob|https?):/.test(path) ? path : `toolbox-asset://local/${encodeURIComponent(path)}`),
   },
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
     const l = (_: unknown, p: any) => cb(p)

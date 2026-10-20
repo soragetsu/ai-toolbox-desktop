@@ -3,14 +3,20 @@ import { join } from 'node:path'
 import { mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
-import imagePlugin from '@toolbox/plugin-image'
+import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
+import { registerAssetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 
-const SERVER = process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787'
+registerAssetScheme()
+
 let win: BrowserWindow
 let core: AgentCore
+let ctx: PluginContext
+let dataDir = ''
+let userSettings: UserSettings
 let token = 'demo-token' // TODO: 登录后由 server 下发并安全存储（safeStorage）
 
 function createWindow() {
@@ -32,20 +38,25 @@ function createWindow() {
 }
 
 async function initCore() {
-  const dataDir = join(app.getPath('userData'), 'data')
-  mkdirSync(dataDir, { recursive: true })
-  const ctx: PluginContext = {
+  const cloudFetch = (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${token}`)
+    return fetch(`${userSettings.cloudUrl}${path}`, { ...init, headers })
+  }
+  ctx = {
     dataDir,
+    // 同一个对象原地更新：插件每次读取 ctx.settings 都拿到最新设置
     settings: {
-      comfyUrl: 'http://127.0.0.1:8188',
+      ...userSettings,
       ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffmpeg.exe') : 'ffmpeg',
     },
     log: (...a) => console.log('[plugin]', ...a),
     progress: (taskId, value, note) => win?.webContents.send('task:progress', { taskId, value, note }),
+    cloudFetch,
     cloud: async (path, body) => {
-      const r = await fetch(`${SERVER}${path}`, {
+      const r = await cloudFetch(path, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        headers: { 'content-type': 'application/json' },
         body: JSON.stringify(body ?? {}),
       })
       if (!r.ok) throw new Error(`云端错误 ${r.status}: ${await r.text()}`)
@@ -63,11 +74,35 @@ ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win
 ipcMain.handle('win:close', () => win.close())
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
+ipcMain.handle('settings:get', () => userSettings)
+ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
+  userSettings = { ...userSettings, ...sanitizePatch(patch ?? {}) }
+  saveSettings(userSettings)
+  if (ctx) Object.assign(ctx.settings, userSettings)
+  return userSettings
+})
+ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
+ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
+  const base = (url || userSettings.cloudUrl).replace(/\/+$/, '')
+  try {
+    const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(5000) })
+    return { ok: r.ok, error: r.ok ? undefined : `HTTP ${r.status}` }
+  } catch (e: any) {
+    return { ok: false, error: e?.name === 'TimeoutError' ? '连接超时' : String(e?.cause?.code ?? e?.message ?? e) }
+  }
+})
+ipcMain.handle('assets:list', (_e, opts?: { kind?: 'image' | 'video'; limit?: number }) => listAssets(dataDir, opts))
+ipcMain.handle('assets:reveal', (_e, p: string) => revealAsset(dataDir, p))
+ipcMain.handle('assets:copy', (_e, p: string) => copyAsset(dataDir, p))
 ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
   await core.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev))
 })
 
 app.whenReady().then(async () => {
+  dataDir = join(app.getPath('userData'), 'data')
+  mkdirSync(dataDir, { recursive: true })
+  userSettings = loadSettings()
+  handleAssetProtocol(dataDir)
   createWindow()
   await initCore()
 })
