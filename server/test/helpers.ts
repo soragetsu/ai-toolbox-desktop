@@ -24,7 +24,7 @@ export function mockFetch(handler: FetchHandler) {
   return { fn, calls }
 }
 
-export function makeApp(handler: FetchHandler = () => ({ status: 404, json: {} }), overrides: Partial<Config> = {}) {
+export function makeApp(handler: FetchHandler = () => ({ status: 404, json: {} }), { douyin, ...overrides }: Partial<Omit<Config, 'douyin'>> & { douyin?: Partial<Config['douyin']> } = {}) {
   const m = mockFetch(handler)
   const base = loadConfig({ JWT_SECRET: 'test-secret-test-secret-test-secret', ADMIN_TOKEN: ADMIN, DEEPSEEK_API_KEY: 'sk-test', IMAGE_API_URL: 'https://img.example/gen', MAX_DEVICES: '2' })
   const cfg: Config = {
@@ -33,7 +33,7 @@ export function makeApp(handler: FetchHandler = () => ({ status: 404, json: {} }
     logger: false,
     fetch: m.fn,
     tokenRefreshIntervalMs: 0,
-    douyin: { ...base.douyin, clientKey: 'ck_test', clientSecret: SECRET, redirectUri: 'https://api.example/oauth/douyin/callback', retryDelaysMs: [1, 1, 1] },
+    douyin: { ...base.douyin, clientKey: 'ck_test', clientSecret: SECRET, redirectUri: 'https://api.example/oauth/douyin/callback', retryDelaysMs: [1, 1, 1], ...douyin },
     ...overrides,
   }
   const app = buildApp(cfg)
