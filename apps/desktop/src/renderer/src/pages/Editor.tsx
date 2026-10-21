@@ -225,8 +225,9 @@ export function EditorPage() {
 
           <Card className="space-y-3">
             <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={clearSubs}>清空字幕</button>}>
-              字幕 <span className="text-xs font-normal text-zinc-500">导入 SRT / ASS，或 AI 识别后逐条修改</span>
+              字幕
             </SectionTitle>
+            <p className="-mt-1 text-[11px] text-zinc-500">导入 SRT / ASS，或 AI 识别后逐条修改文字与时间</p>
             {speech.unconfigured && <SpeechNotice />}
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="ghost" className="!py-2 text-xs" disabled={asrBusy || !asrTargets.length || speech.unconfigured} onClick={asrClips}
@@ -280,7 +281,8 @@ export function EditorPage() {
           </Card>
 
           <Card>
-            <SectionTitle icon={<Mic size={15} />}>AI 配音 <span className="text-xs font-normal text-zinc-500">文案转语音，替换原声或与 BGM 混音</span></SectionTitle>
+            <SectionTitle icon={<Mic size={15} />}>AI 配音</SectionTitle>
+            <p className="-mt-1 mb-3 text-[11px] text-zinc-500">文案转语音，替换原声或与 BGM 混音</p>
             <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} />
           </Card>
 
