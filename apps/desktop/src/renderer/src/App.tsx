@@ -3,6 +3,7 @@ import { AnimatePresence, MotionConfig, PresenceContext, motion } from 'framer-m
 import { TitleBar } from './components/TitleBar'
 import { Sidebar, type PageId } from './components/Sidebar'
 import { AssistantPanel } from './components/AssistantPanel'
+import { ExpertHall } from './components/assistant/ExpertHall'
 import { Wallpaper } from './components/Wallpaper'
 import { HomePage } from './pages/Home'
 import { ImagePage } from './pages/Image'
@@ -85,6 +86,8 @@ function Shell() {
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
     setPage(p)
   }
+  // 专家团大厅：浏览器预览 ?experts 时默认展开
+  const [hallOpen, setHallOpen] = useState(() => new URLSearchParams(location.search).has('experts'))
   const toggleAssistant = (open?: boolean) => setAssistantOpen((v) => {
     const next = open ?? !v
     localStorage.setItem(ASSISTANT_KEY, next ? '1' : '0')
@@ -94,8 +97,10 @@ function Shell() {
   return (
     <NavCtx.Provider value={{ page, go, assistantOpen, toggleAssistant }}>
       {/* 最外层铺满窗口、不画圆角 / 外边距：Win11 由系统 DWM 提供窗口圆角与阴影，最大化时自动直角 */}
-      <div className="glass-win relative z-[1] flex h-full">
-        <Sidebar current={page} onChange={go} assistantOpen={assistantOpen} onAssistant={() => toggleAssistant()} />
+      {/* 大厅展开时背后的主界面略缩小（模糊变暗由大厅的遮罩层负责，不在这里加 filter，否则子元素毛玻璃会失效） */}
+      <motion.div className="glass-win relative z-[1] flex h-full" initial={false} animate={{ scale: hallOpen ? 0.98 : 1 }}
+        transition={{ duration: 0.5, ease: EASE }} style={{ pointerEvents: hallOpen ? 'none' : undefined }} aria-hidden={hallOpen || undefined}>
+        <Sidebar current={page} onChange={go} assistantOpen={hallOpen} onAssistant={() => setHallOpen((v) => !v)} />
         <div className="flex min-w-0 flex-1 gap-3 p-3">
         <div className="flex min-w-0 flex-1 flex-col">
           <TitleBar assistant={{ open: assistantOpen, toggle: () => toggleAssistant() }} />
@@ -114,7 +119,9 @@ function Shell() {
         </div>
         <AssistantPanel open={assistantOpen} onClose={() => toggleAssistant(false)} />
         </div>
-      </div>
+      </motion.div>
+      <ExpertHall open={hallOpen} onOpenChange={setHallOpen} hideCapsule={assistantOpen}
+        onSidePanel={() => { setHallOpen(false); toggleAssistant(true) }} />
     </NavCtx.Provider>
   )
 }
