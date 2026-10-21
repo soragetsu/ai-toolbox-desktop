@@ -5,6 +5,7 @@ import { authHook, type AppContext } from './context'
 import { openDb } from './db'
 import { DouyinApiError } from './douyin/client'
 import { douyinPublicRoutes, douyinRoutes } from './douyin/routes'
+import { douyinSearchRoutes } from './douyin/search-routes'
 import { DouyinService } from './douyin/service'
 import { accountPublicRoutes, accountRoutes } from './routes/account'
 import { adminRoutes } from './routes/admin'
@@ -60,6 +61,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     videoRoutes(authed, ctx)
     douyinRoutes(authed, ctx)
     speechRoutes(authed, ctx)
+    douyinSearchRoutes(authed, ctx)
   })
 
   app.register(async (admin) => adminRoutes(admin, ctx))

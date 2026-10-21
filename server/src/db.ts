@@ -95,6 +95,26 @@ CREATE TABLE IF NOT EXISTS douyin_events (
   replied_at      INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_dy_evt_user ON douyin_events(user_id, id);
+
+-- 关键词获客：通过官方「关键词视频搜索」拉到的他人视频评论（同一账号按 comment_id 去重）
+CREATE TABLE IF NOT EXISTS douyin_search_comments (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id         INTEGER NOT NULL REFERENCES users(id),
+  account_open_id TEXT NOT NULL,
+  keyword         TEXT,
+  sec_item_id     TEXT NOT NULL,
+  item_title      TEXT,
+  item_url        TEXT,
+  comment_id      TEXT NOT NULL,
+  commenter_id    TEXT,
+  text            TEXT NOT NULL,
+  comment_time    INTEGER NOT NULL,
+  created_at      INTEGER NOT NULL,
+  reply_text      TEXT,
+  replied_at      INTEGER,
+  UNIQUE (account_open_id, comment_id)
+);
+CREATE INDEX IF NOT EXISTS idx_dy_sc_replied ON douyin_search_comments(account_open_id, replied_at);
 `
 
 export function openDb(path: string): DB {

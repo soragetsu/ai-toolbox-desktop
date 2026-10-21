@@ -249,7 +249,17 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     { id: 'l1', kind: 'comment', user: '小鹿', text: '多少钱？怎么买？', score: 92, reason: '明确询价', status: 'new', time: now - 600_000 },
     { id: 'l2', kind: 'message', user: '阿杰', text: '可以加盟吗，想了解一下', score: 85, reason: '合作意向', status: 'new', time: now - 1_800_000 },
     { id: 'l3', kind: 'comment', user: 'Momo', text: '已下单，期待！', score: 40, reason: '已成交客户', status: 'replied', time: now - 7_200_000, replyText: '感谢支持～' },
+    { id: 's1', kind: 'search', user: '抖音用户', text: '这款扫地机器人多少钱？哪里能买', score: 90, reason: '明确询价', status: 'new', time: now - 900_000, keyword: '扫地机器人', videoTitle: '2026 扫地机器人横评，这三款闭眼入', videoUrl: null },
   ]
+  const keywords: any[] = [
+    { id: 'k1', keyword: '扫地机器人', autoReply: false, minScore: 70, patrol: true, createdAt: now - 86_400_000, lastRunAt: now - 900_000, lastResult: { videos: 10, comments: 236, added: 1, replied: 0 } },
+  ]
+  const upsertKw = (i: any) => {
+    let t = keywords.find((k) => k.keyword === i.keyword)
+    if (!t) keywords.unshift((t = { id: `k${Date.now()}`, keyword: i.keyword, autoReply: false, minScore: 70, patrol: false, createdAt: Date.now() }))
+    for (const f of ['autoReply', 'minScore', 'patrol'] as const) if (i[f] !== undefined) t[f] = i[f]
+    return t
+  }
   return {
     'video.models': async () => ({ models: Object.values(VIDEO_MODELS), grsai: GRSAI_VIDEO_MODELS }),
     'video.generate': async (i) => {
@@ -299,6 +309,16 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.draftReply': async (i) => (await sleep(400), { draft: '您好～感谢关注！已私信您详细价格和购买方式 😊', leadId: i.leadId }),
     'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
     'leads.exportCsv': async () => ({ csv: 'user,text,score\n小鹿,多少钱？怎么买？,92\n', path: 'leads.csv' }),
+    'leads.keywords': async () => ({ keywords }),
+    'leads.saveKeyword': async (i) => ({ task: upsertKw(i) }),
+    'leads.removeKeyword': async (i) => { const k = keywords.findIndex((t) => t.id === i.id); if (k >= 0) keywords.splice(k, 1); return { ok: k >= 0 } },
+    'leads.keywordScan': async (i) => {
+      await sleep(800)
+      const task = upsertKw(i)
+      const result = { videos: 10, comments: 180, added: 0, replied: 0 }
+      Object.assign(task, { lastRunAt: Date.now(), lastResult: result })
+      return { task, result, leads }
+    },
   }
 }
 

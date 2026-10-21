@@ -13,7 +13,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 | 生图 / 生视频 | 默认 grsai 云端模型（经 server 中转、按次扣积分）；高级可选 ComfyUI（本地显卡或云端集群） |
 | 剪辑 | FFmpeg（内置）+ 模板 |
 | 客服 | 本地知识库（BM25，后续可换向量库）+ 所选大模型（默认官方云端 DeepSeek） |
-| 获客 | 抖音开放平台（评论 / 私信 Webhook）+ AI 意向打分 |
+| 获客 | 抖音开放平台：产品关键词搜同类视频 → 评论区识别购买意向 → 自动回复引导私信；自己账号评论 / 私信 Webhook + AI 意向打分 |
 | 云端 | Fastify：账号积分、API Key 中转、Webhook |
 
 ## 目录
@@ -209,6 +209,7 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 ```bash
 pnpm -r --no-bail typecheck && pnpm build
 pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费（含流式结算、云端 ComfyUI、grsai 生图 / 生视频）/ 抖音
+pnpm --filter @toolbox/plugin-leads test     # 获客：关键词搜索入库、自动回复门槛 / 去重 / 限频
 pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（grsai / 本地 / 云端 ComfyUI）→ grsai 生视频
 pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
 pnpm --filter @toolbox/plugin-image test    # grsai 生图 / 生视频（模拟中转）+ Wan 工作流（模拟 ComfyUI；转码用例需 ffmpeg，缺失时跳过）
@@ -228,5 +229,6 @@ pnpm --filter @toolbox/agent test           # 模型适配器：本地 mock 服�
 - [x] 自带模型：OpenAI 兼容 / Anthropic / Gemini 三种协议，助手与客服可分别选择
 - [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送
+- [x] 获客：关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信，限频 + 同一用户只回一次 + 定时巡检）
 - [x] 登录 / 卡密 / 积分计费
 - [x] 安装包 / 便携版 / 自动更新（主进程）/ 代码签名接入（待采购证书）
