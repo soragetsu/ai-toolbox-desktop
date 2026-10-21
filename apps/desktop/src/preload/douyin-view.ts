@@ -240,6 +240,8 @@ async function handle(request: Request): Promise<unknown> {
       button.click()
       return ok()
     }
+    // 识别线（douyin-capture / 选择器校准）替换为完整的结构骨架导出
+    case 'diagnose': return { url: location.href, title: document.title, rulesVersion: rules.version, at: Date.now() }
     default: return fail('error', '未知动作')
   }
 }

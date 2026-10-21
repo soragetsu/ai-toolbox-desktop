@@ -1,6 +1,8 @@
-import { WebContentsView, ipcMain, session, type BrowserWindow } from 'electron'
+import { WebContentsView, app, ipcMain, session, shell, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { writeFile } from 'node:fs/promises'
+import { attachCapture, mergeSnapshot, type DouyinCapture } from './douyin-capture'
 import { getBrowserRules, setBrowserHost, type ActionResult, type BrowserHost, type DraftTarget, type NavigateTo } from '@toolbox/plugin-leads'
 
 const HOME = 'https://www.douyin.com/'
@@ -27,6 +29,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
   const douyinSession = session.fromPartition('persist:douyin')
   douyinSession.setUserAgent(chromeUserAgent(douyinSession.getUserAgent()))
   let view: WebContentsView | undefined
+  let capture: DouyinCapture | undefined
   let visible = false
   let bounds = { x: 0, y: 0, width: 0, height: 0 }
   /** 关键词搜索得到的视频队列，next() 依次进入；切到其他页面时清空 */
@@ -55,6 +58,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
       },
     })
     view.setBackgroundColor('#111111')
+    capture = attachCapture(view.webContents)
     view.webContents.setWindowOpenHandler(({ url }) => {
       try { void view?.webContents.loadURL(allowedInPage(url)) } catch {}
       return { action: 'deny' }
@@ -128,7 +132,10 @@ export function registerDouyinBrowser(win: BrowserWindow) {
       view?.setVisible(false)
     },
     isOpen: live,
-    extract: () => request('extract'),
+    async extract() {
+      const dom = await request('extract')
+      return capture ? mergeSnapshot(dom, capture.snapshot()) : dom
+    },
     async fill(target, text) {
       if (target.kind === 'dm') {
         const opened = await openDm(target)
@@ -166,6 +173,13 @@ export function registerDouyinBrowser(win: BrowserWindow) {
       if (!clicked.ok) return clicked
       return request('ready', { expect: 'video', timeout: 8000 }, 10_000)
     },
+    async diagnose() {
+      const dump = await request('diagnose', {}, 15_000)
+      const file = join(app.getPath('downloads'), `douyin-diagnose-${Date.now()}.json`)
+      await writeFile(file, JSON.stringify(dump, null, 2))
+      shell.showItemInFolder(file)
+      return { file }
+    },
   }
   setBrowserHost(host)
 
@@ -178,6 +192,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
   })
   win.on('closed', () => {
     setBrowserHost(undefined)
+    capture?.dispose()
     ipcMain.removeHandler('douyin-browser:bounds')
     ipcMain.removeListener('douyin-view:response', onResponse)
     for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error('浏览器窗口已关闭')) }

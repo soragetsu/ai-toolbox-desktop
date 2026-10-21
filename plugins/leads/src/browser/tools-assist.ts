@@ -59,6 +59,11 @@ export function assistTools(store: () => LeadStore): ToolDefinition[] {
       parameters: { type: 'object', properties: {} },
       async run(_input, ctx) { return ingestInbox(store(), await getBrowserHost().extract(), ctx) },
     }),
+    defineTool<Record<string, never>, { file: string }>({
+      name: 'leads.browser.diagnose', description: '导出当前抖音页面的结构骨架到本机下载目录，用于校准识别规则',
+      parameters: { type: 'object', properties: {} },
+      async run() { return getBrowserHost().diagnose() },
+    }),
     defineTool<Record<string, never>, { stats: ReturnType<typeof today>; profile: MerchantProfile }>({
       name: 'leads.browser.stats', description: '读取浏览器获客今日填入、发送、失败次数和商户画像',
       parameters: { type: 'object', properties: {} },

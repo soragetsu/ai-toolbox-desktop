@@ -13,8 +13,10 @@
 | `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
 | `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
 | `feat/leads-keyword` | 关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信）：`plugins/leads`、`server/src/douyin`、`pages/Leads.tsx`、docs/DOUYIN.md | 进行中（基于 feat/ui-refresh） |
-| `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 开发完成，待真实抖音页面联调（基于 feat/leads-browser；C 已接入 `setBrowserHost`） |
-| `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 进行中（已基于 B 接线，待 B 合并） |
+| `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 已合并（#13） |
+| `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 已合并（#13） |
+| `feat/leads-window` | 获客浏览器 v2 · W：独立抖音窗口 + 悬浮助手面板：`main/douyin-browser.ts`、`main/douyin-panel.ts`、`preload/index.ts` 的 douyinView、`App.tsx` 的 `#/float/*`、`pages/leads/FloatPanel.tsx`、`AssistMode.tsx` / `AutoMode.tsx`；见 docs/LEADS-BROWSER-V2-SPLIT.md | 进行中（基于 feat/leads-browser-v2） |
+| `feat/leads-capture` | 获客浏览器 v2 · R：网络数据识别 + 诊断导出 + 选择器校准：`main/douyin-capture.ts`、`preload/douyin-view.ts`、`browser/rules.ts`、`/v1/leads/browser-rules` | 待开工（基于 feat/leads-browser-v2） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
