@@ -9,6 +9,7 @@ import { ModelSettings } from '../components/ModelSettings'
 import type { Settings, AgentStatusInfo } from '../../../preload'
 import { SpeechSettingsCard } from '../components/SpeechSettings'
 import { useAccount } from '../lib/account'
+import { GrsaiSettingsCard } from '../components/GrsaiSettings'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -150,6 +151,8 @@ export function SettingsPage() {
       </Card>
 
       <SpeechSettingsCard />
+
+      <GrsaiSettingsCard />
     </Stagger>
   )
 }

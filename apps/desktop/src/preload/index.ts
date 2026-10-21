@@ -56,6 +56,23 @@ export interface SpeechSettingsInput {
   defaultSpeed?: number
 }
 
+/** 生图 / 生视频 · grsai：官方云端（扣积分）或自己的 grsai Key 直连；Key 只返回掩码，见 main/grsai.ts */
+export interface GrsaiSettingsView {
+  mode: 'cloud' | 'own'
+  /** global=grsaiapi.com；cn=grsai.dakka.com.cn；custom=自定义 baseUrl */
+  node: 'global' | 'cn' | 'custom'
+  baseUrl?: string
+  hasKey: boolean
+  keyMasked: string
+}
+/** grsai:save / grsai:test 输入：apiKey 不传=不修改，空串=清除 */
+export interface GrsaiSettingsInput {
+  mode?: GrsaiSettingsView['mode']
+  node?: GrsaiSettingsView['node']
+  baseUrl?: string
+  apiKey?: string
+}
+
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
 export interface AgentStatusInfo {
   adapter: string
@@ -168,6 +185,12 @@ const api = {
   speech: {
     get: (): Promise<{ settings: SpeechSettingsView; encryption: boolean }> => ipcRenderer.invoke('speech:get'),
     save: (input: SpeechSettingsInput): Promise<SpeechSettingsView> => ipcRenderer.invoke('speech:save', input),
+  },
+  grsai: {
+    get: (): Promise<{ settings: GrsaiSettingsView; encryption: boolean }> => ipcRenderer.invoke('grsai:get'),
+    save: (input: GrsaiSettingsInput): Promise<GrsaiSettingsView> => ipcRenderer.invoke('grsai:save', input),
+    /** 测试连接（查询一个不存在的任务，不产生费用） */
+    test: (input?: GrsaiSettingsInput): Promise<{ ok: boolean; error?: string; base?: string }> => ipcRenderer.invoke('grsai:test', input),
   },
   llm: {
     list: (): Promise<{ providers: LlmProviderView[]; encryption: boolean }> => ipcRenderer.invoke('llm:list'),

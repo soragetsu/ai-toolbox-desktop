@@ -7,6 +7,7 @@ import { rowIn, stagger } from '../lib/motion'
 import { AssetPreview, assetUrl, type PreviewItem } from '../components/AssetPreview'
 import { DropZone, baseName, mediaUrl } from '../components/media'
 import type { Asset, Settings } from '../../../preload'
+import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 // 纯数据模块（无 node 依赖），与插件 / server 的 grsai 映射保持一致
 import { DEFAULT_GRSAI_IMAGE_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, type GrsaiImageSize } from '@toolbox/plugin-image/src/grsai-models'
 
@@ -58,6 +59,7 @@ export function ImagePage() {
   const [selected, setSelected] = useState<string | null>(null)
   const [elapsed, setElapsed] = useState(0)
   const startAt = useRef(0)
+  const grsaiSettings = useGrsaiSettings()
 
   const refresh = useCallback(async () => {
     try { setAssets(await window.toolbox.assets.list({ kind: 'image' })) } catch {}
@@ -127,7 +129,7 @@ export function ImagePage() {
 
   const ModeIcon = grsai ? Wand2 : settings?.imageMode === 'cloud' ? Cloud : Cpu
   const modeLabel = grsai ? 'grsai 云端模型' : settings?.imageMode === 'cloud' ? '云端 ComfyUI' : '本地 ComfyUI'
-  const costLabel = grsai ? 'grsai · 按张扣积分' : settings?.imageMode === 'cloud' ? '云端算力 · 消耗积分' : '本地显卡 · 不扣积分'
+  const costLabel = grsai ? (grsaiSettings.ownActive ? '自己的 grsai Key · 不扣积分' : 'grsai · 按张扣积分') : settings?.imageMode === 'cloud' ? '云端算力 · 消耗积分' : '本地显卡 · 不扣积分'
   const done = busy ? Math.min(count - 1, Math.floor(progress.value * count)) : batch?.paths.length ?? 0
   const batchItems: PreviewItem[] = (batch?.paths ?? []).map((p) => assets.find((a) => a.path === p) ?? { path: p })
   const open = (path: string) => { const i = assets.findIndex((a) => a.path === path); if (i >= 0) setPreview(i) }
@@ -244,6 +246,7 @@ export function ImagePage() {
         </div>
 
         <div className="space-y-2 p-[22px] pt-3">
+          {grsai && <GrsaiHint s={grsaiSettings} />}
           {err && <p className="line-clamp-3 select-text text-xs text-danger">{err}</p>}
           <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}

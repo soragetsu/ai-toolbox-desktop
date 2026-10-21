@@ -235,6 +235,7 @@ export function installMock() {
     },
   } as any
   installSpeechMock(api, sleep)
+  installGrsaiMock(api, sleep)
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }
@@ -503,5 +504,20 @@ function leadsAutoMock(sleep: (ms: number) => Promise<unknown>): Record<string, 
       }
       return { limits, defaults, hard }
     },
+  }
+}
+
+/** 生图 / 生视频 · grsai 自有 Key mock：grsai:get / save / test。URL 参数 ?grsai=own 模拟已填写自己的 Key */
+function installGrsaiMock(api: any, sleep: (ms: number) => Promise<unknown>) {
+  const own = new URLSearchParams(location.search).get('grsai') === 'own'
+  let grsai: any = { mode: own ? 'own' : 'cloud', node: 'global', hasKey: own, keyMasked: own ? 'sk-****8f2a' : '' }
+  api.grsai = {
+    get: async () => ({ settings: grsai, encryption: true }),
+    save: async ({ apiKey, ...p }: any) => {
+      grsai = { ...grsai, ...p }
+      if (typeof apiKey === 'string') grsai = { ...grsai, hasKey: !!apiKey.trim(), keyMasked: apiKey.trim() ? `${apiKey.slice(0, 3)}****${apiKey.trim().slice(-4)}` : '' }
+      return grsai
+    },
+    test: async () => (await sleep(400), { ok: false, error: '浏览器预览模式，无法连接 grsai' }),
   }
 }
