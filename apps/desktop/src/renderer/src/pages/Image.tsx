@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud, Maximize2, Loader2, ImagePlus, X } from 'lucide-react'
+import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud, Loader2, ImagePlus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, Chip, EmptyState, IconButton, Label, ProgressRing, Segmented, Stagger, inputCls } from '../components/ui'
 import { rowIn, stagger } from '../lib/motion'
-import { AssetPreview, assetUrl, type PreviewItem } from '../components/AssetPreview'
+import { AssetPreview, type PreviewItem } from '../components/AssetPreview'
+import { AssetCell, AssetFilterTabs, AssetGrid, countLabel, filterAssets, useAssetFilter, useAssetLibrary } from '../components/AssetLibrary'
+import { useNav } from '../lib/nav'
 import { DropZone, baseName, mediaUrl } from '../components/media'
-import type { Asset, Settings } from '../../../preload'
+import type { Settings } from '../../../preload'
 import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 // 纯数据模块（无 node 依赖），与插件 / server 的 grsai 映射保持一致
 import { DEFAULT_GRSAI_IMAGE_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, type GrsaiImageSize } from '@toolbox/plugin-image/src/grsai-models'
@@ -47,9 +49,11 @@ export function ImagePage() {
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<{ value: number; note?: string }>({ value: 0 })
   const [err, setErr] = useState('')
-  const [assets, setAssets] = useState<Asset[]>([])
+  const { assets, refresh } = useAssetLibrary()
+  const [filter, setFilter] = useAssetFilter('image', 'image')
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<number | null>(null)
+  const [previewItems, setPreviewItems] = useState<PreviewItem[]>([])
   const [settings, setSettings] = useState<Settings | null>(null)
   const [model, setModel] = useState(DEFAULT_GRSAI_IMAGE_MODEL)
   const [size, setSize] = useState<GrsaiImageSize>('1K')
@@ -60,20 +64,13 @@ export function ImagePage() {
   const [elapsed, setElapsed] = useState(0)
   const startAt = useRef(0)
   const grsaiSettings = useGrsaiSettings()
+  const { go } = useNav()
 
-  const refresh = useCallback(async () => {
-    try { setAssets(await window.toolbox.assets.list({ kind: 'image' })) } catch {}
-  }, [])
+  // 素材库在 useAssetLibrary 里随任务完成自动刷新
   useEffect(() => {
-    void refresh()
     window.toolbox.settings.get().then(setSettings).catch(() => {})
-    return window.toolbox.onProgress((p) => {
-      if (p.taskId !== 'image') return
-      setProgress({ value: p.value, note: p.note })
-      // AI 助手在后台生图完成后，同步刷新素材库
-      if (p.value >= 1) setTimeout(refresh, 300)
-    })
-  }, [refresh])
+    return window.toolbox.onProgress((p) => { if (p.taskId === 'image') setProgress({ value: p.value, note: p.note }) })
+  }, [])
 
   // 设置未加载前按默认的 grsai 渲染
   const grsai = !settings || settings.imageMode === 'grsai' || !settings.imageMode
@@ -131,8 +128,10 @@ export function ImagePage() {
   const modeLabel = grsai ? 'grsai 云端模型' : settings?.imageMode === 'cloud' ? '云端 ComfyUI' : '本地 ComfyUI'
   const costLabel = grsai ? (grsaiSettings.ownActive ? '自己的 grsai Key · 不扣积分' : 'grsai · 按张扣积分') : settings?.imageMode === 'cloud' ? '云端算力 · 消耗积分' : '本地显卡 · 不扣积分'
   const done = busy ? Math.min(count - 1, Math.floor(progress.value * count)) : batch?.paths.length ?? 0
-  const batchItems: PreviewItem[] = (batch?.paths ?? []).map((p) => assets.find((a) => a.path === p) ?? { path: p })
-  const open = (path: string) => { const i = assets.findIndex((a) => a.path === path); if (i >= 0) setPreview(i) }
+  const batchItems: PreviewItem[] = (batch?.paths ?? []).map((p) => assets.find((a) => a.path === p) ?? { path: p, kind: 'image' })
+  const shown = filterAssets(assets, filter)
+  const openIn = (items: PreviewItem[], i: number) => { setPreviewItems(items); setPreview(i) }
+  const toVideo = (item: PreviewItem) => go('video', new URLSearchParams({ image: item.path }).toString())
   const cols = (n: number) => (n <= 1 ? 1 : n <= 4 ? 2 : 4)
 
   return (
@@ -260,13 +259,13 @@ export function ImagePage() {
         <div className="flex items-center gap-3 px-1.5 pb-3 pt-0.5">
           <div className="min-w-0">
             <div className="text-[15px] font-semibold tracking-tight">
-              {view === 'library' ? <>素材库 <span className="font-normal text-sub">{assets.length} 张</span></>
+              {view === 'library' ? <>素材库 <span className="font-normal text-sub">{countLabel(shown.length, filter)}</span></>
                 : batch ? <>本次生成 {busy ? done : batch.paths.length}/{batch.n} <span className="font-normal text-sub">· 已用 {elapsed} 秒</span></> : '本次生成'}
             </div>
             {view === 'batch' && busy && <div className="mt-0.5 truncate text-[11px] text-sub">{progress.note ?? '生成中'}</div>}
           </div>
           <div className="ml-auto flex items-center gap-2">
-            {view === 'library' && <IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton>}
+            {view === 'library' && <><AssetFilterTabs value={filter} onChange={setFilter} /><IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton></>}
             <Segmented inline value={view} onChange={setView} options={[{ value: 'batch', label: '本次' }, { value: 'library', label: '素材库' }]} />
           </div>
         </div>
@@ -283,8 +282,8 @@ export function ImagePage() {
                     {Array.from({ length: batch.n }, (_, i) => {
                       const item = batchItems[i]
                       if (item) return (
-                        <Cell key={item.path} n={i + 1} src={assetUrl(item.path)} title={item.meta?.prompt} selected={selected === item.path}
-                          onSelect={() => setSelected(item.path)} onOpen={() => open(item.path)} />
+                        <AssetCell key={item.path} n={i + 1} path={item.path} title={item.meta?.prompt} selected={selected === item.path}
+                          onSelect={() => setSelected(item.path)} onOpen={() => openIn(batchItems, i)} onToVideo={() => toVideo(item)} />
                       )
                       return (
                         <motion.div key={`p${i}`} variants={rowIn} className="relative grid min-h-0 place-items-center overflow-hidden rounded-[18px] bg-fill">
@@ -304,53 +303,15 @@ export function ImagePage() {
               </motion.div>
             ) : (
               <motion.div key="lib" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="h-full overflow-y-auto pr-1">
-                {assets.length === 0 ? (
-                  <EmptyState className="h-full" icon={<ImageOff size={22} />} title="素材库是空的" desc="生成的图片会自动保存到这里" />
-                ) : (
-                  <motion.div variants={stagger(0, 0.03)} initial="hidden" animate="show" className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
-                    {assets.map((a, i) => (
-                      <Cell key={a.path} square n={i + 1} src={assetUrl(a.path)} title={a.meta?.prompt ?? a.name} name={a.meta?.prompt ?? a.name.replace(/\.[^.]+$/, '')} fresh={fresh.has(a.path)} selected={selected === a.path}
-                        caption={new Date(a.mtime).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}
-                        onSelect={() => setSelected(a.path)} onOpen={() => setPreview(i)} />
-                    ))}
-                  </motion.div>
-                )}
+                <AssetGrid items={shown} fresh={fresh} selected={selected} onSelect={(a) => setSelected(a.path)} onOpen={(i) => openIn(shown, i)} onToVideo={toVideo}
+                  empty={<EmptyState className="h-full" icon={<ImageOff size={22} />} title={filter === 'video' ? '还没有视频' : '素材库是空的'} desc={filter === 'video' ? '在「AI 生视频」生成的视频会出现在这里' : '生成的图片和视频会自动保存到这里'} />} />
               </motion.div>
             )}
           </AnimatePresence>
         </div>
       </Card>
 
-      <AssetPreview items={assets} index={preview} onClose={() => setPreview(null)} onIndex={setPreview} onReuse={reuse} />
+      <AssetPreview items={previewItems} index={preview} onClose={() => setPreview(null)} onIndex={setPreview} onReuse={reuse} onToVideo={toVideo} />
     </Stagger>
-  )
-}
-
-/** 结果格：选中 3px 蓝环；右上圆形放大按钮；左上 #n 毛玻璃标签；双击放大。
- *  caption（素材库）显示在图片下方：名称单行省略 + 时间靠右，不压在画面上 */
-function Cell({ n, src, title, name, caption, selected, fresh, square, onSelect, onOpen }: {
-  n: number; src: string; title?: string; name?: string; caption?: string; selected?: boolean; fresh?: boolean; square?: boolean; onSelect: () => void; onOpen: () => void
-}) {
-  return (
-    <motion.div variants={rowIn} role="button" tabIndex={0} title={title} onClick={onSelect} onDoubleClick={onOpen}
-      onKeyDown={(e) => e.key === 'Enter' && onOpen()} className="group flex min-h-0 min-w-0 cursor-pointer flex-col gap-2 outline-none">
-      <div className={clsx('relative min-h-0 overflow-hidden rounded-[18px] bg-fill transition-shadow duration-200', square ? 'aspect-square' : 'flex-1',
-        selected ? 'shadow-[0_0_0_3px_#0A84FF]' : 'group-hover:shadow-[0_0_0_3px_rgb(10_132_255/0.35)]')}>
-        <img src={src} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
-        <button title="放大预览" onClick={(e) => { e.stopPropagation(); onOpen() }}
-          className="absolute right-2.5 top-2.5 grid h-8 w-8 place-items-center rounded-full bg-black/35 text-[#fff] opacity-0 backdrop-blur-md transition hover:bg-black/55 group-hover:opacity-100">
-          <Maximize2 size={14} />
-        </button>
-        <span className="absolute left-2.5 top-2.5 flex items-center gap-1 rounded-full bg-black/35 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#fff] backdrop-blur-md">
-          #{n}{fresh && <span className="rounded-full bg-accent px-1.5 text-[10px]">新</span>}
-        </span>
-      </div>
-      {(name || caption) && (
-        <div className="flex min-w-0 items-baseline gap-2 px-1 text-[12px] leading-tight">
-          <span className="min-w-0 flex-1 truncate font-medium text-ink-2">{name}</span>
-          {caption && <span className="shrink-0 text-[11px] tabular-nums text-sub">{caption}</span>}
-        </div>
-      )}
-    </motion.div>
   )
 }

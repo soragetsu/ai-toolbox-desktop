@@ -1,28 +1,32 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { X, FolderOpen, Copy, Check, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
+import { X, FolderOpen, Copy, Check, ChevronLeft, ChevronRight, RotateCcw, Clapperboard } from 'lucide-react'
 import { Button } from './ui'
 import { popIn } from '../lib/motion'
 
 export interface PreviewItem {
   path: string
   name?: string
+  kind?: 'image' | 'video'
   mtime?: number
   meta?: { prompt?: string; negative?: string; seed?: number; width?: number; height?: number; [k: string]: unknown }
 }
 
 export const assetUrl = (p: string) => window.toolbox.assets.url(p)
 
-/** 图片放大预览：左右键切换、Esc 关闭；支持复制、在文件夹中显示、复用参数 */
-export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
+/** 素材放大预览（图片 / 视频）：左右键切换、Esc 关闭；支持复制、在文件夹中显示、复用参数、图片转视频 */
+export function AssetPreview({ items, index, onClose, onIndex, onReuse, onToVideo, toVideoLabel = '生成视频' }: {
   items: PreviewItem[]
   index: number | null
   onClose: () => void
   onIndex: (i: number) => void
   onReuse?: (item: PreviewItem) => void
+  onToVideo?: (item: PreviewItem) => void
+  toVideoLabel?: string
 }) {
   const item = index == null ? null : items[index]
+  const video = item?.kind === 'video'
   const [copied, setCopied] = useState(false)
   useEffect(() => setCopied(false), [index])
   useEffect(() => {
@@ -49,14 +53,19 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
       {item && (
         <motion.div className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-xl" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <div className="relative flex min-w-0 flex-1 items-center justify-center p-10">
-            <motion.img key={item.path} src={assetUrl(item.path)} initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-              className="max-h-full max-w-full rounded-[22px] object-contain shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
+            {video ? (
+              <motion.video key={item.path} src={assetUrl(item.path)} controls autoPlay loop initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                className="max-h-full max-w-full rounded-[22px] bg-black shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
+            ) : (
+              <motion.img key={item.path} src={assetUrl(item.path)} initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+                className="max-h-full max-w-full rounded-[22px] object-contain shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
+            )}
             {index! > 0 && <NavBtn side="left" onClick={() => onIndex(index! - 1)} />}
             {index! < items.length - 1 && <NavBtn side="right" onClick={() => onIndex(index! + 1)} />}
           </div>
           <motion.aside {...popIn} className="glass-pop m-3 flex w-80 shrink-0 flex-col gap-4 rounded-[22px] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium">图片详情</span>
+              <span className="text-sm font-medium">{video ? '视频详情' : '图片详情'}</span>
               <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full text-sub hover:bg-fill hover:text-ink"><X size={16} /></button>
             </div>
             {item.meta?.prompt && <Info label="提示词">{item.meta.prompt}</Info>}
@@ -65,13 +74,16 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
               {typeof item.meta?.model === 'string' && <Info label="模型">{item.meta.model}</Info>}
               {item.meta?.seed != null && item.meta?.provider !== 'grsai' && <Info label="种子"><span className="font-mono">{item.meta.seed}</span></Info>}
               {item.meta?.width && <Info label="尺寸">{item.meta.width}×{item.meta.height}</Info>}
+              {video && typeof item.meta?.ratio === 'string' && <Info label="比例">{item.meta.ratio}</Info>}
+              {video && typeof item.meta?.seconds === 'number' && <Info label="时长">{item.meta.seconds} 秒</Info>}
               {item.mtime && <Info label="时间">{new Date(item.mtime).toLocaleString('zh-CN', { hour12: false })}</Info>}
               <Info label="序号">{index! + 1} / {items.length}</Info>
             </div>
             <div className="mt-auto space-y-2">
-              <Button className="w-full" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? '已复制' : '复制图片'}</Button>
+              <Button className="w-full" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? '已复制' : video ? '复制路径' : '复制图片'}</Button>
               <Button variant="ghost" className="w-full" onClick={() => window.toolbox.assets.reveal(item.path)}><FolderOpen size={15} />在文件夹中显示</Button>
-              {onReuse && item.meta?.prompt && <Button variant="ghost" className="w-full" onClick={() => (onReuse(item), onClose())}><RotateCcw size={15} />复用参数</Button>}
+              {onToVideo && !video && <Button variant="ghost" className="w-full" onClick={() => (onToVideo(item), onClose())}><Clapperboard size={15} />{toVideoLabel}</Button>}
+              {onReuse && !video && item.meta?.prompt && <Button variant="ghost" className="w-full" onClick={() => (onReuse(item), onClose())}><RotateCcw size={15} />复用参数</Button>}
             </div>
           </motion.aside>
         </motion.div>

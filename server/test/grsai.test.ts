@@ -48,6 +48,21 @@ test('grsai 字段映射：nano-banana / gpt-image vip 像素值 / agnes / minim
   assert.equal(grsaiVideoBody({ prompt: 'x', model: 'minimax-h3', ratio: '1:1' }, 'dataUrl').body.aspectRatio, 'landscape')
 })
 
+test('grsai 生视频模式：文生 / 首帧 / 多图参考都映射到 images，旧客户端只传 image 不变', () => {
+  const imgs = Array.from({ length: 12 }, (_, i) => `https://a/${i}.png`)
+  const v = (req: Record<string, unknown>) => grsaiVideoBody({ prompt: 'x', ...req }, 'dataUrl').body.images
+  assert.equal(v({ mode: 't2v', image: imgs[0], images: imgs }), undefined)
+  assert.deepEqual(v({ mode: 'first', image: imgs[0], images: imgs.slice(1) }), [imgs[0]])
+  assert.deepEqual(v({ mode: 'first', images: imgs.slice(3) }), [imgs[3]])
+  assert.deepEqual(v({ mode: 'reference', images: imgs }), imgs.slice(0, 5)) // agnes 最多 5 张
+  assert.deepEqual(v({ mode: 'reference', model: 'minimax-h3', image: imgs[0], images: imgs.slice(1) }), imgs.slice(0, 9)) // minimax 最多 9 张
+  assert.deepEqual(v({ image: imgs[0] }), [imgs[0]])
+  assert.deepEqual(v({ image: imgs[0], images: imgs.slice(1, 3) }), imgs.slice(0, 3))
+  assert.deepEqual(grsaiVideoBody({ prompt: 'x', mode: 'reference', images: ['data:image/png;base64,QQ=='] }, 'base64').body.images, ['QQ=='])
+  assert.throws(() => grsaiVideoBody({ prompt: 'x', mode: 'reference' }, 'dataUrl'), /缺少参考图/)
+  assert.throws(() => grsaiVideoBody({ prompt: 'x', mode: 'first', images: [] }, 'dataUrl'), /缺少参考图/)
+})
+
 test('grsai 生图：按张预扣 → async 提交 → 轮询 → 返回结果地址', async () => {
   const { app } = grsaiApp()
   const u = await register(app)
@@ -134,13 +149,26 @@ test('grsai 生视频：/v1/video/submit + status（首帧、时长规整、失�
   assert.equal(s.status, 'succeeded')
   assert.match(s.videoUrl, /\.mp4$/)
 
+  // 多图参考：images 原样转发，计价与首帧相同
+  const refs = ['data:image/png;base64,AAAA', 'data:image/png;base64,BBBB', 'https://x/c.png']
+  const before2 = mock.requests.length
+  const rr = await app.inject({ method: 'POST', url: '/v1/video/submit', headers: u.auth, payload: { prompt: '多图', mode: 'reference', images: refs, seconds: 5, ratio: '9:16', model: 'minimax-h3', resolution: '768p' } })
+  assert.equal(rr.statusCode, 200, rr.body)
+  assert.equal(rr.headers['x-credits-balance'], '80')
+  assert.deepEqual(mock.requests.slice(before2)[0].body.images, refs)
+  assert.equal((await poll(app, u.auth, '/v1/video/status', rr.json().taskId)).status, 'succeeded')
+  // 缺图：400，不扣积分
+  const bad = await app.inject({ method: 'POST', url: '/v1/video/submit', headers: u.auth, payload: { prompt: 'x', mode: 'reference' } })
+  assert.equal(bad.statusCode, 400)
+  assert.equal((await balance(app, u.auth)).balance, 80)
+
   const f = await app.inject({ method: 'POST', url: '/v1/video/submit', headers: u.auth, payload: { prompt: 'FAIL', seconds: 8 } })
   assert.equal(f.json().model, 'agnes-video-2.5')
   const fs = await poll(app, u.auth, '/v1/video/status', f.json().taskId)
   assert.equal(fs.status, 'failed')
   await poll(app, u.auth, '/v1/video/status', f.json().taskId) // 重复查询不重复退款
   const l = await balance(app, u.auth)
-  assert.equal(l.balance, 140)
+  assert.equal(l.balance, 80)
   assert.equal(l.items.filter((i: any) => i.kind === 'refund').length, 1)
   await app.close()
 })

@@ -5,7 +5,7 @@ import { defineTool, type PluginContext } from '@toolbox/plugin-sdk'
 import type { ComfyClient } from './comfy'
 import { cloudWithHint, downloadResults, pollStatus, toDataUrl, writeMeta } from './grsai'
 import { GrsaiError, grsaiDirectOf, grsaiVideoBody, localTaskId, mapState } from './grsai-direct'
-import { DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_VIDEO_MODELS, isGrsaiVideoModel } from './grsai-models'
+import { DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_VIDEO_MODELS, isGrsaiVideoModel, type GrsaiVideoMode } from './grsai-models'
 import { buildWanWorkflow, checkWorkflowLinks, resolveVideoParams, VIDEO_MODELS, type VideoModelId, type VideoModelPreset, type VideoRatio } from './video-workflows'
 
 /** grsai：云端商用 API（默认，经 server 中转）；comfy：本地 / 云端 ComfyUI（高级）；auto：ComfyUI 可用时用它，否则 grsai；cloud：grsai 的旧名 */
@@ -16,6 +16,10 @@ export interface VideoGenerateInput {
   negative?: string
   /** 首帧图片本地路径（有则为图生视频） */
   image?: string
+  /** 多图参考：参考图本地路径（仅 grsai） */
+  images?: string[]
+  /** t2v / first / reference；不传则有图即首帧（兼容旧调用） */
+  mode?: GrsaiVideoMode
   seconds?: number
   ratio?: VideoRatio
   /** grsai 通道为 grsai 模型（如 agnes-video-2.5），ComfyUI 通道为 Wan 预设 ID */
@@ -49,6 +53,9 @@ export interface CloudVideoSubmit {
   negative?: string
   /** 首帧图片 data URL */
   image?: string
+  /** 其余参考图 data URL */
+  images?: string[]
+  mode?: GrsaiVideoMode
   seconds: number
   ratio: VideoRatio
   model?: string
@@ -70,9 +77,13 @@ export interface CloudVideoStatus {
  */
 export async function generateViaCloud(i: VideoGenerateInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 3000) {
   const model = i.cloudModel ?? (isGrsaiVideoModel(i.model) ? i.model : DEFAULT_GRSAI_VIDEO_MODEL)
-  const body: CloudVideoSubmit = { prompt: i.prompt, negative: i.negative, seconds: i.seconds ?? 5, ratio: i.ratio ?? '16:9', model, resolution: i.resolution, seed: i.seed }
+  const body: CloudVideoSubmit = { prompt: i.prompt, negative: i.negative, seconds: i.seconds ?? 5, ratio: i.ratio ?? '16:9', model, resolution: i.resolution, seed: i.seed, ...(i.mode ? { mode: i.mode } : {}) }
   const direct = grsaiDirectOf(ctx)
-  if (i.image) body.image = await toDataUrl(i.image)
+  const max = GRSAI_VIDEO_MODELS.find((m) => m.id === model)?.maxImages ?? 9
+  if (i.mode !== 't2v') {
+    if (i.image) body.image = await toDataUrl(i.image)
+    if (i.mode !== 'first' && i.images?.length) body.images = await Promise.all(i.images.slice(0, max - (i.image ? 1 : 0)).map(toDataUrl))
+  }
   let sub: { taskId: string; model?: string; seconds?: number; resolution?: string }
   let get: () => Promise<CloudVideoStatus>
   if (direct) {
@@ -101,7 +112,8 @@ export async function generateViaCloud(i: VideoGenerateInput, ctx: PluginContext
   const dir = join(ctx.dataDir, 'assets', taskId)
   const [file] = await downloadResults([s.videoUrl], dir, 'video', '.mp4')
   const meta = {
-    kind: 'video', prompt: i.prompt, negative: i.negative, mode: i.image ? 'i2v' : 't2v', image: i.image, ratio: body.ratio,
+    kind: 'video', prompt: i.prompt, negative: i.negative, mode: body.image || body.images ? 'i2v' : 't2v', refMode: i.mode, image: body.image ? i.image : undefined,
+    images: body.images ? i.images?.slice(0, body.images.length) : undefined, ratio: body.ratio,
     seconds: sub.seconds ?? body.seconds, resolution: sub.resolution ?? i.resolution, model: sub.model ?? model, seed: i.seed, provider: 'grsai', taskId,
     ...(direct ? { channel: 'own-key' } : {}),
   }
@@ -144,6 +156,8 @@ export function videoTool(getClient: (ctx: PluginContext) => ComfyClient) {
         prompt: { type: 'string', description: '画面与运镜描述' },
         negative: { type: 'string' },
         image: { type: 'string', description: '可选，首帧图片本地路径（图生视频）' },
+        images: { type: 'array', items: { type: 'string' }, description: '可选，多图参考的图片本地路径（仅 grsai，agnes-video-2.5 最多 5 张、minimax-h3 最多 9 张，含 image）' },
+        mode: { type: 'string', enum: ['t2v', 'first', 'reference'], description: 't2v 文生；first 首帧；reference 多图参考（仅 grsai）。不传则有 image 即首帧' },
         seconds: { type: 'number', default: 5, description: '时长（秒）：agnes-video-2.5 为 4~12，minimax-h3 为 1~15' },
         ratio: { type: 'string', enum: ['16:9', '9:16', '1:1'], default: '16:9' },
         model: { type: 'string', enum: [...GRSAI_VIDEO_MODELS.map((m) => m.id), ...Object.keys(VIDEO_MODELS)], default: DEFAULT_GRSAI_VIDEO_MODEL, description: 'grsai 模型或 ComfyUI Wan 预设（后者需 provider=comfy）' },
@@ -167,6 +181,8 @@ export function videoTool(getClient: (ctx: PluginContext) => ComfyClient) {
         return { videos: [file], provider: 'grsai', model: meta.model, seconds: meta.seconds, resolution: meta.resolution }
       }
 
+      if (input.mode === 'reference') throw new Error('本地 ComfyUI 只支持文生视频 / 首帧，多图参考请用 grsai 云端模型')
+      if (input.mode === 't2v') input = { ...input, image: undefined }
       const client = getClient(ctx)
       const model = (input.model && input.model in VIDEO_MODELS ? input.model : 'wan2.2-5b') as VideoModelId
       const overrides = (ctx.settings.videoModels ?? {})[model]
