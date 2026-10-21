@@ -161,6 +161,8 @@ pnpm build && cd apps/desktop/out/renderer && python3 -m http.server 5181
 chromium --headless --window-size=1360,860 --screenshot=shot.png "http://127.0.0.1:5181/?demo#/image"
 ```
 
+预览里「选择文件」会返回示例文件（参考图 / 首帧图片、3 个视频片段、SRT、BGM），可直接试生图参考图、剪辑页 AI 识别字幕与配音（mock 结果）。
+
 无头 / 自动化环境、系统开启「减少动态效果」或 URL 带 `?noanim` 时会跳过 framer-motion 入场动画，首屏也以 `initial={false}` 直接渲染最终状态，避免动画未执行时内容停在 `opacity: 0`。
 
 ## 外观与主题

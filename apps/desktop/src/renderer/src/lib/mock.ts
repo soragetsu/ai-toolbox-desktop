@@ -195,12 +195,23 @@ export function installMock() {
       url: (p: string) => p,
     },
     files: {
-      open: async () => [],
+      // 预览里「选择文件」返回示例文件：参考图 / 首帧可显示缩略图，剪辑页可导入片段、字幕后试 AI 识别
+      open: async (o?: { kind?: string; multiple?: boolean }) => {
+        const pick: Record<string, string[]> = {
+          image: ['参考图-产品白底.png'],
+          video: ['示例片段-开箱.mp4', '示例片段-细节.mp4', '示例片段-上身.mp4'],
+          audio: ['示例BGM-轻快.mp3'],
+          subtitle: ['示例字幕.srt'],
+        }
+        const files = pick[o?.kind ?? ''] ?? []
+        return o?.multiple === false ? files.slice(0, 1) : files
+      },
       pickDir: async () => null,
       pathOf: (f: File) => f.name,
       showInFolder: async () => {},
       openPath: async () => '',
-      mediaUrl: (p: string) => p,
+      // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
+      mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
     },
     agentStatus: {
       get: async () => {
@@ -333,7 +344,7 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     { id: 'zh_male_taocheng_uranus_bigtts', name: '小天 2.0', gender: 'male' },
   ]
   const LINES = ['家人们看过来', '这款是今年的爆款', '限时五折', '点击左下角链接', '马上抢购']
-  /** 生成一段正弦波 wav（data URL），供试听 */
+  /** 生成一段正弦波 wav（blob URL），供试听 */
   const tone = (sec: number) => {
     const rate = 8000, n = Math.round(rate * Math.min(sec, 15))
     const buf = new DataView(new ArrayBuffer(44 + n * 2))
@@ -341,9 +352,8 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     str(0, 'RIFF'); buf.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true)
     buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true); str(36, 'data'); buf.setUint32(40, n * 2, true)
     for (let i = 0; i < n; i++) buf.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 330) * 3000, true)
-    let bin = ''
-    new Uint8Array(buf.buffer).forEach((b) => (bin += String.fromCharCode(b)))
-    return `data:audio/wav;base64,${btoa(bin)}`
+    // blob: URL（页面 CSP 的 media-src 不允许 data:）
+    return URL.createObjectURL(new Blob([buf.buffer], { type: 'audio/wav' }))
   }
   const tools: Record<string, (i: any) => Promise<any>> = {
     'editor.voices': async () => (guard(), { voices }),
