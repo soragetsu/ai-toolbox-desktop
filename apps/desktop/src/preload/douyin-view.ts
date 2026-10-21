@@ -9,7 +9,7 @@ type Rules = {
   search: Record<string, string[]>
   actions: Record<string, string[]>
 }
-type Target = { kind: 'comment' | 'reply' | 'dm'; awemeId?: string; cid?: string; userId?: string }
+type Target = { kind: 'comment' | 'reply' | 'dm'; awemeId?: string; cid?: string; userId?: string; hint?: { user?: string; text?: string } }
 
 const one = (root: ParentNode, selectors: string[] = []) => {
   for (const selector of selectors) {
@@ -107,15 +107,33 @@ async function waitFor<T>(probe: () => T | undefined | null | false, timeout = 4
 const ownOrChildAttr = (root: HTMLElement, selectors: string[], name: string) =>
   root.getAttribute(name) ?? attr(root, selectors, name)
 
-function findComment(rules: Rules, cid?: string) {
-  if (!cid) return undefined
-  return all(document, rules.comments.root).find((root) => ownOrChildAttr(root, rules.comments.cid, 'data-comment-id') === cid)
+/** 元素是否指向该用户：data-user-id，或内部有 /user/<id> 主页链接 */
+const isUser = (root: HTMLElement, userId: string) =>
+  ownOrChildAttr(root, ['[data-user-id]'], 'data-user-id') === userId
+  || [root, ...root.querySelectorAll('a[href*="/user/"]')].some((a) => (a.getAttribute('href') ?? '').split(/[/?#]/).includes(userId))
+
+const squash = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, '')
+/** 先按 cid 找；网络读到的 cid 页面元素上不一定有，再按 hint 的昵称 + 正文前缀匹配，多条命中不猜 */
+function findComment(rules: Rules, target: Target) {
+  const roots = all(document, rules.comments.root)
+  const byCid = target.cid ? roots.find((root) => ownOrChildAttr(root, rules.comments.cid, 'data-comment-id') === target.cid) : undefined
+  if (byCid) return byCid
+  const user = squash(target.hint?.user)
+  const text = squash(target.hint?.text).slice(0, 30)
+  if (!text) return undefined
+  const hits = roots.filter((root) => {
+    const own = squash(one(root, rules.comments.text)?.textContent ?? root.textContent)
+    return own.includes(text) && (!user || squash(one(root, rules.comments.user)?.textContent ?? root.textContent).includes(user))
+  })
+  // 楼中楼的条目嵌在父评论里，只留最内层
+  const inner = hits.filter((root) => !hits.some((other) => other !== root && root.contains(other)))
+  return inner.length === 1 ? inner[0] : undefined
 }
 
-/** 当前打开的私信会话对方 userId；没有打开会话返回 undefined */
-function activePeer(rules: Rules) {
+/** 当前打开的私信会话是否是该用户 */
+const isActivePeer = (rules: Rules, userId: string) => {
   const peer = one(document, rules.actions.dmActivePeer)
-  return peer ? ownOrChildAttr(peer, ['[data-user-id]'], 'data-user-id') ?? undefined : undefined
+  return Boolean(peer && isUser(peer, userId))
 }
 
 const pageSelectors = (rules: Rules, expect: string) =>
@@ -152,12 +170,12 @@ async function searchResults(rules: Rules) {
 /** 在私信页按 userId 打开并定位会话；找不到对应会话返回 not-found */
 async function openDm(rules: Rules, target: Target): Promise<Result> {
   if (!target.userId) return fail('not-found', '缺少私信对象 userId')
-  if (activePeer(rules) === target.userId) return ok()
-  const item = await waitFor(() => all(document, rules.actions.dmConversation)
-    .find((root) => ownOrChildAttr(root, ['[data-user-id]'], 'data-user-id') === target.userId), 4000)
+  const userId = target.userId
+  if (isActivePeer(rules, userId)) return ok()
+  const item = await waitFor(() => all(document, rules.actions.dmConversation).find((root) => isUser(root, userId)), 4000)
   if (!item) return fail('not-found', '会话列表里没有该用户')
   item.click()
-  const opened = await waitFor(() => activePeer(rules) === target.userId, 4000)
+  const opened = await waitFor(() => isActivePeer(rules, userId), 4000)
   return opened ? ok() : fail('not-found', '未能打开该用户的私信会话')
 }
 
@@ -165,12 +183,12 @@ async function openDm(rules: Rules, target: Target): Promise<Result> {
 async function editableFor(rules: Rules, target: Target): Promise<HTMLElement | Result> {
   if (target.kind === 'dm') {
     if (!target.userId) return fail('not-found', '缺少私信对象 userId')
-    if (activePeer(rules) !== target.userId) return fail('not-found', '当前打开的不是该用户的私信会话')
+    if (!isActivePeer(rules, target.userId)) return fail('not-found', '当前打开的不是该用户的私信会话')
     return one(document, rules.actions.dmInput) ?? fail('not-found', '未找到私信输入框')
   }
   if (target.kind === 'reply') {
-    const comment = findComment(rules, target.cid)
-    if (!comment) return fail('not-found', '页面上没有找到目标评论')
+    const comment = findComment(rules, target)
+    if (!comment) return fail('not-found', '页面上没有找到目标评论（或匹配到多条）')
     let input = one(comment, rules.comments.replyInput)
     if (!input) {
       const button = one(comment, rules.comments.replyButton)
@@ -186,12 +204,12 @@ async function editableFor(rules: Rules, target: Target): Promise<HTMLElement | 
 function submitButton(rules: Rules, target: Target): HTMLElement | Result {
   if (target.kind === 'dm') {
     if (!target.userId) return fail('not-found', '缺少私信对象 userId')
-    if (activePeer(rules) !== target.userId) return fail('not-found', '当前打开的不是该用户的私信会话')
+    if (!isActivePeer(rules, target.userId)) return fail('not-found', '当前打开的不是该用户的私信会话')
     return one(document, rules.actions.dmSubmit) ?? fail('not-found', '未找到私信发送按钮')
   }
   if (target.kind === 'reply') {
-    const comment = findComment(rules, target.cid)
-    if (!comment) return fail('not-found', '页面上没有找到目标评论')
+    const comment = findComment(rules, target)
+    if (!comment) return fail('not-found', '页面上没有找到目标评论（或匹配到多条）')
     if (!one(comment, rules.comments.replyInput)) return fail('not-found', '目标评论的回复框未打开')
     return one(comment, rules.comments.replySubmit) ?? fail('not-found', '未找到目标评论的回复发送按钮')
   }
@@ -204,10 +222,138 @@ function setEditable(element: HTMLElement, value: string) {
     const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
     Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(element, value)
   } else {
+    // 抖音的评论 / 私信框是富文本编辑器（contenteditable），直接改 textContent 会被编辑器状态覆盖；
+    // 先选中已有内容再走浏览器原生插入，编辑器才会同步状态
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(element)
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+    if (document.execCommand('insertText', false, value) && (element.textContent ?? '').trim() === value.trim()) return
     element.textContent = value
   }
   element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: value }))
   element.dispatchEvent(new Event('change', { bubbles: true }))
+}
+
+/**
+ * 页面结构骨架，用于校准选择器：data-e2e 值与层级路径、规则命中情况、评论 / 输入框 / 通知 / 私信附近的标签 + class 骨架。
+ * 不读 cookie / localStorage / 输入框的值；文本只留前 20 字，链接只留路径且数字替换为 {n}。
+ */
+const DIAG_TEXT = 20
+const DIAG_MAX_NODES = 4000
+const clip = (value: string | null | undefined) => (value ?? '').replace(/\s+/g, ' ').trim().slice(0, DIAG_TEXT)
+const maskPath = (href: string) => {
+  try { return new URL(href, location.href).pathname.replace(/\d{4,}/g, '{n}').replace(/MS4w[\w-]+/g, '{sec}') } catch { return '' }
+}
+const sig = (el: Element) => {
+  const classes = [...el.classList].slice(0, 4).join('.')
+  return `${el.tagName.toLowerCase()}${el.id && !/\d{4,}/.test(el.id) ? `#${el.id}` : ''}${classes ? `.${classes}` : ''}`
+}
+const e2ePath = (el: Element) => {
+  const chain: string[] = []
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    const e2e = node.getAttribute('data-e2e')
+    if (e2e) chain.unshift(e2e)
+  }
+  return chain.join(' > ')
+}
+const ownText = (el: Element) => clip([...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(' '))
+const DIAG_ATTRS = ['data-e2e', 'role', 'placeholder', 'contenteditable', 'aria-label', 'type', 'data-placeholder']
+
+type DiagNode = { tag: string; attrs?: Record<string, string>; href?: string; text?: string; children?: DiagNode[]; more?: number }
+
+function skeleton(el: Element, depth: number, budget: { left: number }): DiagNode {
+  budget.left--
+  const node: DiagNode = { tag: sig(el) }
+  const attrs: Record<string, string> = {}
+  for (const name of DIAG_ATTRS) {
+    const value = el.getAttribute(name)
+    if (value !== null) attrs[name] = name === 'placeholder' || name === 'aria-label' || name === 'data-placeholder' ? clip(value) : value.slice(0, 60)
+  }
+  if (Object.keys(attrs).length) node.attrs = attrs
+  if (el instanceof HTMLAnchorElement && el.getAttribute('href')) node.href = maskPath(el.getAttribute('href')!)
+  const text = ownText(el)
+  if (text) node.text = text
+  const kids = [...el.children].filter((c) => !['SCRIPT', 'STYLE', 'svg', 'SVG', 'NOSCRIPT', 'path'].includes(c.tagName))
+  if (depth > 0 && kids.length) {
+    const shown = kids.slice(0, 12)
+    node.children = []
+    for (const child of shown) {
+      if (budget.left <= 0) break
+      node.children.push(skeleton(child, depth - 1, budget))
+    }
+    if (kids.length > node.children.length) node.more = kids.length - node.children.length
+  } else if (kids.length) node.more = kids.length
+  return node
+}
+
+const DIAG_REGIONS: Record<string, string[]> = {
+  comments: ['[data-e2e*="comment"]', '[class*="comment"]'],
+  editors: ['[contenteditable="true"]', 'textarea', 'input:not([type="hidden"]):not([type="password"])'],
+  notice: ['[data-e2e*="notice"]', '[data-e2e*="notification"]', '[class*="notice"]', '[class*="notification"]'],
+  message: ['[data-e2e*="message"]', '[data-e2e*="conversation"]', '[data-e2e*="chat"]', '[class*="conversation"]', '[class*="chat"]', '[class*="im-"]'],
+  video: ['[data-e2e*="video"]', '[data-e2e*="feed"]', 'video'],
+  login: ['[data-e2e*="avatar"]', '[data-e2e*="login"]', '[class*="avatar"]', '[class*="login"]'],
+  captcha: ['[class*="captcha"]', '[id*="captcha"]', 'iframe[src*="verify"]'],
+}
+
+/** 往上找 n 层祖先，让骨架包含区域周围的结构 */
+const lift = (el: Element, n: number) => {
+  let node = el
+  for (let i = 0; i < n && node.parentElement && node.parentElement !== document.body; i++) node = node.parentElement
+  return node
+}
+
+function diagnose(rules: Rules) {
+  const e2e = new Map<string, { count: number; tag: string; paths: Set<string>; text?: string }>()
+  for (const el of document.querySelectorAll('[data-e2e]')) {
+    const key = el.getAttribute('data-e2e')!
+    const entry = e2e.get(key) ?? { count: 0, tag: sig(el), paths: new Set<string>(), text: ownText(el) || undefined }
+    entry.count++
+    if (entry.paths.size < 3) entry.paths.add(e2ePath(el))
+    e2e.set(key, entry)
+  }
+  const hits: Record<string, Record<string, { selector: string; index: number; count: number } | null>> = {}
+  for (const [group, value] of Object.entries(rules)) {
+    if (group === 'version' || typeof value !== 'object') continue
+    hits[group] = {}
+    for (const [key, selectors] of Object.entries(value as Record<string, string[]>)) {
+      let hit: { selector: string; index: number; count: number } | null = null
+      selectors.some((selector, index) => {
+        try {
+          const count = document.querySelectorAll(selector).length
+          if (count) hit = { selector, index, count }
+          return count > 0
+        } catch { return false }
+      })
+      hits[group][key] = hit
+    }
+  }
+  const budget = { left: DIAG_MAX_NODES }
+  const regions: Record<string, { anchor: string; e2ePath: string; tree: DiagNode }[]> = {}
+  for (const [name, selectors] of Object.entries(DIAG_REGIONS)) {
+    const anchors = new Set<Element>()
+    for (const selector of selectors) {
+      try { for (const el of document.querySelectorAll(selector)) if (anchors.size < 4) anchors.add(lift(el, name === 'editors' ? 3 : 1)) } catch {}
+    }
+    // 同一区域里互相包含的锚点只留最外层
+    const outer = [...anchors].filter((el) => ![...anchors].some((other) => other !== el && other.contains(el)))
+    regions[name] = []
+    for (const el of outer) if (budget.left > 0) regions[name].push({ anchor: sig(el), e2ePath: e2ePath(el), tree: skeleton(el, 6, budget) })
+  }
+  return {
+    url: `${location.origin}${location.pathname.replace(/\d{4,}/g, '{n}')}`,
+    hasModal: new URLSearchParams(location.search).has('modal_id'),
+    title: clip(document.title),
+    rulesVersion: rules.version,
+    viewport: { width: innerWidth, height: innerHeight },
+    at: Date.now(),
+    e2e: Object.fromEntries([...e2e].sort(([a], [b]) => a.localeCompare(b)).map(([key, v]) => [key, { count: v.count, tag: v.tag, paths: [...v.paths], text: v.text }])),
+    ruleHits: hits,
+    regions,
+    truncated: budget.left <= 0,
+  }
 }
 
 type Request = { id: string; action: string; rules: Rules; target?: Target; text?: string; expect?: string; timeout?: number }
@@ -240,8 +386,7 @@ async function handle(request: Request): Promise<unknown> {
       button.click()
       return ok()
     }
-    // 识别线（douyin-capture / 选择器校准）替换为完整的结构骨架导出
-    case 'diagnose': return { url: location.href, title: document.title, rulesVersion: rules.version, at: Date.now() }
+    case 'diagnose': return diagnose(rules)
     default: return fail('error', '未知动作')
   }
 }

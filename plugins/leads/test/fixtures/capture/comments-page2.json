@@ -1,0 +1,5 @@
+{ "status_code": 0, "cursor": 40, "has_more": 0, "comments": [
+  { "cid": "c2", "aweme_id": "7300000000000000001", "text": "这种影响采光吗", "create_time": 1761100100, "ip_label": "江苏",
+    "user": { "uid": "2000002", "sec_uid": "MS4wUSER2", "nickname": "阿林" } },
+  { "cid": "c3", "aweme_id": "7300000000000000001", "text": "已私信", "create_time": 1761100200, "ip_label": "浙江",
+    "user": { "uid": "9000001", "sec_uid": "MS4wSELF", "nickname": "我的店" } } ] }
