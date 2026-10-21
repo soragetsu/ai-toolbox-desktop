@@ -1,47 +1,11 @@
 import type { ToolPart } from '../ToolCard'
 
-/**
- * 专家团契约（与 packages/agent 的 feat/assistant-experts-core 保持一致，字段名不要改）。
- * 内核合入前 preload 还没有这些类型，渲染进程先用本地定义。
- */
-export interface Expert {
-  id: string
-  name: string
-  role: string
-  color: string
-  color2: string
-  /** SVG 片段，viewBox 0 0 24 24 */
-  glyph: string
-  /** 偏好提示词 */
-  prompt: string
-  tools: string[]
-  greeting: string
-  suggestions: string[]
-  keywords: string[]
-  builtin: boolean
-}
+import type { Expert, ExpertChatOptions } from '../../../../preload'
+import type { AgentEvent } from '@toolbox/agent/src/core'
 
-export type ExpertEvent =
-  | { type: 'speaker'; expert: string }
-  | { type: 'handoff'; from: string; to: string; reason: string }
-  | { type: 'text'; delta: string }
-  | { type: 'tool_call'; id?: string; name: string; input: unknown }
-  | { type: 'tool_result'; id?: string; name: string; output: unknown; error?: boolean }
-  | { type: 'fallback'; message: string }
-  | { type: 'error'; message: string }
-  | { type: 'done' }
-
-export interface ChatOpts {
-  /** 私聊：固定由这位专家回答 */
-  expert?: string
-  /** 群聊里 @ 的专家 */
-  mentions?: string[]
-}
-
-export interface ExpertAgentApi {
-  chat(messages: unknown[], onEvent: (e: any) => void, opts?: ChatOpts): Promise<unknown>
-  experts?: () => Promise<Expert[]>
-}
+/** 专家团契约来自内核（packages/agent/src/experts.ts、experts-runner.ts），经 preload 导出 */
+export type { Expert, ExpertChatOptions }
+export type ExpertEvent = AgentEvent
 
 export type Part = { kind: 'text'; text: string } | ToolPart | { kind: 'error'; text: string } | { kind: 'notice'; text: string }
 

@@ -8,9 +8,8 @@ import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
 import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
-import { BUILTIN_EXPERTS } from '../components/assistant/experts'
 import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig } from '@toolbox/agent/src/llm/presets'
-import { BUILTIN_EXPERTS, DEFAULT_EXPERT } from '@toolbox/agent/src/experts'
+import { DEFAULT_EXPERT, mergeExperts, sanitizeExpert, type Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
 
 const PALETTES = [
@@ -159,6 +158,7 @@ export function installMock() {
     agent: {
       // 专家团预览：按 @ / 私聊 / 关键词模拟 speaker、handoff 事件和假回复
       async chat(messages: any[], onEvent: (e: any) => void, opts?: ExpertChatOptions) {
+        const team = mockTeam()
         const speak = (expert: string) => onEvent({ type: 'speaker', expert })
         const handoff = (from: string, to: string, reason: string) => (onEvent({ type: 'handoff', from, to, reason }), speak(to))
         if (localMode) {
@@ -189,14 +189,22 @@ export function installMock() {
           onEvent({ type: 'tool_result', id: 'mock_2', name: 'editor.batchMix', output: { outputs: ['示例成片-咖啡店-15s.mp4'] } })
           await stream('成片好了，字幕已加上。想换音乐可以私聊我细调。')
         }
+        const subtitle = async () => {
+          await stream('好，给刚才的视频加中英双语字幕，英文小一号放在下面。\n\n')
+          onEvent({ type: 'tool_call', id: 'mock_3', name: 'editor.subtitle', input: { lang: ['zh', 'en'] } })
+          await sleep(900)
+          onEvent({ type: 'tool_result', id: 'mock_3', name: 'editor.subtitle', output: { outputs: ['示例成片-咖啡店-双语字幕.mp4'] } })
+          await stream('已重新渲染，字幕时间轴和原片对齐 ✅')
+        }
         const REPLY: Record<string, () => Promise<void>> = {
           guan: () => stream('这是**浏览器预览模式**，没有连接真实的 AI 内核。\n\n在桌面端运行 `pnpm dev` 即可体验完整功能；也可以 @ 专家看看预览效果。'),
           ya: poster,
-          jian: () => cut(false),
+          jian: () => (opts?.expert === 'jian' && last.includes('字幕') ? subtitle() : cut(false)),
           nuan: () => stream('先别急着解释。三句话就够：先认错，再给补偿，最后留个联系方式。\n\n> 非常抱歉这次让您失望了，这单已经给您全额退款，方便的话私信我，我当面跟进。'),
           tuo: () => stream('这条差评下面有 **4 条**同城评论在问「还值不值得去」，这是机会。建议先公开回复，我再私信这 4 位送新客券。'),
         }
-        const hits = BUILTIN_EXPERTS.filter((e) => e.keywords.some((k) => last.includes(k))).map((e) => e.id)
+        for (const e of team) if (!REPLY[e.id]) REPLY[e.id] = () => stream(`我是${e.name}（${e.role}），这是你创建的角色。\n\n这是**浏览器预览模式**，没有连接真实的 AI 内核；在桌面端我会按你写的偏好提示词回答。`)
+        const hits = team.filter((e) => e.keywords.some((k) => last.includes(k))).map((e) => e.id)
         if (opts?.expert) {
           speak(opts.expert)
           await (REPLY[opts.expert] ?? REPLY.guan)()
@@ -213,7 +221,7 @@ export function installMock() {
           handoff('ya', 'jian', '图出好了，剪成 15 秒视频')
           await cut(true)
         } else if (hits.length) {
-          const to = BUILTIN_EXPERTS.find((e) => e.id === hits[0])!
+          const to = team.find((e) => e.id === hits[0])!
           speak('guan')
           await stream(`这是${to.role}的活，我请${to.name}来。`)
           handoff('guan', to.id, '按需求处理')
@@ -225,7 +233,19 @@ export function installMock() {
         }
         onEvent({ type: 'done' })
       },
-      experts: async () => BUILTIN_EXPERTS,
+      experts: async () => mockTeam(),
+      async saveExpert(input: Partial<Expert>) {
+        const team = mockTeam()
+        const saved = sanitizeExpert(input, team, () => true)
+        const custom = team.filter((e) => !e.builtin)
+        const i = custom.findIndex((e) => e.id === saved.id)
+        saveMockCustom(i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved])
+        return saved
+      },
+      async deleteExpert(id: string) {
+        saveMockCustom(mockTeam().filter((e) => !e.builtin && e.id !== id))
+        return mockTeam()
+      },
     },
     settings: {
       get: async () => settings,
@@ -293,7 +313,6 @@ export function installMock() {
   } as any
   installSpeechMock(api, sleep)
   installGrsaiMock(api, sleep)
-  installExpertsMock(api, sleep)
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }
@@ -581,72 +600,11 @@ function installGrsaiMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   }
 }
 
-/**
- * AI 助手「专家团」mock：agent.experts() 返回内置专家；agent.chat 第三个参数 { expert, mentions }，
- * 按私聊 / @ / 关键词分诊发出 speaker、handoff 事件（契约见 components/assistant/types.ts）
- */
-function installExpertsMock(api: any, sleep: (ms: number) => Promise<unknown>) {
-  const base = api.agent.chat.bind(api.agent)
-  api.agent.experts = async () => BUILTIN_EXPERTS
-  const say = async (on: (e: any) => void, text: string) => {
-    for (const ch of text.match(/.{1,3}/gsu) ?? []) { on({ type: 'text', delta: ch }); await sleep(18) }
-  }
-  const tool = async (on: (e: any) => void, name: string, input: unknown, output: unknown, ms = 1800) => {
-    const id = `mock_${Math.random().toString(36).slice(2)}`
-    on({ type: 'tool_call', id, name, input })
-    await sleep(ms)
-    on({ type: 'tool_result', id, name, output })
-  }
-  const SCRIPTS: Record<string, (on: (e: any) => void, ctx: { dm: boolean; after?: string }) => Promise<void>> = {
-    guan: (on) => say(on, '我是小管，负责接待。直接说要做什么就行，我会找对的专家；想点名的话输入 **@**。'),
-    ya: (on) => new Promise<void>((resolve) => { void base([{ role: 'user', content: '海报' }], (e: any) => (e.type === 'done' ? resolve() : on(e))) }),
-    jian: async (on, ctx) => {
-      if (ctx.dm) {
-        await say(on, '好，给刚才的视频加中英双语字幕，英文小一号放在下面。\n\n')
-        await tool(on, 'editor.subtitle', { lang: ['zh', 'en'] }, { ok: true, video: '咖啡店宣传-双语字幕.mp4', duration: 15 })
-        return say(on, '已重新渲染，字幕时间轴和原片对齐 ✅')
-      }
-      await say(on, ctx.after ? '收到小雅的图。我按「特写 → 产品 → 门店」排节奏，配轻快音乐和字幕。\n\n' : '好的，我来剪。默认竖屏 15 秒，前 3 秒放最抓人的画面。\n\n')
-      await tool(on, 'editor.render', { duration: 15, ratio: '9:16', subtitle: true }, { ok: true, video: '咖啡店宣传.mp4', duration: 15 })
-      await say(on, '成片好了，字幕已加上。想换音乐可以私聊我细调。')
-    },
-    nuan: async (on) => {
-      await say(on, '先别急着解释。三句话就够：先认错，再给补偿，最后留个联系方式。\n\n')
-      await tool(on, 'service.draft', { tone: '真诚' }, { ok: true, reply: '非常抱歉这次让您失望了……' }, 1200)
-      await say(on, '> 非常抱歉这次让您失望了。这单已经给您全额退款，下次到店饮品我们请。方便的话私信我，我当面跟进。')
-    },
-    tuo: async (on) => {
-      await say(on, '这条差评下面有几条同城评论在问「还值不值得去」，这是机会。\n\n')
-      await tool(on, 'leads.analyze', { source: 'comments' }, { ok: true, high: 4, mid: 9, dm: 4 }, 1500)
-      await say(on, '- 高意向 **4** 条、中意向 **9** 条\n- 建议暖暖先公开回复，我再私信这 4 位送新客券')
-    },
-  }
-  const detect = (text: string) => BUILTIN_EXPERTS
-    .map((e) => [Math.min(...e.keywords.filter((k) => k.length >= 2).map((k) => (text.includes(k) ? text.indexOf(k) : Infinity))), e.id] as const)
-    .filter(([i]) => i < Infinity).sort((a, b) => a[0] - b[0]).map(([, id]) => id)
-  api.agent.chat = async (messages: any[], onEvent: (e: any) => void, opts?: { expert?: string; mentions?: string[] }) => {
-    if (new URLSearchParams(location.search).has('offline')) return base(messages, onEvent)
-    const last = String(messages[messages.length - 1]?.content ?? '')
-    const run = async (id: string, ctx: { dm: boolean; after?: string }) => {
-      onEvent({ type: 'speaker', expert: id })
-      await sleep(350)
-      await (SCRIPTS[id] ?? SCRIPTS.guan)(onEvent, ctx)
-    }
-    if (opts?.expert) await run(opts.expert, { dm: true })
-    else if (opts?.mentions?.length) for (const id of opts.mentions) await run(id, { dm: false })
-    else {
-      const ids = detect(last)
-      if (ids.includes('ya') && ids.includes('jian')) {
-        await run('ya', { dm: false })
-        onEvent({ type: 'handoff', from: 'ya', to: 'jian', reason: '图出好了，剪成 15 秒视频' })
-        await sleep(700)
-        await run('jian', { dm: false, after: 'ya' })
-      } else if (ids.length) {
-        onEvent({ type: 'handoff', from: 'guan', to: ids[0], reason: '这是 TA 擅长的活' })
-        await sleep(500)
-        await run(ids[0], { dm: false })
-      } else await run('guan', { dm: false })
-    }
-    onEvent({ type: 'done' })
-  }
+/** 专家团预览：自建角色存在 localStorage，读写失败时退回只有内置专家 */
+const MOCK_EXPERTS_KEY = 'toolbox:experts'
+function mockTeam(): Expert[] {
+  try { return mergeExperts(JSON.parse(localStorage.getItem(MOCK_EXPERTS_KEY) ?? '[]'), () => true) } catch { return mergeExperts([]) }
+}
+function saveMockCustom(list: Expert[]) {
+  try { localStorage.setItem(MOCK_EXPERTS_KEY, JSON.stringify(list)) } catch {}
 }

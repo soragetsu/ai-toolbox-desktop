@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ToolPart } from '../ToolCard'
-import { agentApi } from './experts'
 import type { ExpertEvent, Item, Part, ThreadId } from './types'
 
 const uid = () => Math.random().toString(36).slice(2)
@@ -50,7 +49,7 @@ function toHistory(items: Item[]) {
 
 /**
  * 群聊与各私聊的会话状态。事件归属：speaker 事件开启一条新的专家消息；
- * 旧内核不发 speaker 时，私聊归给该专家，群聊归给 fallback（管家）。
+ * 内核在 speaker 之前就出错（如 IPC 调用失败）时，私聊归给该专家，群聊归给管家。
  */
 export function useThreads(host: string) {
   const [threads, setThreads] = useState<Record<string, Item[]>>({ group: [] })
@@ -92,7 +91,7 @@ export function useThreads(host: string) {
       patch(tid, (items) => items.map((x) => (x.kind === 'expert' && x.id === id ? { ...x, parts: applyPart(x.parts, ev) } : x)))
     }
     try {
-      await agentApi().chat(history, onEvent, dm ? { expert: dm } : mentions.length ? { mentions } : undefined)
+      await window.toolbox.agent.chat(history, onEvent, dm ? { expert: dm } : mentions.length ? { mentions } : undefined)
     } catch (e: any) {
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     } finally {

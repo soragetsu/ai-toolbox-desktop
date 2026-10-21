@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
-import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, type ChatMessage, type ExpertChatOptions } from '@toolbox/agent'
+import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
@@ -11,7 +11,7 @@ import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
-import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
+import { assetScheme, handleAssetProtocol, revealAsset, copyAsset, isInside } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
 import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
@@ -123,7 +123,7 @@ async function initCore() {
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
-  experts = new ExpertRunner(core)
+  experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
 }
 
@@ -187,10 +187,28 @@ ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
 ipcMain.handle('assets:list', (_e, opts?: { kind?: 'image' | 'video'; limit?: number }) => listAssets(dataDir, opts))
 ipcMain.handle('assets:reveal', (_e, p: string) => revealAsset(dataDir, p))
 ipcMain.handle('assets:copy', (_e, p: string) => copyAsset(dataDir, p))
+/** 专家团：内置专家 + settings['assistant.experts'] 里的自建角色；自建头像只认素材目录内的文件 */
+const avatarOk = (p: string) => Boolean(dataDir) && isInside(dataDir, p)
+const customExperts = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk).filter((e) => !e.builtin)
+const teamOf = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk)
 ipcMain.handle('agent:status', () => agentStatus())
 // TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
 ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
-ipcMain.handle('agent:experts', () => experts?.experts() ?? [])
+ipcMain.handle('agent:experts', () => teamOf())
+ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
+  const custom = customExperts()
+  const team = teamOf()
+  const id = (input as Partial<Expert> | null)?.id
+  if (!custom.some((c) => c.id === id) && custom.length >= EXPERT_LIMITS.count) throw new Error(`最多创建 ${EXPERT_LIMITS.count} 个角色`)
+  const saved = sanitizeExpert(input, team, avatarOk)
+  const i = custom.findIndex((c) => c.id === saved.id)
+  updateSettings({ 'assistant.experts': i >= 0 ? custom.map((c, j) => (j === i ? saved : c)) : [...custom, saved] })
+  return saved
+})
+ipcMain.handle('agent:deleteExpert', (_e, id: string) => {
+  updateSettings({ 'assistant.experts': customExperts().filter((c) => c.id !== id) })
+  return teamOf()
+})
 ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts?: ExpertChatOptions) => {
   // 官方云端经 /v1/llm/chat 中转：离线且未选自定义模型时直接回复提示，不走 Agent 内核
   if (isOffline() && !assistantCustom()) {

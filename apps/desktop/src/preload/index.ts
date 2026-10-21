@@ -158,6 +158,9 @@ const api = {
       return ipcRenderer.invoke('agent:chat', id, messages, opts)
     },
     experts: (): Promise<Expert[]> => ipcRenderer.invoke('agent:experts'),
+    /** 新建 / 更新自建角色（主进程校验，返回规整后的角色）；内置专家不能改 */
+    saveExpert: (expert: Partial<Expert>): Promise<Expert> => ipcRenderer.invoke('agent:saveExpert', expert),
+    deleteExpert: (id: string): Promise<Expert[]> => ipcRenderer.invoke('agent:deleteExpert', id),
   },
   agentStatus: {
     get: (): Promise<AgentStatusInfo> => ipcRenderer.invoke('agent:status'),
