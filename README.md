@@ -10,7 +10,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 | 桌面外壳 | Electron + electron-vite，无边框窗口 |
 | 前端 | React 18 + Tailwind + Framer Motion + Lucide |
 | Agent 内核 | `AgentCore` 封装：默认直连 DeepSeek API；可选「高级 Agent 模式」用 DeepSeek Harness（失败自动降级） |
-| 生图 / 生视频 | ComfyUI（本地显卡或云端集群） |
+| 生图 / 生视频 | 默认 grsai 云端模型（经 server 中转、按次扣积分）；高级可选 ComfyUI（本地显卡或云端集群） |
 | 剪辑 | FFmpeg（内置）+ 模板 |
 | 客服 | 本地知识库（BM25，后续可换向量库）+ DeepSeek |
 | 获客 | 抖音开放平台（评论 / 私信 Webhook）+ AI 意向打分 |
@@ -22,7 +22,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 apps/desktop      桌面端（main / preload / renderer）
 packages/agent    AgentCore + DshAdapter + DirectAdapter
 packages/plugin-sdk  插件接口
-plugins/image     ComfyUI 生图 / 生视频
+plugins/image     生图 / 生视频（默认 grsai，高级 ComfyUI）
 plugins/editor    FFmpeg 批量混剪
 plugins/service   AI 客服
 plugins/leads     抖音获客
@@ -33,7 +33,7 @@ server/           云端服务
 
 ```bash
 ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install   # CI / 无需运行 Electron 时可跳过二进制下载
-cp .env.example .env        # 填 DEEPSEEK_API_KEY
+cp .env.example .env        # 填 DEEPSEEK_API_KEY、GRSAI_API_KEY
 pnpm server                 # 终端 1：云端服务 :8787
 pnpm dev                    # 终端 2：桌面端
 pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音）
@@ -42,39 +42,54 @@ pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音
 首次启动桌面端会显示登录页，注册后用管理接口生成卡密充值积分（见 [docs/DEPLOY.md](docs/DEPLOY.md)）。
 抖音获客的接口与权限见 [docs/DOUYIN.md](docs/DOUYIN.md)。
 
-生图需要本地运行 ComfyUI（默认 `http://127.0.0.1:8188`）。
+生图 / 生视频默认走 grsai：server 配置 `GRSAI_API_KEY` 即可（Key 在 [grsai 控制台](https://grsai.ai/zh/dashboard/api-keys) 获取），桌面端不需要显卡。
+本地 ComfyUI（默认 `http://127.0.0.1:8188`）仍保留为设置页「高级」选项。
 Agent 内核默认直连；设置页开启「高级 Agent 模式」且已安装 dsh 组件时使用 DeepSeek Harness（失败自动降级到直连），`TOOLBOX_AGENT=dsh|direct pnpm dev` 可强制指定；说明见 [docs/DSH.md](docs/DSH.md)，冒烟测试 `pnpm test:dsh`。
 
 ### 设置（侧边栏底部「设置」）
 
 | 项 | 说明 |
 | --- | --- |
-| 生图模式 | **本地 ComfyUI**（本机显卡）或 **云端算力**（经 server `/v1/comfy/*` 中转到 `COMFY_CLOUD_URL`，按张扣积分） |
-| ComfyUI 地址 | 默认 `http://127.0.0.1:8188`，「测试连接」会调用 `ComfyClient.health`（`/system_stats`）并显示显卡与显存 |
-| 云端服务地址 | 默认 `http://127.0.0.1:8787`（或 `TOOLBOX_SERVER_URL`），登录、AI 助手、积分、云端生图都走这里 |
+| 生图 / 生视频引擎 | 默认 **grsai 云端模型**（经 server `/v1/grsai/*`、`/v1/video/*` 中转，图片按张、视频按条扣积分） |
+| 高级：ComfyUI 工作流 | 折叠在「高级」里：**本地 ComfyUI**（本机显卡）或 **云端 ComfyUI**（经 server `/v1/comfy/*` 中转到 `COMFY_CLOUD_URL`，按张扣积分）；ComfyUI 地址默认 `http://127.0.0.1:8188`，「测试连接」调用 `/system_stats` 并显示显卡与显存 |
+| 云端服务地址 | 默认 `http://127.0.0.1:8787`（或 `TOOLBOX_SERVER_URL`），登录、AI 助手、积分、grsai 生图 / 生视频都走这里 |
 
 设置修改后自动保存到 `userData/settings.json`（主进程读写，IPC：`settings:get / settings:set`），并原地同步到插件的 `ctx.settings`，**无需重启即生效**。
+旧版本保存的生图模式 `local`（当时的默认值）首次启动会迁移为 `grsai`（`settingsVersion: 2`），需要 ComfyUI 时在「高级」里切回即可。
 
 ### AI 助手
 
 - `DirectAdapter` 以 SSE 流式（`stream: true`）调用 `/v1/llm/chat`，server 原样透传 DeepSeek 的 `data:` 帧（同样先预扣积分，结束后按最后的 `usage` 帧多退少补，没有 usage 时按输出估算；客户端断开会中止上游）；逐 token 推送 `text` 事件，分片的 `tool_calls` 按 index 拼接。
 - 助手面板把同一轮回复增量拼接到一条消息里，支持基础 Markdown（标题、列表、粗斜体、代码、链接、引用），工具调用以卡片展示：工具名、参数、结果摘要、执行进度和生成图片的缩略图（点击放大）。
 
+### AI 生图 / 生视频（grsai）
+
+- 接口文档：[grsai 公告](https://yh.grsai.ai/zh/dashboard/announcements) → [Apifox 文档](https://qmy27nhsd9.apifox.cn/452392911e0)（nano-banana）、[gpt-image](https://qmy27nhsd9.apifox.cn/452409160e0)、[agnes-video](https://qmy27nhsd9.apifox.cn/523334530e0)、[minimax-h3](https://qmy27nhsd9.apifox.cn/514679297e0)、[异步结果查询](https://qmy27nhsd9.apifox.cn/452409577e0)。
+- 流程：桌面端 → server（鉴权、预扣积分）→ grsai `POST /v1/api/generate`（`replyType: async`）→ 桌面端轮询 server → server 查 `GET /v1/api/result?id=` → 成功后桌面端立即下载结果（grsai 链接是临时地址）到 `dataDir/assets/<任务ID>/` 并写 `meta.json`；失败 / 违规自动退还积分。
+- 生图模型：`nano-banana-2`（默认）、`nano-banana-fast`、`nano-banana-pro`、`gpt-image-2`、`gpt-image-2.5-flare`；支持参考图（图生图 / 改图）、比例、1K/2K/4K（部分模型）、多张（每张一个 grsai 任务）。
+- 生视频模型：`agnes-video-2.5`（默认，9:16/16:9/1:1，720p~2k，4~12 秒）、`minimax-h3`（横 / 竖屏，480p~1080p，1~15 秒）；上传首帧即图生视频。
+- server 接口：`POST /v1/grsai/image/submit|status`（生图）、`POST /v1/video/submit|status`（生视频，`VIDEO_VENDOR` 留空且配置了 `GRSAI_API_KEY` 时即 grsai）。字段映射集中在 `server/src/grsai.ts`。
+- 计价（积分）：`grsai.image` 每张 4、`grsai.video` 每条 60，可用 `PRICING_JSON` 覆盖，也可按模型单独定价：`{"grsai.image:nano-banana-pro":{"perCall":12},"grsai.video:minimax-h3":{"perCall":120}}`。
+- 负面提示词 grsai 没有独立字段，按文档示例拼到提示词末尾（`负面提示词：…`）；种子只对 ComfyUI 生图生效。
+
 ### AI 生图
 
-- 画面描述 + 风格预设（电商主图、极简海报、国潮插画、写实摄影…一键追加/取消）、比例、数量、种子（随机 / 锁定复现）、可折叠的负面提示词。
-- 进度条接 `task:progress`（排队中 → 生成中 → 下载结果）。
-- 生成历史 / 素材库：读取 `dataDir/assets/<任务ID>/`（每次生成附带 `meta.json` 记录提示词与种子），按时间倒序网格展示；点击放大预览，支持复制图片、在文件夹中显示、复用参数，←/→ 切换、Esc 关闭。AI 助手生成的图片也会自动出现在这里。
+- 画面描述 + 风格预设（电商主图、极简海报、国潮插画、写实摄影…一键追加/取消）、grsai 模型 / 分辨率 / 参考图、比例、数量、可折叠的负面提示词（ComfyUI 模式另有种子：随机 / 锁定复现）。
+- 进度条接 `task:progress`（提交任务 → 生成中 n/N → 下载结果）。
+- 生成历史 / 素材库：读取 `dataDir/assets/<任务ID>/`（每次生成附带 `meta.json` 记录提示词、模型、比例与种子），按时间倒序网格展示；点击放大预览，支持复制图片、在文件夹中显示、复用参数，←/→ 切换、Esc 关闭。AI 助手生成的图片也会自动出现在这里。
 - 图片统一经主进程注册的 `toolbox-asset://` 自定义协议加载（只允许访问素材库目录），不依赖 `file://`。
 
 ### 没有 Key / 没有显卡时联调
 
 ```bash
-pnpm --filter @toolbox/server mock   # Mock DeepSeek :9701（支持流式 + 工具调用）、Mock ComfyUI :9702
-DEEPSEEK_API_KEY=mock DEEPSEEK_BASE_URL=http://127.0.0.1:9701 COMFY_CLOUD_URL=http://127.0.0.1:9702 SIGNUP_BONUS=1000 pnpm server
-pnpm dev                             # 设置页把 ComfyUI 地址改成 http://127.0.0.1:9702
-pnpm --filter @toolbox/server e2e    # 端到端自测：注册/登录拿 JWT → 流式 → 工具调用 → 生图（本地 + 云端模式）→ 素材库 → 计费流水
+pnpm --filter @toolbox/server mock   # Mock DeepSeek :9701（流式 + 工具调用）、Mock ComfyUI :9702、Mock grsai :9703
+DEEPSEEK_API_KEY=mock DEEPSEEK_BASE_URL=http://127.0.0.1:9701 GRSAI_API_KEY=mock GRSAI_BASE_URL=http://127.0.0.1:9703 \
+  COMFY_CLOUD_URL=http://127.0.0.1:9702 SIGNUP_BONUS=1000 pnpm server
+pnpm dev                             # 默认 grsai 即可出图；测 ComfyUI 时在设置「高级」里把地址改成 http://127.0.0.1:9702
+pnpm --filter @toolbox/server e2e    # 端到端自测：注册/登录拿 JWT → 流式 → 工具调用 → 生图（grsai / 本地 / 云端 ComfyUI）→ grsai 生视频 → 素材库 → 计费流水
 ```
+
+Mock grsai 按官方协议实现（`/v1/api/generate` + `/v1/api/result`，校验 `Authorization: Bearer`）：提示词含 `FAIL` 生成失败、含 `VIOLATION` 提交即违规，用于验证退款；视频结果只是占位 mp4（不能播放）。
 
 ### 浏览器预览 / 截图
 
@@ -102,10 +117,10 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 
 ```bash
 pnpm -r --no-bail typecheck && pnpm build
-pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费（含流式结算、云端 ComfyUI）/ 抖音
-pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（本地 + 云端）
+pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费（含流式结算、云端 ComfyUI、grsai 生图 / 生视频）/ 抖音
+pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（grsai / 本地 / 云端 ComfyUI）→ grsai 生视频
 pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
-pnpm --filter @toolbox/plugin-image test    # 生视频：模拟 ComfyUI
+pnpm --filter @toolbox/plugin-image test    # grsai 生图 / 生视频（模拟中转）+ Wan 工作流（模拟 ComfyUI；转码用例需 ffmpeg，缺失时跳过）
 pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx + reportlab 生成样本
 ```
 
@@ -114,8 +129,9 @@ pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx
 - [x] 骨架：外壳、设计规范、插件体系、AgentCore、云端积分
 - [x] AI 助手：流式输出、Markdown、工具调用卡片
 - [x] 生图：本地/云端切换、设置页、素材库、风格预设、种子
+- [x] 生图 / 生视频：默认 grsai（nano-banana / gpt-image / agnes-video / minimax-h3），ComfyUI 降为高级选项
 - [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
-- [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；待办：HunyuanVideo、商用 API 厂商适配器（server/src/video.ts）
+- [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；商用 API 已接 grsai（server/src/video.ts）；待办：HunyuanVideo
 - [ ] 剪辑：已完成 拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面；待办：ASR 字幕、TTS 配音
 - [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送
