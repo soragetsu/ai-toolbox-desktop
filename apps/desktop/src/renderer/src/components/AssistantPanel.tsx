@@ -13,7 +13,7 @@ type Msg = { id: string; role: 'user' | 'assistant'; parts: Part[]; local?: bool
 const uid = () => Math.random().toString(36).slice(2)
 const WELCOME: Msg = { id: 'welcome', role: 'assistant', local: true, parts: [{ kind: 'text', text: '你好！我可以帮你**生图**、做视频、批量剪辑、回复客户。\n\n试试：“帮我生成 3 张咖啡店海报”' }] }
 /** 离线体验模式：助手依赖云端 LLM 中转，欢迎语下方提示 */
-const OFFLINE_NOTICE: Part = { kind: 'notice', text: '离线体验模式：AI 助手需要连接云端服务，当前无法对话；本地生图、剪辑、知识库可在左侧页面直接使用。' }
+const OFFLINE_NOTICE: Part = { kind: 'notice', text: '离线体验模式：AI 助手需要在「设置 → 模型」选择自定义模型才能对话；本地生图、剪辑、知识库可在左侧页面直接使用。' }
 const SUGGESTIONS = ['帮我生成 2 张咖啡店海报', '做一张国潮风月饼礼盒主图', '最近生成了哪些图片？']
 
 /** 把单个 AgentEvent 合并进助手消息：text 增量拼接到最后一个文本段，工具调用 / 结果更新对应卡片 */

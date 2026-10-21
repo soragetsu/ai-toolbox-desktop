@@ -32,7 +32,7 @@ async function reviewByAi(video: PageVideo, profile: MerchantProfile, ctx: Plugi
     const content = ctx.llm
       ? (await ctx.llm('leads', { messages, temperature: 0.1, maxTokens: 100 })).content
       : (await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', response_format: { type: 'json_object' }, messages })).choices[0].message.content
-    const parsed = JSON.parse(content)
+    const parsed = JSON.parse(/\{[\s\S]*\}/.exec(content)?.[0] ?? content)
     if (!Number.isFinite(parsed.score)) return
     return { score: Math.max(0, Math.min(100, Number(parsed.score))), sameCity: false, reason: String(parsed.reason || 'AI 复核') }
   } catch {
