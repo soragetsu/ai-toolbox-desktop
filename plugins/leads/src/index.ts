@@ -7,6 +7,7 @@ import { BROWSER_LEAD_NO_API, draftReply, runKeywordScan, sendReply } from './ke
 import { assistTools } from './browser/tools-assist'
 import { initDaily } from './browser/daily'
 import { refreshBrowserRules } from './browser/rules'
+import { autoTools } from './browser/tools-auto'
 
 export { LeadStore, scoreIntent, leadsToCsv, runKeywordScan }
 export type { Lead, LeadStatus, KeywordTask, ScanResult }
@@ -231,5 +232,6 @@ export default definePlugin({
       },
     }),
     ...assistTools(() => store),
+    ...autoTools,
   ],
 })
