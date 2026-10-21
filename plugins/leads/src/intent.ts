@@ -22,7 +22,7 @@ export async function scoreIntent(text: string, industry: string, ctx?: PluginCo
       ]
       // 设置里选了自定义模型时走 ctx.llm（离线也能用），否则经云端中转
       const content = ctx.llm
-        ? (await ctx.llm('leads', { messages, temperature: 0.1, maxTokens: 100 })).content
+        ? (await ctx.llm('leads', { messages, temperature: 0.1, maxTokens: 512 })).content
         : (await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', response_format: { type: 'json_object' }, messages })).choices[0].message.content
       // 自定义模型可能包一层 ```json，取第一段花括号
       const j = JSON.parse(/\{[\s\S]*\}/.exec(content)?.[0] ?? content)
