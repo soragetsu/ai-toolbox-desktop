@@ -58,7 +58,7 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
 
       <div className="grid grid-cols-2 gap-4">
         <ModelSelect label="AI 助手" value={s.llmAssistant} providers={providers} onChange={(v) => patch({ llmAssistant: v })} />
-        <ModelSelect label="智能客服" value={s.llmService} providers={providers} onChange={(v) => patch({ llmService: v })} />
+        <ModelSelect label="智能客服 · 获客" value={s.llmService} providers={providers} onChange={(v) => patch({ llmService: v })} />
       </div>
       {s.advancedAgent && assistantCustom && (
         <Notice tone="info">高级 Agent 模式（DeepSeek Harness）仅支持官方云端。AI 助手选择自定义模型时将使用直连模式，工具调用照常可用。</Notice>
