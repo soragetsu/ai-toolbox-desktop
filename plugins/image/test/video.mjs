@@ -1,12 +1,12 @@
 /**
  * AI 生视频测试：启动一个模拟 ComfyUI（/system_stats /upload/image /prompt /history /view），
  * 校验 Wan 工作流结构（节点引用、必填输入、帧数 4k+1、分辨率），并跑通 video.generate 的
- * 文生 / 图生（含首帧上传）/ 云端兜底 三条通道。
+ * 文生 / 图生（含首帧上传）/ 云端（grsai）三条通道。ComfyUI 通道需要 ffmpeg（生成样例视频、转 mp4），找不到时跳过这几项。
  * 运行：pnpm --filter @toolbox/plugin-image test
  */
 import { createServer } from 'node:http'
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -14,10 +14,13 @@ import plugin, { buildWanWorkflow, VIDEO_MODELS, wanFrames } from '../src/index.
 import { WORKFLOWS } from '../src/workflows.ts'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
+const HAS_FFMPEG = spawnSync(FFMPEG, ['-version']).status === 0
 const root = join(tmpdir(), `toolbox-video-test-${Date.now()}`)
 mkdirSync(root, { recursive: true })
 let pass = 0
+let skipped = 0
 const ok = async (name, fn) => { await fn(); pass++; console.log(`  ✓ ${name}`) }
+const okFfmpeg = async (name, fn) => (HAS_FFMPEG ? ok(name, fn) : (skipped++, console.log(`  - 跳过（未找到 ffmpeg）：${name}`)))
 
 // ComfyUI 核心节点的必填输入（与官方节点定义一致）
 const REQUIRED = {
@@ -44,7 +47,8 @@ function validate(wf) {
 
 // ---------- 模拟 ComfyUI ----------
 const sample = join(root, 'sample.webm')
-execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=832x480:rate=16:duration=2', '-c:v', 'libvpx-vp9', '-b:v', '200k', sample])
+if (HAS_FFMPEG) execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=832x480:rate=16:duration=2', '-c:v', 'libvpx-vp9', '-b:v', '200k', sample])
+else writeFileSync(sample, 'fake-video')
 const prompts = new Map()
 const uploads = []
 const server = createServer(async (req, res) => {
@@ -132,9 +136,9 @@ await ok('WORKFLOWS.txt2video / img2video 已替换 TODO', () => {
 })
 
 console.log('▶ video.generate（模拟 ComfyUI）')
-await ok('文生视频：提交 → 轮询 → 下载 → 转 mp4', async () => {
+await okFfmpeg('文生视频：提交 → 轮询 → 下载 → 转 mp4', async () => {
   progress.length = 0
-  const r = await tool.run({ prompt: '海边日落延时', seconds: 2, ratio: '9:16', taskId: 'v1' }, ctx)
+  const r = await tool.run({ prompt: '海边日落延时', seconds: 2, ratio: '9:16', taskId: 'v1', provider: 'comfy' }, ctx)
   assert.equal(r.provider, 'comfy')
   assert.equal(r.frames, 49)
   assert.deepEqual([r.width, r.height], [704, 1280])
@@ -143,44 +147,44 @@ await ok('文生视频：提交 → 轮询 → 下载 → 转 mp4', async () => 
   assert.equal(progress.at(-1).value, 1)
   assert.ok(progress.every((p) => p.taskId === 'v1'))
 })
-await ok('图生视频：先 /upload/image 上传首帧，再注入 LoadImage', async () => {
-  const img = join(root, '首帧 图.png')
-  execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x640', '-frames:v', '1', img])
+const img = join(root, '首帧 图.png')
+if (HAS_FFMPEG) execFileSync(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x640', '-frames:v', '1', img])
+else writeFileSync(img, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'))
+await okFfmpeg('图生视频：先 /upload/image 上传首帧，再注入 LoadImage', async () => {
   const r = await tool.run({ prompt: '产品缓慢旋转', image: img, model: 'wan2.1-14b-i2v', ratio: '1:1', provider: 'comfy' }, ctx)
   assert.match(uploads.at(-1).name, /^first_[0-9a-f]{16}\.png$/)
   const last = [...prompts.values()].at(-1).prompt
   assert.equal(last['52'].inputs.image, `toolbox/${uploads.at(-1).name}`)
   assert.ok(existsSync(r.videos[0]))
 })
-await ok('ComfyUI 执行出错时抛出节点错误', async () => {
+await okFfmpeg('ComfyUI 执行出错时抛出节点错误', async () => {
   await assert.rejects(tool.run({ prompt: 'FAIL', provider: 'comfy' }, ctx), /KSampler: CUDA out of memory/)
 })
 
-console.log('▶ 云端兜底通道')
+console.log('▶ 云端（grsai）通道')
 await ok('provider=cloud：submit → status 轮询 → 下载', async () => {
   cloudCalls = []
-  const img = join(root, '首帧 图.png')
   const gen = plugin.tools.find((t) => t.name === 'video.generate')
   const { generateViaCloud } = await import('../src/video.ts')
-  const file = await generateViaCloud({ prompt: '咖啡', image: img, seconds: 5, ratio: '9:16' }, ctx, () => {}, 10)
+  const { file } = await generateViaCloud({ prompt: '咖啡', image: img, seconds: 5, ratio: '9:16' }, ctx, () => {}, 10)
   assert.ok(existsSync(file))
   assert.equal(cloudCalls[0].path, '/v1/video/submit')
   assert.match(cloudCalls[0].body.image, /^data:image\/png;base64,/)
   assert.equal(cloudCalls[0].body.ratio, '9:16')
   assert.ok(gen)
 })
-await ok('provider=auto：ComfyUI 不可用时自动走云端', async () => {
+await ok('provider=auto：ComfyUI 不可用时自动走 grsai', async () => {
   cloudCalls = []
   const off = { ...ctx, settings: { ...ctx.settings, comfyUrl: 'http://127.0.0.1:9' } }
   await plugin.setup?.(off)
   const { generateViaCloud } = await import('../src/video.ts')
   assert.ok(generateViaCloud)
-  const r = await Promise.race([tool.run({ prompt: '咖啡' }, off), new Promise((_, j) => setTimeout(() => j(new Error('超时')), 20000))])
-  assert.equal(r.provider, 'cloud')
+  const r = await Promise.race([tool.run({ prompt: '咖啡', provider: 'auto' }, off), new Promise((_, j) => setTimeout(() => j(new Error('超时')), 20000))])
+  assert.equal(r.provider, 'grsai')
   assert.equal(cloudCalls[0].path, '/v1/video/submit')
   await plugin.setup?.(ctx)
 })
 
 server.close()
 rmSync(root, { recursive: true, force: true })
-console.log(`\n全部通过：${pass} 项`)
+console.log(`\n全部通过：${pass} 项${skipped ? `（跳过 ${skipped} 项，需要 ffmpeg）` : ''}`)

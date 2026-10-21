@@ -1,6 +1,6 @@
 /**
- * 端到端自测：server（流式透传）+ DirectAdapter（SSE 解析 + 工具循环）+ 生图插件（本地 / 云端两种模式）。
- * 依赖 dev-mocks 提供的 Mock DeepSeek / Mock ComfyUI。
+ * 端到端自测：server（流式透传）+ DirectAdapter（SSE 解析 + 工具循环）+ 生图插件（grsai / 本地 ComfyUI / 云端 ComfyUI 三种模式）+ grsai 生视频。
+ * 依赖 dev-mocks 提供的 Mock DeepSeek / Mock ComfyUI / Mock grsai。
  * 用法：pnpm --filter @toolbox/server e2e
  */
 import { spawn } from 'node:child_process'
@@ -14,11 +14,12 @@ import type { PluginContext } from '../../packages/plugin-sdk/src/index'
 const SERVER = 'http://127.0.0.1:8799'
 const dbDir = mkdtempSync(join(tmpdir(), 'toolbox-e2e-db-'))
 const procs = [
-  spawn(process.execPath, ['--import', 'tsx', 'src/dev-mocks.ts'], { env: { ...process.env, MOCK_COMFY_MS: '1500' }, stdio: 'inherit' }),
+  spawn(process.execPath, ['--import', 'tsx', 'src/dev-mocks.ts'], { env: { ...process.env, MOCK_COMFY_MS: '1500', MOCK_GRSAI_MS: '1500' }, stdio: 'inherit' }),
   spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', 'src/index.ts'], {
     env: {
       ...process.env, PORT: '8799', HOST: '127.0.0.1', NODE_ENV: 'development', DB_PATH: join(dbDir, 'e2e.db'), JWT_SECRET: 'e2e-secret-e2e-secret-e2e-secret-e2e', SIGNUP_BONUS: '1000',
       DOUYIN_TOKEN_REFRESH_MS: '0', DEEPSEEK_API_KEY: 'mock', DEEPSEEK_BASE_URL: 'http://127.0.0.1:9701', COMFY_CLOUD_URL: 'http://127.0.0.1:9702',
+      GRSAI_API_KEY: 'mock', GRSAI_BASE_URL: 'http://127.0.0.1:9703',
     },
     stdio: 'ignore',
   }),
@@ -35,7 +36,7 @@ async function waitUp(url: string) {
 }
 
 async function main() {
-  await Promise.all([waitUp(`${SERVER}/health`), waitUp('http://127.0.0.1:9702/system_stats')])
+  await Promise.all([waitUp(`${SERVER}/health`), waitUp('http://127.0.0.1:9702/system_stats'), waitUp('http://127.0.0.1:9703/')])
   const dataDir = mkdtempSync(join(tmpdir(), 'toolbox-e2e-'))
   const progress: number[] = []
   // 注册新账号（SIGNUP_BONUS=1000）拿 JWT，再登录一次确认登录接口可用
@@ -54,7 +55,7 @@ async function main() {
   }
   const ctx: PluginContext = {
     dataDir,
-    settings: { imageMode: 'local', comfyUrl: 'http://127.0.0.1:9702', cloudUrl: SERVER },
+    settings: { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:9702', cloudUrl: SERVER },
     log: () => {},
     progress: (_t, v) => progress.push(v),
     cloudFetch,
@@ -63,7 +64,7 @@ async function main() {
   const core = new AgentCore(new DirectAdapter(ctx), ctx)
   await core.use(imagePlugin)
 
-  for (const mode of ['local', 'cloud'] as const) {
+  for (const mode of ['grsai', 'local', 'cloud'] as const) {
     console.log(`\n[${mode}] 帮我生成 2 张咖啡店海报`)
     ctx.settings.imageMode = mode // 模拟设置页修改，插件应立即生效
     progress.length = 0
@@ -83,7 +84,13 @@ async function main() {
     assert(events[events.length - 1].type === 'done', '以 done 结束')
   }
   const assets = await listAssets(dataDir, { kind: 'image' })
-  assert(assets.length === 4 && assets[0].meta?.prompt && assets[0].mtime >= assets[3].mtime, '素材库按时间倒序列出 4 张，含 meta.json 提示词')
+  assert(assets.length === 6 && assets[0].meta?.prompt && assets[0].mtime >= assets[5].mtime, '素材库按时间倒序列出 6 张，含 meta.json 提示词')
+  assert(assets.filter((a) => a.meta?.provider === 'grsai').length === 2, 'grsai 生成的 2 张带 provider=grsai 元数据')
+
+  console.log('\n[grsai] 生视频（默认通道）')
+  const video = imagePlugin.tools.find((t) => t.name === 'video.generate')!
+  const vr: any = await video.run({ prompt: '咖啡冒着热气', seconds: 5, ratio: '9:16', taskId: 'e2e-video' }, ctx)
+  assert(vr.provider === 'grsai' && vr.model === 'agnes-video-2.5' && existsSync(vr.videos[0]), `video.generate 默认走 grsai，下载到 ${vr.videos[0]}`)
 
   console.log('\n[server] 非流式兼容')
   const r: any = await ctx.cloud('/v1/llm/chat', { messages: [{ role: 'user', content: '你好' }] })
@@ -93,7 +100,7 @@ async function main() {
   assert(credits < 1000, `云端已扣积分（剩余 ${credits}）`)
   const ledger: any = await (await cloudFetch('/v1/credits/ledger')).json()
   const skus = new Set(ledger.items.filter((i: any) => i.kind === 'charge').map((i: any) => i.sku))
-  assert(skus.has('llm.chat') && skus.has('comfy.image'), '流水含 llm.chat（流式结算）与 comfy.image（云端生图按张）')
+  assert(skus.has('llm.chat') && skus.has('comfy.image') && skus.has('grsai.image') && skus.has('grsai.video'), '流水含 llm.chat（流式结算）、comfy.image（云端 ComfyUI 按张）、grsai.image / grsai.video')
   assert(ledger.items.some((i: any) => i.kind === 'refund' && /实际用量|估算/.test(i.note ?? '')), '流式按 usage 帧多退少补')
 
   console.log('\n[server] 流式中途断开')
