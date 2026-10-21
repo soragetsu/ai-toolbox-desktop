@@ -45,8 +45,8 @@ export interface NewItem {
 const ACTIVE: QueueStatus[] = ['pending', 'confirmed', 'failed']
 export const MAX_TEXT = { comment: 100, reply: 100, dm: 300 }
 
-/** 私信能否发送：B 支持按 userId 定位会话后改为 true */
-export const DM_SEND_READY = false
+/** 私信能否发送：B 的 fill / submit 已按 userId 定位并校验当前会话，找不到返回 not-found */
+export const DM_SEND_READY = true
 export const DM_NOT_READY = '私信定位待完善，暂不能发送'
 
 /** 待发队列（数据由 AutoStore 持久化，这里只做规则） */

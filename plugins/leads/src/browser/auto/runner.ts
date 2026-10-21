@@ -172,6 +172,8 @@ export class AutoRunner {
     item.status = 'sending'
     await this.store.save()
     const to: NavigateTo = item.target.kind === 'dm' ? { kind: 'message' } : { kind: 'video', awemeId: item.target.awemeId! }
+    // 发送会离开推荐流 / 搜索结果（B 的 navigate 会清空搜索队列），之后浏览要重新进入
+    this.navigated = false
     let r = await this.act(() => host.navigate(to))
     if (r.ok) { const s = await this.snapshot(); if ('ok' in s) r = s }
     if (r.ok) r = await this.act(() => host.fill(item.target, item.text))
@@ -210,8 +212,11 @@ export class AutoRunner {
     if (this.pendingOf('comment') >= rem.comment) { this.activity = '待发队列已够今日评论额度，停止浏览'; return false }
 
     this.phase = 'browsing'
+    const search = s.source === 'search'
     const r = this.navigated ? await this.act(() => host.next())
-      : await this.act(() => host.navigate(s.source === 'search' ? { kind: 'search', keyword: s.keyword!.trim() } : { kind: 'feed' }))
+      : await this.act(() => host.navigate(search ? { kind: 'search', keyword: s.keyword!.trim() } : { kind: 'feed' }))
+    // 搜索结果为空 / 已看完：本轮结束，不算失败
+    if (!r.ok && search && r.reason === 'not-found') { this.activity = `关键词「${s.keyword!.trim()}」的搜索结果已看完`; return false }
     if (!r.ok) { this.onFailure(r); return true }
     this.navigated = true
     this.activity = `正在浏览第 ${this.browsed + 1} 个视频`
@@ -220,6 +225,8 @@ export class AutoRunner {
     const snap = await this.snapshot()
     if ('ok' in snap) { this.onFailure(snap); return true }
     this.failStreak = 0
+    // 搜索模式发送后会从第一条结果重新进入，已看过的视频不重复计数
+    if (search && snap.video && this.seen.has(snap.video.awemeId)) return true
     this.browsed++
     await this.handleVideo(snap, rem.comment - this.pendingOf('comment'))
     return true

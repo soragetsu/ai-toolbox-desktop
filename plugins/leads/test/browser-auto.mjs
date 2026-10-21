@@ -58,7 +58,8 @@ function fakeHost(opt = {}) {
     async close() { open = false },
     isOpen: () => open,
     async navigate(to) { calls.push(['navigate', to]); page = to; if (to.kind === 'feed' || to.kind === 'search') vi = 0; return opt.navigate?.(to) ?? { ok: true } },
-    async next() { calls.push(['next']); vi++; return { ok: true } },
+    // 与 B 的实现一致：搜索结果看完时 next() 返回 not-found
+    async next() { calls.push(['next']); if (page.kind === 'search' && vi + 1 >= VIDEOS.length) return { ok: false, reason: 'not-found', detail: '搜索结果里的视频已看完' }; vi++; return { ok: true } },
     async extract() {
       calls.push(['extract'])
       const extra = opt.extract?.(page) ?? {}
@@ -68,7 +69,7 @@ function fakeHost(opt = {}) {
       const video = VIDEOS[vi]
       return { ...base, kind: 'video', video, comments: video ? COMMENTS : [], ...extra }
     },
-    async fill(t, text) { calls.push(['fill', t, text]); return { ok: true } },
+    async fill(t, text) { calls.push(['fill', t, text]); return opt.fill?.(t) ?? { ok: true } },
     async submit(t) { calls.push(['submit', t]); return opt.submit?.(t) ?? { ok: true } },
   }
   return host
@@ -235,9 +236,11 @@ await ok('只发送已确认的条目；全选确认后按顺序 navigate → fi
   assert.deepEqual(sleeps, [60_000, 60_000, 60_000])
 })
 
-await ok('私信发送开关关闭：confirm 跳过私信，runner 不对私信调用 host', async () => {
-  assert.equal(DM_SEND_READY, false)
-  const { runner, host, daily } = setup()
+await ok('私信发送开关关闭（注入）：confirm 跳过私信，runner 不对私信调用 host', async () => {
+  // B 已按 userId 定位会话，默认打开
+  assert.equal(DM_SEND_READY, true)
+  assert.equal(setup().runner.dmSendReady, true)
+  const { runner, host, daily } = setup({ dmSendReady: false })
   assert.equal(runner.dmSendReady, false)
   const dm = runner.queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
   const a = addComment(runner, 'v1', '选材看壁厚和焊点')
@@ -260,8 +263,8 @@ await ok('私信发送开关关闭：confirm 跳过私信，runner 不对私信�
   assert.deepEqual(host.calls, [])
 })
 
-await ok('私信发送开关打开（注入）：私信按 message 会话 → fill → submit 发送', async () => {
-  const { runner, host, daily } = setup({ dmSendReady: true })
+await ok('私信默认可发：按 message 会话 → fill → submit 发送，fill / submit 都带 userId', async () => {
+  const { runner, host, daily } = setup()
   const dm = runner.queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
   assert.deepEqual(runner.queue.confirm('all').confirmed, [dm.id])
   runner.kick(); await runner.settle()
@@ -269,7 +272,56 @@ await ok('私信发送开关打开（注入）：私信按 message 会话 → fi
   assert.deepEqual(host.calls.map((c) => c[0]), ['navigate', 'extract', 'fill', 'submit'])
   assert.deepEqual(host.calls[0], ['navigate', { kind: 'message' }])
   assert.deepEqual(sends(host)[0][1], dm.target)
+  const fill = host.calls.find((c) => c[0] === 'fill')
+  assert.deepEqual(fill[1], { kind: 'dm', userId: 'u9' })
+  assert.equal(sends(host)[0][1].userId, 'u9')
   assert.equal(daily.stats.sent.dm, 1)
+})
+
+await ok('私信找不到目标会话（B 返回 not-found）：不 submit，记失败', async () => {
+  const { runner, host, daily } = setup({ host: fakeHost({ fill: (t) => (t.kind === 'dm' ? { ok: false, reason: 'not-found', detail: '会话列表里没有该用户' } : undefined) }) })
+  const dm = runner.queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
+  runner.queue.confirm('all')
+  runner.kick(); await runner.settle()
+  assert.equal(dm.status, 'failed')
+  assert.match(dm.error, /没找到目标.*会话列表里没有该用户/)
+  assert.equal(sends(host).length, 0)
+  assert.equal(daily.stats.sent.dm, 0)
+  assert.equal(daily.stats.failures, 1)
+})
+
+await ok('关键词搜索：navigate 进第一个视频后用 next()，结果看完本轮结束且不算失败', async () => {
+  const { runner, host, daily } = setup()
+  runner.start({ source: 'search', keyword: '防盗窗', maxVideos: 10, includeInbox: false })
+  await runner.settle()
+  assert.deepEqual(host.calls.filter((c) => c[0] === 'navigate' || c[0] === 'next').map((c) => c[0]), ['navigate', 'next', 'next', 'next'])
+  assert.deepEqual(host.calls[0], ['navigate', { kind: 'search', keyword: '防盗窗' }])
+  assert.equal(runner.browsed, 3)
+  assert.equal(runner.browsing, false)
+  assert.equal(runner.paused, false)
+  assert.equal(runner.failStreak, 0)
+  assert.equal(daily.stats.failures, 0)
+  assert.match(runner.activity, /已看完|已浏览/)
+})
+
+await ok('关键词搜索：中途发送后重新进入搜索，已看过的视频不重复计数', async () => {
+  let confirmed = false
+  const { runner, host, store } = setup({
+    onSleep: (r) => {
+      // 浏览完第一个视频后确认队列，触发一次发送
+      if (!confirmed && store.queue.length) { confirmed = true; r.queue.confirm(store.queue.filter((i) => i.target.kind === 'comment').map((i) => i.id)) }
+    },
+  })
+  runner.start({ source: 'search', keyword: '防盗窗', maxVideos: 10, includeInbox: false })
+  await runner.settle()
+  const steps = host.calls.filter((c) => c[0] === 'navigate' || c[0] === 'next' || c[0] === 'submit').map((c) => c[0] === 'navigate' ? c[1].kind : c[0])
+  // 发送（video）之后重新 navigate(search)，不在视频详情页上直接 next()
+  const sendAt = steps.indexOf('video')
+  assert.ok(sendAt > 0)
+  assert.equal(steps[sendAt + 1], 'submit')
+  assert.equal(steps[sendAt + 2], 'search')
+  assert.equal(runner.browsed, 3)
+  assert.equal(runner.paused, false)
 })
 
 await ok('出现验证码自动暂停（浏览时 / 发送时）', async () => {
@@ -387,6 +439,7 @@ await ok('工具层：私信开关关闭时 status 暴露 dmSendReady=false，co
   seed.consent = { version: CONSENT_VERSION, at: Date.now() }
   createAutoRunner({ store: seed, deps: {}, ctx }).queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
   await seed.save()
+  setDmSendReady(false)
   assert.equal((await call('leads.auto.status', {}, c)).dmSendReady, false)
   const { items } = await call('leads.auto.queue', {}, c)
   const dm = items.find((i) => i.target.kind === 'dm')

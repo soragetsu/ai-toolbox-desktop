@@ -454,7 +454,7 @@ function leadsAutoMock(sleep: (ms: number) => Promise<unknown>): Record<string, 
         accepted: !!consentAt, at: consentAt, version: 'mock', title: '开启浏览器托管前，请先了解以下风险', checkbox: '我已了解上述风险，并自行承担使用托管模式的后果',
         items: ['浏览器托管不是抖音官方接口，平台可能限流、限制评论或封号，风险由账号持有人承担。', '抖音网页改版期间功能可能暂时失效。', '不要在评论 / 私信里留微信号、电话，不要发重复内容。', '建议每天评论不超过 30 条、私信不超过 20 条；最多 50 / 30 条。'],
       },
-      browserReady: false, dmSendReady: false, ...run, lastError: undefined, settings, limits, defaults, hard, used: u, today: { failures: 0 },
+      browserReady: false, dmSendReady: true, ...run, lastError: undefined, settings, limits, defaults, hard, used: u, today: { failures: 0 },
       risk: { score, level: score >= 70 ? 'red' : score >= 40 ? 'yellow' : 'green', tip: score >= 40 ? '内容相似度偏高，建议改写标红的内容，请留意' : '今日风险较低，继续保持内容差异化、别留联系方式' },
       counts,
     }
@@ -483,13 +483,11 @@ function leadsAutoMock(sleep: (ms: number) => Promise<unknown>): Record<string, 
     'leads.auto.confirm': async (i) => {
       need()
       const picked = queue.filter((q) => (i.all || i.ids?.includes(q.id)) && (q.status === 'pending' || q.status === 'failed'))
-      // 私信定位待完善，私信一律跳过（与插件 DM_SEND_READY = false 一致）
-      const dm = picked.filter((q) => q.target.kind === 'dm')
-      const ok = picked.filter((q) => !q.contact && q.target.kind !== 'dm')
+      const ok = picked.filter((q) => !q.contact)
       for (const q of ok) q.status = 'confirmed'
       // 预览模式：模拟逐条发送
       ok.forEach((q, k) => setTimeout(() => { q.status = 'sent'; q.sentAt = Date.now() }, 1500 * (k + 1)))
-      return { confirmed: ok.map((q) => q.id), skipped: [...dm.map((q) => ({ id: q.id, reason: '私信定位待完善，暂不能发送' })), ...picked.filter((q) => q.contact && q.target.kind !== 'dm').map((q) => ({ id: q.id, reason: `${q.contact}，请修改后再确认` }))] }
+      return { confirmed: ok.map((q) => q.id), skipped: [...picked.filter((q) => q.contact).map((q) => ({ id: q.id, reason: `${q.contact}，请修改后再确认` }))] }
     },
     'leads.auto.limits': async (i) => {
       need()
