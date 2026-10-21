@@ -249,7 +249,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   .ritem { width: 64px; padding: 6px 2px; }
   .ritem .av { width: 34px; height: 34px; }
   .ritem.on { transform: translateY(2px); }
-  .card-pop { left: 12px; top: 84px !important; }
+  .card-pop { left: 12px; }
   .duo { grid-template-columns: minmax(0, 1fr); }
   .top { padding: 10px 12px 6px 16px; }
   .log { padding: 8px 16px 20px; }
@@ -510,13 +510,14 @@ function showCard(id) {
   at.onclick = () => { hideCard(); if (room) quiet(closeRoom()); group.addChip(id); group.input.focus() }
   dm.onclick = () => { hideCard(); quiet(openRoom(id)) }
   $('.acts', card).append(at, dm)
-  const it = railItems[id], rr = rail.getBoundingClientRect(), ir = it.getBoundingClientRect()
-  card.style.top = ir.top - rr.top + 'px'
-  rail.append(card); cardOpen = id
+  // 挂在大厅顶层：不被私聊房间盖住，也不被手机宽度下横向滚动的左栏裁掉
+  const H = hall.getBoundingClientRect(), ir = railItems[id].getBoundingClientRect()
+  card.style.top = (matchMedia('(max-width: 720px)').matches ? ir.bottom - H.top + 6 : ir.top - H.top) + 'px'
+  hall.append(card); cardOpen = id
   card.animate([{ opacity: 0, transform: 'translateX(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: D(240), easing: EASE })
   return card
 }
-function hideCard() { $('.card-pop', rail)?.remove(); cardOpen = null }
+function hideCard() { $('.card-pop', hall)?.remove(); cardOpen = null }
 document.addEventListener('click', (e) => { if (cardOpen && !e.target.closest('.card-pop')) hideCard() })
 
 /* ---------- 动效小工具 ---------- */
@@ -527,18 +528,23 @@ function ripple(target) {
   r.animate([{ transform: 'scale(1)', opacity: .7 }, { transform: 'scale(2.8)', opacity: 0 }], { duration: D(700), easing: 'ease-out' }).finished.then(() => r.remove())
 }
 async function fly(fromEl, toEl) {
-  const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect()
-  if (!a.width || !b.width) return
+  const a = fromEl.getBoundingClientRect()
+  if (!a.width || !toEl.getBoundingClientRect().width) return
   const clone = fromEl.cloneNode(true)
   clone.classList.remove('work')
   Object.assign(clone.style, { position: 'fixed', left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px', zIndex: 50, margin: 0, transformOrigin: '0 0', pointerEvents: 'none' })
   document.body.append(clone); toEl.style.visibility = 'hidden'
-  const dx = b.left - a.left, dy = b.top - a.top, s = b.width / a.width
-  await clone.animate([
-    { transform: 'translate(0,0) scale(1)' },
-    { transform: `translate(${dx * .5}px, ${dy * .5 - 28}px) scale(${(1 + s) / 2 * 1.15})`, offset: .55 },
-    { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
-  ], { duration: D(620), easing: EASE }).finished
+  // 每帧重新测量落点：目标所在的消息可能还在入场动画或随滚动移动
+  const dur = D(620), t0 = performance.now()
+  await new Promise((done) => {
+    const frame = (now) => {
+      const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 3), arc = Math.sin(Math.PI * e)
+      const b = toEl.getBoundingClientRect(), s = b.width / a.width
+      clone.style.transform = `translate(${(b.left - a.left) * e}px, ${(b.top - a.top) * e - arc * 28}px) scale(${1 + (s - 1) * e + arc * .15})`
+      p < 1 && toEl.isConnected ? requestAnimationFrame(frame) : done()
+    }
+    requestAnimationFrame(frame)
+  })
   clone.remove(); toEl.style.visibility = ''
   ripple(toEl)
 }
