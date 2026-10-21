@@ -1,0 +1,797 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>专家团原型</title>
+<style>
+/* 布局：假桌面应用为底，右下角胶囊；展开后是盖在应用上的毛玻璃大厅（左窄栏专家 + 中间 Grok 式阅读栏） */
+:root {
+  --wall: #dce3f2; --blob-1: #9ec5ff; --blob-2: #ffc2d6; --blob-3: #c9b8ff; --blob-4: #ffe3a3; --blob-op: .85;
+  --ink: #1d1d1f; --ink2: #3a3a3c; --sub: #6c6c72; --faint: #86868b;
+  --line: rgba(0,0,0,.06); --fill: rgba(120,120,140,.1); --fill-strong: rgba(120,120,140,.16);
+  --win: rgba(255,255,255,.28); --win-ring: rgba(255,255,255,.6);
+  --side: rgba(255,255,255,.38);
+  --card: rgba(255,255,255,.62); --card-ring: rgba(255,255,255,.7);
+  --card-shadow: 0 8px 24px -12px rgba(30,30,80,.18);
+  --hall: rgba(246,247,251,.74); --hall-solid: #f6f7fb;
+  --pop: rgba(255,255,255,.9); --pop-ring: rgba(0,0,0,.08);
+  --primary: #1d1d1f; --on-primary: #fff; --accent: #0a84ff;
+  --ok: #188a4a;
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --spring: cubic-bezier(.34,1.4,.64,1);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  color-scheme: dark;
+  --wall: #0a0a12; --blob-1: #2f49b8; --blob-2: #7a2fa0; --blob-3: #0f6b7a; --blob-4: #b0476e; --blob-op: .7;
+  --ink: #f5f5f7; --ink2: #e5e5ea; --sub: #a1a1a8; --faint: #8e8e93;
+  --line: rgba(255,255,255,.08); --fill: rgba(255,255,255,.07); --fill-strong: rgba(255,255,255,.12);
+  --win: rgba(18,18,28,.35); --win-ring: rgba(255,255,255,.1);
+  --side: rgba(10,10,18,.45);
+  --card: rgba(30,30,44,.55); --card-ring: rgba(255,255,255,.09);
+  --card-shadow: 0 8px 24px -12px rgba(0,0,0,.5);
+  --hall: rgba(14,14,22,.78); --hall-solid: #101018;
+  --pop: rgba(30,30,44,.92); --pop-ring: rgba(255,255,255,.09);
+  --primary: #fff; --on-primary: #000; --accent: #409cff; --ok: #7fd8a6;
+} }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --wall: #0a0a12; --blob-1: #2f49b8; --blob-2: #7a2fa0; --blob-3: #0f6b7a; --blob-4: #b0476e; --blob-op: .7;
+  --ink: #f5f5f7; --ink2: #e5e5ea; --sub: #a1a1a8; --faint: #8e8e93;
+  --line: rgba(255,255,255,.08); --fill: rgba(255,255,255,.07); --fill-strong: rgba(255,255,255,.12);
+  --win: rgba(18,18,28,.35); --win-ring: rgba(255,255,255,.1);
+  --side: rgba(10,10,18,.45);
+  --card: rgba(30,30,44,.55); --card-ring: rgba(255,255,255,.09);
+  --card-shadow: 0 8px 24px -12px rgba(0,0,0,.5);
+  --hall: rgba(14,14,22,.78); --hall-solid: #101018;
+  --pop: rgba(30,30,44,.92); --pop-ring: rgba(255,255,255,.09);
+  --primary: #fff; --on-primary: #000; --accent: #409cff; --ok: #7fd8a6;
+}
+
+html, body { height: 100%; }
+body { margin: 0; background: var(--wall); color: var(--ink); font-family: var(--font); font-size: 14px; overflow: hidden; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- 壁纸 + 假应用 ---------- */
+.wall { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
+.wall i { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; filter: blur(80px); opacity: var(--blob-op); }
+.wall i:nth-child(1) { background: var(--blob-1); left: -12vmax; top: -14vmax; }
+.wall i:nth-child(2) { background: var(--blob-2); right: -10vmax; top: -6vmax; }
+.wall i:nth-child(3) { background: var(--blob-3); left: 10vmax; bottom: -18vmax; }
+.wall i:nth-child(4) { background: var(--blob-4); right: 4vmax; bottom: -16vmax; }
+
+.app {
+  position: fixed; inset: 0; display: flex; gap: 12px;
+  padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  transition: filter .5s var(--ease), transform .5s var(--ease); transform-origin: 50% 50%;
+}
+.app.dim { filter: blur(10px) brightness(.88) saturate(1.1); transform: scale(.98); }
+.app-side { width: 188px; flex: none; border-radius: 20px; background: var(--side); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); box-shadow: inset 0 0 0 1px var(--win-ring); padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; }
+.app-logo { display: flex; align-items: center; gap: 10px; font-weight: 600; padding: 0 8px 14px; }
+.app-logo b { width: 28px; height: 28px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-size: 13px; }
+.nav { padding: 8px 10px; border-radius: 10px; color: var(--sub); font-size: 13px; }
+.nav.on { background: var(--fill-strong); color: var(--ink); font-weight: 600; }
+.app-main { flex: 1; min-width: 0; border-radius: 20px; background: var(--win); backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%); box-shadow: inset 0 0 0 1px var(--win-ring); padding: 24px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; }
+.app-main h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
+.fake-prompt { height: 44px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring); display: flex; align-items: center; padding: 0 14px; color: var(--faint); font-size: 13px; }
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.gallery div { aspect-ratio: 3/4; border-radius: 16px; box-shadow: var(--card-shadow); }
+
+/* ---------- 胶囊 ---------- */
+.capsule {
+  position: fixed; z-index: 30;
+  right: calc(22px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+  display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 8px; border-radius: 26px;
+  background: var(--pop); box-shadow: 0 0 0 1px var(--pop-ring), 0 14px 36px -12px rgba(20,20,60,.35);
+  backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
+  transition: transform .25s var(--spring), box-shadow .25s;
+}
+.capsule:hover { transform: translateY(-2px); }
+.capsule .stack { display: flex; }
+.capsule .stack .av { width: 32px; height: 32px; box-shadow: 0 0 0 2px var(--hall-solid); }
+.capsule .stack .av + .av { margin-left: -10px; }
+.capsule .cap-text { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.kbd { font-family: var(--mono); font-size: 11px; color: var(--sub); background: var(--fill); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
+.capsule.busy::after { content: ""; position: absolute; inset: -4px; border-radius: 30px; border: 2px solid var(--accent); opacity: .5; animation: breathe 1.6s ease-in-out infinite; pointer-events: none; }
+@keyframes breathe { 50% { opacity: .1; transform: scale(1.04); } }
+
+/* ---------- 头像 ---------- */
+.av { --c: #888; --c2: #bbb; position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, var(--c), var(--c2)); display: grid; place-items: center; }
+.av svg { width: 62%; height: 62%; }
+.av.work::before { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 2px solid transparent; border-top-color: var(--c); border-right-color: var(--c); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.ripple { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--c); pointer-events: none; }
+
+/* ---------- 大厅 ---------- */
+.hall {
+  position: fixed; z-index: 20;
+  top: calc(20px + env(safe-area-inset-top, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px));
+  border-radius: 26px; overflow: hidden;
+  background: var(--hall); backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%);
+  box-shadow: 0 0 0 1px var(--pop-ring), 0 40px 80px -30px rgba(10,10,40,.45);
+  display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
+}
+.rail { border-right: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 0; position: relative; z-index: 3; }
+.rail-title { font-size: 11px; color: var(--faint); letter-spacing: .08em; margin-bottom: 6px; }
+.ritem { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px; border-radius: 14px; width: 76px; transition: transform .35s var(--spring), background .2s; }
+.ritem:hover { background: var(--fill); }
+.ritem .av { width: 40px; height: 40px; transition: transform .35s var(--spring), box-shadow .35s; }
+.ritem .nm { font-size: 11.5px; color: var(--sub); white-space: nowrap; }
+.ritem.sense .av { transform: translateY(-4px) scale(1.06); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent), 0 8px 22px -4px var(--c); }
+.ritem.sense .nm { color: var(--ink); }
+.ritem.on { transform: translateX(5px); }
+.ritem.on .av { box-shadow: 0 0 0 2px var(--hall-solid), 0 0 0 4px var(--c); }
+.ritem.on .nm { color: var(--ink); font-weight: 600; }
+.ritem .dot { position: absolute; top: 8px; right: 14px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--hall-solid); }
+
+.card-pop { position: absolute; z-index: 10; left: 88px; width: 248px; padding: 14px; border-radius: 18px; background: var(--pop); box-shadow: 0 0 0 1px var(--pop-ring), 0 20px 40px -16px rgba(10,10,40,.35); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); display: grid; gap: 10px; }
+.card-pop .hd { display: flex; align-items: center; gap: 10px; }
+.card-pop .hd .av { width: 36px; height: 36px; }
+.card-pop .hd b { display: block; font-size: 14px; }
+.card-pop .hd span { font-size: 12px; color: var(--sub); }
+.card-pop .pref { font-size: 12px; line-height: 1.6; color: var(--ink2); background: var(--fill); border-radius: 10px; padding: 8px 10px; }
+.card-pop .pref em { display: block; font-style: normal; color: var(--faint); font-size: 11px; letter-spacing: .04em; margin-bottom: 2px; }
+.card-pop .acts { display: flex; gap: 8px; }
+.btn { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12.5px; font-weight: 500; background: var(--fill-strong); }
+.btn.solid { background: var(--primary); color: var(--on-primary); }
+.btn:hover { filter: brightness(1.05); }
+
+.main { position: relative; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-width: 0; }
+.top { display: flex; align-items: center; gap: 10px; padding: 14px 18px 10px 22px; }
+.top .t b { font-size: 15px; letter-spacing: -.01em; }
+.top .t span { display: block; font-size: 11.5px; color: var(--sub); }
+.top .sp { flex: 1; }
+.icon-btn { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--sub); }
+.icon-btn:hover { background: var(--fill); color: var(--ink); }
+.demo-btn { height: 32px; padding: 0 12px; border-radius: 16px; font-size: 12.5px; background: var(--fill); display: inline-flex; align-items: center; gap: 6px; }
+.demo-btn.on { background: var(--primary); color: var(--on-primary); }
+
+.body { overflow-y: auto; overscroll-behavior: contain; }
+.hero { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 20px 20px 40px; text-align: center; }
+.hero h2 { margin: 0; font-size: clamp(24px, 3.4vw, 34px); font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
+.hero p { margin: -12px 0 0; color: var(--sub); font-size: 13.5px; }
+.hero-slot { width: min(680px, 100%); }
+.team { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.tcard { display: flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 22px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); text-align: left; transition: transform .25s var(--spring); }
+.tcard:hover { transform: translateY(-2px); }
+.tcard .av { width: 30px; height: 30px; }
+.tcard b { display: block; font-size: 13px; }
+.tcard span { font-size: 11.5px; color: var(--sub); }
+.sugs { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 720px; }
+.sug { padding: 8px 14px; border-radius: 18px; font-size: 12.5px; color: var(--ink2); box-shadow: inset 0 0 0 1px var(--line); background: var(--fill); }
+.sug:hover { background: var(--fill-strong); }
+.main.chatting .hero { display: none; }
+.main:not(.chatting) #log { display: none; }
+
+/* 消息 */
+.log { max-width: 760px; margin: 0 auto; padding: 8px 22px 24px; display: flex; flex-direction: column; gap: 18px; }
+.u { align-self: flex-end; max-width: 80%; background: var(--fill-strong); border-radius: 22px 22px 6px 22px; padding: 10px 16px; line-height: 1.6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.m { display: grid; gap: 8px; }
+.m .who { display: flex; align-items: center; gap: 8px; }
+.m .who b { font-size: 13px; }
+.m .who span { font-size: 11.5px; color: var(--faint); }
+.m .txt { line-height: 1.75; white-space: pre-wrap; padding-left: 36px; }
+.m .blk { padding-left: 36px; display: grid; gap: 10px; }
+.sys { align-self: center; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--sub); background: var(--fill); padding: 4px 12px 4px 4px; border-radius: 14px; }
+.sys .av { width: 20px; height: 20px; }
+.sys b { color: var(--ink); font-weight: 600; }
+.tool { display: inline-flex; align-items: center; gap: 8px; align-self: start; font-size: 12.5px; color: var(--ink2); background: var(--fill); border-radius: 12px; padding: 7px 12px; }
+.tool .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--fill-strong); border-top-color: var(--c); animation: spin .8s linear infinite; }
+.tool.done { color: var(--sub); }
+.tool .ck { color: var(--ok); font-weight: 700; }
+.tool code { font-family: var(--mono); font-size: 11.5px; color: var(--faint); }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; max-width: 420px; }
+.shot { aspect-ratio: 3/4; border-radius: 14px; position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: 8px; color: #fff; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 6px rgba(0,0,0,.3); }
+.shot::before { content: ""; position: absolute; width: 46%; aspect-ratio: 1; border-radius: 50%; top: 18%; left: 27%; background: rgba(255,255,255,.35); }
+.video { width: min(220px, 100%); aspect-ratio: 9/16; max-height: 300px; border-radius: 16px; background: linear-gradient(160deg, #3a2a1f, #c47a3f 60%, #f2c38b); position: relative; color: #fff; overflow: hidden; }
+.video .play { position: absolute; inset: 0; margin: auto; width: 44px; height: 44px; border-radius: 50%; background: rgba(255,255,255,.25); backdrop-filter: blur(8px); display: grid; place-items: center; }
+.video .meta { position: absolute; left: 10px; right: 10px; bottom: 10px; font-size: 11px; display: grid; gap: 6px; }
+.video .bar { height: 3px; border-radius: 2px; background: rgba(255,255,255,.3); }
+.video .bar i { display: block; height: 100%; width: 35%; border-radius: 2px; background: #fff; }
+.video .sub { position: absolute; left: 0; right: 0; bottom: 46px; text-align: center; font-size: 12px; font-weight: 600; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.quote { border-left: 3px solid var(--c); padding: 6px 12px; line-height: 1.7; color: var(--ink2); background: var(--fill); border-radius: 0 12px 12px 0; white-space: pre-wrap; }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.tag { font-size: 12px; padding: 4px 10px; border-radius: 12px; background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--ink); font-variant-numeric: tabular-nums; }
+.relay { align-self: center; display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); font-size: 12.5px; max-width: 100%; }
+.relay .av { width: 26px; height: 26px; }
+.relay .arrow { color: var(--faint); }
+.relay .rt { color: var(--sub); min-width: 0; }
+.relay .rt b { color: var(--ink); }
+.duo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.duo > .m { padding: 14px; border-radius: 18px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring); align-content: start; }
+.duo > .m .txt, .duo > .m .blk { padding-left: 0; }
+.fwd { justify-self: start; }
+
+/* 输入框 */
+.dock { padding: 6px 22px calc(16px + env(safe-area-inset-bottom, 0px)); }
+.dock-in { max-width: 760px; margin: 0 auto; }
+.cwrap { position: relative; }
+.composer { display: flex; align-items: center; gap: 6px; min-height: 58px; padding: 8px 8px 8px 18px; border-radius: 29px; background: var(--pop); box-shadow: 0 0 0 1px var(--pop-ring), 0 10px 30px -14px rgba(20,20,60,.3); transition: box-shadow .2s; }
+.composer:focus-within { box-shadow: 0 0 0 1px var(--pop-ring), 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent), 0 10px 30px -14px rgba(20,20,60,.3); }
+.chips { display: flex; gap: 4px; flex: none; }
+.chip { --c: #888; display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 9px 0 3px; border-radius: 13px; font-size: 12.5px; font-weight: 600; background: color-mix(in srgb, var(--c) 18%, transparent); color: var(--ink); white-space: nowrap; }
+.chip .av { width: 20px; height: 20px; }
+.composer input { flex: 1; min-width: 0; height: 40px; border: 0; outline: 0; background: transparent; color: var(--ink); font: inherit; font-size: 15px; }
+.composer input::placeholder { color: var(--faint); }
+.send { width: 40px; height: 40px; border-radius: 50%; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; flex: none; transition: opacity .2s, transform .2s var(--spring); }
+.send:disabled { opacity: .25; cursor: default; }
+.send:not(:disabled):active { transform: scale(.9); }
+.hint { height: 22px; padding: 6px 18px 0; font-size: 12px; color: var(--sub); display: flex; align-items: center; gap: 6px; transition: opacity .2s; }
+.hint:empty { opacity: 0; }
+.hint .av { width: 16px; height: 16px; }
+.picker { position: absolute; left: 12px; bottom: calc(100% + 8px); width: 240px; padding: 6px; border-radius: 16px; background: var(--pop); box-shadow: 0 0 0 1px var(--pop-ring), 0 20px 40px -16px rgba(10,10,40,.35); backdrop-filter: blur(30px); -webkit-backdrop-filter: blur(30px); z-index: 5; text-align: left; }
+.pk { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 8px; border-radius: 11px; }
+.pk .av { width: 28px; height: 28px; }
+.pk b { font-size: 13px; }
+.pk span { font-size: 11.5px; color: var(--sub); margin-left: auto; }
+.pk.act { background: var(--fill-strong); }
+.pk-h { font-size: 11px; color: var(--faint); padding: 4px 8px 6px; }
+
+/* 私聊 */
+.room { position: absolute; inset: 0; z-index: 4; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: color-mix(in srgb, var(--c) 11%, var(--hall-solid)); }
+.room-top { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.room-top .av { width: 48px; height: 48px; }
+.room-top b { font-size: 16px; }
+.room-top .rs { font-size: 12px; color: var(--sub); }
+.room-top .pref { margin-left: auto; font-size: 12px; color: var(--ink2); background: var(--fill); padding: 6px 12px; border-radius: 14px; max-width: 340px; }
+.room .composer { background: var(--pop); }
+
+/* 手机宽度：大厅全屏，左栏变成顶部横条 */
+@media (max-width: 720px) {
+  .app-side { display: none; }
+  .hall { top: 0; bottom: 0; left: 0; right: 0; border-radius: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding-top: env(safe-area-inset-top, 0px); }
+  .rail { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px max(12px, env(safe-area-inset-left, 0px)) 6px; overflow-x: auto; justify-content: flex-start; gap: 2px; }
+  .rail-title { display: none; }
+  .ritem { width: 64px; padding: 6px 2px; }
+  .ritem .av { width: 34px; height: 34px; }
+  .ritem.on { transform: translateY(2px); }
+  .card-pop { left: 12px; top: 84px !important; }
+  .duo { grid-template-columns: minmax(0, 1fr); }
+  .top { padding: 10px 12px 6px 16px; }
+  .log { padding: 8px 16px 20px; }
+  .dock { padding-left: max(12px, env(safe-area-inset-left, 0px)); padding-right: max(12px, env(safe-area-inset-right, 0px)); }
+  .room-top .pref { display: none; }
+  .m .txt, .m .blk { padding-left: 0; }
+  .kbd.k { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+}
+</style>
+</head>
+<body>
+
+<div class="wall" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+
+<div class="app" id="app">
+  <aside class="app-side">
+    <div class="app-logo"><b>AI</b>AI 工具箱</div>
+    <div class="nav">首页</div><div class="nav on">生图</div><div class="nav">生视频</div><div class="nav">剪辑</div><div class="nav">客服</div><div class="nav">获客</div><div class="nav">设置</div>
+  </aside>
+  <main class="app-main">
+    <h1>生图</h1>
+    <div class="fake-prompt">描述你想要的画面，例如：清晨的咖啡店，暖色调，3:4</div>
+    <div class="gallery" id="gallery"></div>
+  </main>
+</div>
+
+<button class="capsule" id="capsule" aria-label="打开专家团（Ctrl 或 ⌘ + K）">
+  <span class="stack" id="capStack"></span>
+  <span class="cap-text" id="capText">问专家团</span>
+  <span class="kbd k">⌘K</span>
+</button>
+
+<section class="hall" id="hall" hidden aria-label="专家团">
+  <nav class="rail" id="rail"><div class="rail-title">专家团</div></nav>
+  <div class="main" id="main">
+    <header class="top">
+      <div class="t"><b>群聊</b><span id="topSub">5 位专家在线 · 输入 @ 点名</span></div>
+      <div class="sp"></div>
+      <button class="demo-btn" id="demoBtn">▶ 演示</button>
+      <button class="icon-btn" id="resetBtn" title="新对话" aria-label="新对话"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button class="icon-btn" id="closeBtn" title="收起（Esc）" aria-label="收起"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 15l6-6 6 6" transform="rotate(180 12 12)"/></svg></button>
+    </header>
+    <div class="body" id="body">
+      <div class="hero" id="hero">
+        <h2 id="greet">下午好，今天想做点什么？</h2>
+        <p>5 位 AI 专家随时待命，说需求就行，也可以 @ 点名</p>
+        <div class="hero-slot" id="heroSlot"></div>
+        <div class="team" id="team"></div>
+        <div class="sugs" id="sugs"></div>
+      </div>
+      <div class="log" id="log" aria-live="polite"></div>
+    </div>
+    <div class="dock"><div class="dock-in" id="dockSlot"></div></div>
+  </div>
+</section>
+
+<template id="composerTpl">
+  <div class="cwrap">
+    <div class="picker" hidden></div>
+    <div class="composer">
+      <div class="chips"></div>
+      <input type="text" autocomplete="off" placeholder="说说你要做什么，输入 @ 点名专家">
+      <button class="send" disabled aria-label="发送"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button>
+    </div>
+    <div class="hint"></div>
+  </div>
+</template>
+
+<script>
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches
+const D = (ms) => (RM ? 1 : ms)
+const EASE = 'cubic-bezier(.2,.8,.2,1)'
+const SPRING = 'cubic-bezier(.34,1.4,.64,1)'
+const $ = (s, r = document) => r.querySelector(s)
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e }
+
+const GLYPH = {
+  guan: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#fff"/>',
+  ya: '<path d="M5 17L10.5 7.5 16 17z" fill="#fff"/><circle cx="16.5" cy="8.5" r="3" fill="#fff" opacity=".65"/>',
+  jian: '<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="16.5" r="2.6"/><circle cx="16.5" cy="16.5" r="2.6"/><path d="M9.4 14.6L17 5M14.6 14.6L7 5"/></g>',
+  nuan: '<path d="M5 8.5A2.5 2.5 0 017.5 6h9A2.5 2.5 0 0119 8.5v5a2.5 2.5 0 01-2.5 2.5H11l-3.5 3v-3A2.5 2.5 0 015 13.5z" fill="#fff"/><path d="M12 13.2l-2.2-2a1.3 1.3 0 012.2-1 1.3 1.3 0 012.2 1z" fill="#14b8a6"/>',
+  tuo: '<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="13" r="6"/><path d="M11 13l7-7M15 6h3v3"/></g><circle cx="11" cy="13" r="2" fill="#fff"/>',
+}
+const EX = {
+  guan: { name: '小管', role: '管家', c: '#6c5ce7', c2: '#a29bfe', keys: [], pref: '先弄清你要什么，再找对的人。话说短，不替专家拍板。' },
+  ya: { name: '小雅', role: '视觉设计师', c: '#f43f74', c2: '#ff9a76', keys: ['海报', '图', '设计', '配色', '封面'], pref: '偏好干净版式和品牌色；出图前先确认尺寸和用途。' },
+  jian: { name: '阿剪', role: '剪辑师', c: '#e58a00', c2: '#fcd34d', keys: ['剪', '视频', '字幕', '配音', '成片'], pref: '节奏优先，前 3 秒抓住注意力，默认加字幕。' },
+  nuan: { name: '暖暖', role: '客服主管', c: '#0f9f8f', c2: '#5eead4', keys: ['客户', '回复', '差评', '投诉', '售后'], pref: '先共情再解决；话术真诚，不承诺做不到的事。' },
+  tuo: { name: '阿拓', role: '获客顾问', c: '#0a84ff', c2: '#64d2ff', keys: ['获客', '评论', '私信', '引流', '转化'], pref: '看数据说话：先找高意向评论，再引导私信，不骚扰。' },
+}
+const ORDER = ['guan', 'ya', 'jian', 'nuan', 'tuo']
+const SUGS = ['帮我生成 3 张咖啡店海报再剪成 15 秒视频', '@暖暖 @阿拓 有个差评客户怎么处理，顺便看看能不能转化', '评论区好多人问价格，怎么获客？']
+
+function av(id, cls = '') {
+  const e = EX[id], d = h('span', 'av ' + cls)
+  d.style.setProperty('--c', e.c); d.style.setProperty('--c2', e.c2); d.dataset.ex = id
+  d.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${GLYPH[id]}</svg>`
+  return d
+}
+
+/* ---------- 取消：新对话 / 停止演示时让所有进行中的脚本退出 ---------- */
+let epoch = 0
+const CANCEL = 'cancel'
+const sleep = (ms) => { const e = epoch; return new Promise((res, rej) => setTimeout(() => (e === epoch ? res() : rej(CANCEL)), ms)) }
+const quiet = (p) => p.catch((e) => { if (e !== CANCEL) console.error(e) })
+
+/* ---------- 静态内容 ---------- */
+const GAL = [['#f6d365', '#fda085'], ['#a18cd1', '#fbc2eb'], ['#84fab0', '#8fd3f4'], ['#fccb90', '#d57eeb'], ['#e0c3fc', '#8ec5fc'], ['#f093fb', '#f5576c']]
+GAL.forEach(([a, b]) => { const d = h('div'); d.style.background = `linear-gradient(150deg, ${a}, ${b})`; $('#gallery').append(d) })
+ORDER.forEach((id) => $('#capStack').append(av(id)))
+const hr = new Date().getHours()
+$('#greet').textContent = (hr < 6 ? '夜深了' : hr < 11 ? '早上好' : hr < 13 ? '中午好' : hr < 18 ? '下午好' : '晚上好') + '，今天想做点什么？'
+
+const rail = $('#rail'), log = $('#log'), body = $('#body'), main = $('#main'), hall = $('#hall'), capsule = $('#capsule'), app = $('#app')
+const railItems = {}
+ORDER.forEach((id) => {
+  const b = h('button', 'ritem'); b.setAttribute('aria-label', `${EX[id].name}（${EX[id].role}）`)
+  b.append(av(id)); b.append(h('span', 'nm', EX[id].name)); b.append(h('span', 'dot'))
+  b.onclick = (ev) => { ev.stopPropagation(); showCard(id) }
+  rail.append(b); railItems[id] = b
+  const t = h('button', 'tcard'); t.append(av(id)); t.append(h('div', '', `<b>${EX[id].name}</b><span>${EX[id].role}</span>`))
+  t.onclick = () => { group.addChip(id); group.input.focus() }
+  $('#team').append(t)
+})
+SUGS.forEach((s) => { const b = h('button', 'sug', s); b.onclick = () => quiet(useSuggestion(s)); $('#sugs').append(b) })
+
+/* ---------- 输入框组件（群聊和私聊各一个） ---------- */
+function makeComposer({ onSend, picker = true, sense = true }) {
+  const root = $('#composerTpl').content.firstElementChild.cloneNode(true)
+  const input = $('input', root), send = $('.send', root), chipsEl = $('.chips', root), pk = $('.picker', root), hint = $('.hint', root)
+  const c = { root, input, chips: [], busy: false }
+  let pkItems = [], pkAct = 0
+  const refresh = () => {
+    send.disabled = c.busy || !(input.value.trim() || c.chips.length)
+    if (!sense) return
+    const ids = c.chips.length ? [] : detect(input.value)
+    ORDER.forEach((id) => railItems[id].classList.toggle('sense', ids.includes(id) || c.chips.includes(id)))
+    const who = c.chips.length ? c.chips : ids
+    hint.innerHTML = ''
+    if (!who.length) return
+    who.forEach((id) => hint.append(av(id)))
+    hint.append(document.createTextNode(c.chips.length > 1 ? ` ${names(who)} 将同时回答` : c.chips.length ? ` 将由 ${names(who)} 回答` : who.length > 1 ? ` ${names(who)} 可能会接力` : ` 可能由 ${names(who)} 接手`))
+  }
+  c.addChip = (id) => {
+    if (c.chips.includes(id)) return
+    c.chips.push(id)
+    const chip = h('span', 'chip'); chip.style.setProperty('--c', EX[id].c); chip.append(av(id)); chip.append(document.createTextNode(EX[id].name))
+    chipsEl.append(chip)
+    chip.animate([{ transform: 'scale(.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: D(380), easing: SPRING })
+    refresh()
+  }
+  c.clear = () => { input.value = ''; c.chips = []; chipsEl.innerHTML = ''; closePk(); refresh() }
+  c.setBusy = (v) => { c.busy = v; refresh() }
+  c.refresh = refresh
+  const openPk = (q) => {
+    pkItems = ORDER.filter((id) => !c.chips.includes(id) && (EX[id].name.includes(q) || EX[id].role.includes(q)))
+    if (!pkItems.length) return closePk()
+    const wasHidden = pk.hidden
+    pkAct = Math.min(pkAct, pkItems.length - 1)
+    pk.innerHTML = '<div class="pk-h">点名专家</div>'
+    pkItems.forEach((id, i) => {
+      const b = h('button', 'pk' + (i === pkAct ? ' act' : '')); b.append(av(id)); b.append(h('b', '', EX[id].name)); b.append(h('span', '', EX[id].role))
+      b.onmousedown = (e) => { e.preventDefault(); c.pick(id) }
+      pk.append(b)
+    })
+    pk.hidden = false
+    if (wasHidden) pk.animate([{ opacity: 0, transform: 'translateY(6px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: D(220), easing: EASE })
+  }
+  const closePk = () => { pk.hidden = true; pkAct = 0 }
+  c.pick = (id) => { input.value = input.value.replace(/@[^\s@]*$/, '').trimStart(); closePk(); c.addChip(id) }
+  c.pickerOpen = () => !pk.hidden
+  input.addEventListener('input', () => {
+    const m = picker && input.value.slice(0, input.selectionStart ?? input.value.length).match(/@([^\s@]*)$/)
+    m ? openPk(m[1]) : closePk()
+    refresh()
+  })
+  input.addEventListener('keydown', (e) => {
+    if (!pk.hidden) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); pkAct = (pkAct + (e.key === 'ArrowDown' ? 1 : -1) + pkItems.length) % pkItems.length; openPk(input.value.match(/@([^\s@]*)$/)?.[1] ?? '') ; return }
+      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); c.pick(pkItems[pkAct]); return }
+      if (e.key === 'Escape') { e.stopPropagation(); closePk(); return }
+    }
+    if (e.key === 'Backspace' && !input.value && c.chips.length) { c.chips.pop(); chipsEl.lastChild.remove(); refresh() }
+    if (e.key === 'Enter' && !e.isComposing && !send.disabled) { e.preventDefault(); quiet(onSend()) }
+  })
+  send.onclick = () => quiet(onSend())
+  return c
+}
+const names = (ids) => ids.map((i) => EX[i].name).join('、')
+function detect(text) {
+  const hits = []
+  ORDER.forEach((id) => { let best = Infinity; EX[id].keys.forEach((k) => { const i = text.indexOf(k); if (i >= 0 && i < best) best = i }); if (best < Infinity) hits.push([best, id]) })
+  return hits.sort((a, b) => a[0] - b[0]).map((x) => x[1])
+}
+
+const group = makeComposer({ onSend: sendGroup })
+$('#heroSlot').append(group.root)
+
+/* ---------- 展开 / 收起（共享元素：胶囊变形成面板，输入框从胶囊飞到中央） ---------- */
+let isOpen = false, animating = false
+function clipFrom(r, H) { return `inset(${r.top - H.top}px ${H.right - r.right}px ${H.bottom - r.bottom}px ${r.left - H.left}px round 26px)` }
+async function openHall() {
+  if (isOpen || animating) return
+  animating = true; isOpen = true
+  const cr = capsule.getBoundingClientRect()
+  hall.hidden = false
+  const H = hall.getBoundingClientRect(), comp = $('.composer', group.root), K = comp.getBoundingClientRect()
+  app.classList.add('dim')
+  capsule.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: D(200), easing: EASE, fill: 'forwards' })
+  capsule.style.pointerEvents = 'none'
+  const anims = [hall.animate([{ clipPath: clipFrom(cr, H) }, { clipPath: 'inset(0 round 26px)' }], { duration: D(560), easing: EASE })]
+  anims.push(comp.animate([
+    { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: .4 },
+    { transform: 'none', transformOrigin: '0 0', opacity: 1 },
+  ], { duration: D(620), delay: D(60), easing: EASE, fill: 'backwards' }))
+  const fades = [$('.top', main), $('#greet'), $('.hero p'), $('.hint', group.root), $('#sugs'), log]
+  fades.forEach((el, i) => anims.push(el.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: D(380), delay: D(260 + i * 40), easing: EASE, fill: 'backwards' })))
+  ;[...Object.values(railItems), ...$('#team').children].forEach((el, i) =>
+    anims.push(el.animate([{ opacity: 0, transform: 'translateY(10px) scale(.6)' }, { opacity: 1, transform: 'none' }], { duration: D(460), delay: D(300 + (i % 5) * 45), easing: SPRING, fill: 'backwards' })))
+  await Promise.all(anims.map((a) => a.finished))
+  animating = false
+  group.input.focus({ preventScroll: true })
+}
+async function closeHall() {
+  if (!isOpen || animating) return
+  animating = true; hideCard()
+  const H = hall.getBoundingClientRect(), cr = capsule.getBoundingClientRect()
+  const comp = $('.composer', room ? room.composer.root : group.root), K = comp.getBoundingClientRect()
+  app.classList.remove('dim')
+  const a = hall.animate([{ clipPath: 'inset(0 round 26px)', opacity: 1 }, { clipPath: clipFrom(cr, H), opacity: .6 }], { duration: D(460), easing: EASE, fill: 'forwards' })
+  comp.animate([{ transform: 'none', transformOrigin: '0 0' }, { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: 0 }], { duration: D(420), easing: EASE, fill: 'forwards' })
+  capsule.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: D(300), delay: D(240), easing: SPRING, fill: 'forwards' })
+  await a.finished
+  hall.hidden = true; hall.getAnimations().forEach((x) => x.cancel()); comp.getAnimations().forEach((x) => x.cancel())
+  capsule.style.pointerEvents = ''
+  isOpen = false; animating = false
+  capsule.focus({ preventScroll: true })
+}
+capsule.onclick = () => openHall()
+$('#closeBtn').onclick = () => closeHall()
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); isOpen ? closeHall() : openHall() }
+  if (e.key === 'Escape' && isOpen) { if (cardOpen) return hideCard(); if (room) return quiet(closeRoom()); closeHall() }
+})
+
+/* ---------- 专家卡片（点左栏头像） ---------- */
+let cardOpen = null
+function showCard(id) {
+  if (cardOpen === id) return hideCard()
+  hideCard()
+  const e = EX[id], card = h('div', 'card-pop')
+  card.innerHTML = `<div class="hd"></div><div class="pref"><em>偏好提示词</em>${e.pref}</div><div class="acts"></div>`
+  $('.hd', card).append(av(id)); $('.hd', card).append(h('div', '', `<b>${e.name}</b><span>${e.role} · 在线</span>`))
+  const at = h('button', 'btn', '在群里 @TA'), dm = h('button', 'btn solid', '私聊')
+  at.onclick = () => { hideCard(); if (room) quiet(closeRoom()); group.addChip(id); group.input.focus() }
+  dm.onclick = () => { hideCard(); quiet(openRoom(id)) }
+  $('.acts', card).append(at, dm)
+  const it = railItems[id], rr = rail.getBoundingClientRect(), ir = it.getBoundingClientRect()
+  card.style.top = ir.top - rr.top + 'px'
+  rail.append(card); cardOpen = id
+  card.animate([{ opacity: 0, transform: 'translateX(-8px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: D(240), easing: EASE })
+  return card
+}
+function hideCard() { $('.card-pop', rail)?.remove(); cardOpen = null }
+document.addEventListener('click', (e) => { if (cardOpen && !e.target.closest('.card-pop')) hideCard() })
+
+/* ---------- 动效小工具 ---------- */
+function scrollEnd(el = body) { el.scrollTo({ top: el.scrollHeight, behavior: RM ? 'auto' : 'smooth' }) }
+function pop(el, from = 'translateY(10px)') { el.animate([{ opacity: 0, transform: from }, { opacity: 1, transform: 'none' }], { duration: D(360), easing: EASE }) }
+function ripple(target) {
+  const r = h('span', 'ripple'); r.style.setProperty('--c', target.style.getPropertyValue('--c')); target.append(r)
+  r.animate([{ transform: 'scale(1)', opacity: .7 }, { transform: 'scale(2.8)', opacity: 0 }], { duration: D(700), easing: 'ease-out' }).finished.then(() => r.remove())
+}
+async function fly(fromEl, toEl) {
+  const a = fromEl.getBoundingClientRect(), b = toEl.getBoundingClientRect()
+  if (!a.width || !b.width) return
+  const clone = fromEl.cloneNode(true)
+  clone.classList.remove('work')
+  Object.assign(clone.style, { position: 'fixed', left: a.left + 'px', top: a.top + 'px', width: a.width + 'px', height: a.height + 'px', zIndex: 50, margin: 0, transformOrigin: '0 0', pointerEvents: 'none' })
+  document.body.append(clone); toEl.style.visibility = 'hidden'
+  const dx = b.left - a.left, dy = b.top - a.top, s = b.width / a.width
+  await clone.animate([
+    { transform: 'translate(0,0) scale(1)' },
+    { transform: `translate(${dx * .5}px, ${dy * .5 - 28}px) scale(${(1 + s) / 2 * 1.15})`, offset: .55 },
+    { transform: `translate(${dx}px, ${dy}px) scale(${s})` },
+  ], { duration: D(620), easing: EASE }).finished
+  clone.remove(); toEl.style.visibility = ''
+  ripple(toEl)
+}
+function setStage(ids) { ORDER.forEach((id) => railItems[id].classList.toggle('on', ids.includes(id))) }
+function setWork(id, on, avEl) { railItems[id].querySelector('.av').classList.toggle('work', on); avEl?.classList.toggle('work', on) }
+async function stream(el, text, cps = 55, scroller = body) {
+  const step = Math.max(1, Math.round(cps / 30))
+  for (let i = 0; i < text.length; i += step) { el.textContent += text.slice(i, i + step); if (i % 12 === 0) scroller.scrollTop = scroller.scrollHeight; await sleep(1000 / 30) }
+}
+
+/* ---------- 消息构件 ---------- */
+function userMsg(text, chips, into = log) {
+  const u = h('div', 'u')
+  chips.forEach((id) => { const c = h('span', 'chip'); c.style.setProperty('--c', EX[id].c); c.append(av(id)); c.append(document.createTextNode(EX[id].name)); u.append(c) })
+  if (text) u.append(h('span', '', text.replace(/</g, '&lt;')))
+  into.append(u); pop(u, 'translateY(10px) scale(.98)')
+}
+function sysLine(id, html, into = log) { const s = h('div', 'sys'); s.append(av(id)); s.append(h('span', '', html)); into.append(s); pop(s, 'scale(.9)'); return s }
+function expertMsg(id, into = log) {
+  const m = h('div', 'm'); m.style.setProperty('--c', EX[id].c)
+  const who = h('div', 'who'), a = av(id); who.append(a); who.append(h('b', '', EX[id].name)); who.append(h('span', '', EX[id].role))
+  const blk = h('div', 'blk')
+  m.append(who, blk); into.append(m)
+  return { id, m, av: a, blk, scroller: into.closest('.body') || body }
+}
+async function say(x, text) { const t = h('div', 'txt'); t.style.paddingLeft = '0'; x.blk.append(t); await stream(t, text, 55, x.scroller) }
+async function tool(x, label, steps, ms = 750) {
+  const t = h('div', 'tool'); t.innerHTML = `<span class="spin"></span><span class="st"></span>`
+  x.blk.append(t); pop(t, 'translateY(6px)'); setWork(x.id, true, x.av)
+  for (const s of steps) { $('.st', t).textContent = s; x.scroller.scrollTop = x.scroller.scrollHeight; await sleep(ms) }
+  t.className = 'tool done'; t.innerHTML = `<span class="ck">✓</span>${label} · 完成 <code>${(steps.length * ms / 1000).toFixed(1)}s</code>`
+  setWork(x.id, false, x.av)
+}
+function shots(x, labels) {
+  const g = h('div', 'shots'), cols = [['#c47a3f', '#f2c38b'], ['#2d3436', '#b2bec3'], ['#6a3d2a', '#e17055']]
+  labels.forEach((l, i) => { const s = h('div', 'shot', l); s.style.background = `linear-gradient(160deg, ${cols[i][0]}, ${cols[i][1]})`; g.append(s); s.animate([{ opacity: 0, transform: 'scale(.85)' }, { opacity: 1, transform: 'none' }], { duration: D(420), delay: D(i * 110), easing: SPRING, fill: 'backwards' }) })
+  x.blk.append(g); return g
+}
+function video(x, caption) {
+  const v = h('div', 'video', `<div class="play"><svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><path d="M8 5v14l11-7z"/></svg></div>${caption ? `<div class="sub">${caption}</div>` : ''}<div class="meta"><span>咖啡店宣传 · 0:15 · 1080×1920</span><div class="bar"><i></i></div></div>`)
+  x.blk.append(v); pop(v, 'scale(.92)'); return v
+}
+
+/* ---------- 各位专家的脚本化回复 ---------- */
+const RUN = {
+  async guan(x) {
+    await say(x, '我是小管，负责接待。直接说要做什么就行，我会找对的专家；想点名的话输入 @。')
+  },
+  async ya(x) {
+    await say(x, '好的。我按咖啡店常用的暖调出 3 版，尺寸 3:4，门店海报和小红书都能用。')
+    await tool(x, '生成海报', ['正在理解需求…', '正在出图…', '渲染第 2/3 张…', '渲染第 3/3 张…'])
+    shots(x, ['奶咖暖调', '极简线条', '复古手绘'])
+    await say(x, '3 张都好了，点开可以放大，哪张要改直接说。')
+  },
+  async jian(x, ctx = {}) {
+    await say(x, ctx.after ? '收到小雅的 3 张图。我按「特写 → 产品 → 门店」排节奏，配轻快音乐和字幕。' : '好的，我来剪。默认竖屏 15 秒，前 3 秒放最抓人的画面。')
+    await tool(x, '剪辑成片', ['正在拼接素材…', '生成字幕…', '渲染 15 秒成片…'], 800)
+    video(x)
+    await say(x, '成片好了，字幕已加上。想换音乐可以私聊我细调。')
+  },
+  async nuan(x) {
+    await say(x, '先别急着解释。三句话就够：先认错，再给补偿，最后留个联系方式。')
+    await tool(x, '起草回复', ['正在读差评…', '正在起草话术…'], 700)
+    const q = h('div', 'quote'); x.blk.append(q)
+    await stream(q, '非常抱歉这次让您失望了。这单已经给您全额退款，下次到店饮品我们请。方便的话私信我，我当面跟进。', 70, x.scroller)
+  },
+  async tuo(x) {
+    await say(x, '这条差评下面有几条同城评论在问「还值不值得去」，这是机会。')
+    await tool(x, '分析评论意向', ['正在抓取评论…', '识别意向：23 条…'], 800)
+    const t = h('div', 'tags'); ['高意向 4', '中意向 9', '可私信 4'].forEach((s) => t.append(h('span', 'tag', s))); x.blk.append(t); pop(t)
+    await say(x, '建议暖暖先公开回复，我再私信这 4 位送新客券。')
+  },
+}
+
+/* ---------- 群聊发送：@ 优先，其次关键词分诊，都没有就管家接待 ---------- */
+const joined = new Set()
+async function speak(id, ctx) {
+  setStage([id])
+  if (!joined.has(id)) sysLine(id, `<b>${EX[id].name}</b> 加入了对话`)
+  const x = expertMsg(id); pop(x.m); scrollEnd()
+  if (!joined.has(id)) { joined.add(id); await fly(railItems[id].querySelector('.av'), x.av) }
+  await RUN[id](x, ctx)
+  return x
+}
+async function relay(a, b, text) {
+  const r = h('div', 'relay'); r.append(av(a)); r.append(h('span', 'arrow', '→')); r.append(av(b)); r.append(h('span', 'rt', `<b>${EX[a].name}</b> 交给 <b>${EX[b].name}</b>：${text}`))
+  log.append(r); pop(r, 'scale(.9)'); scrollEnd()
+  await sleep(500)
+  setStage([b])
+  await sleep(500)
+}
+async function duo(ids) {
+  const box = h('div', 'duo'); log.append(box); setStage(ids)
+  const xs = ids.map((id) => { const x = expertMsg(id, box); return x })
+  ids.forEach((id) => { if (!joined.has(id)) sysLine(id, `<b>${EX[id].name}</b> 加入了对话`, log) })
+  log.append(box); pop(box); scrollEnd()
+  await Promise.all(ids.map((id, i) => (joined.has(id) ? Promise.resolve() : (joined.add(id), sleep(i * 160).then(() => fly(railItems[id].querySelector('.av'), xs[i].av))))))
+  await Promise.all(xs.map((x, i) => sleep(i * 500).then(() => RUN[x.id](x))))
+}
+async function sendGroup() {
+  const text = group.input.value.trim(), chips = [...group.chips]
+  if (!text && !chips.length) return
+  hideCard()
+  if (!main.classList.contains('chatting')) await dockComposer()
+  group.clear(); group.setBusy(true); busy(true)
+  userMsg(text, chips); scrollEnd()
+  try {
+    await sleep(350)
+    if (chips.length >= 2) await duo(chips.slice(0, 2))
+    else if (chips.length === 1) await speak(chips[0])
+    else {
+      const ids = detect(text)
+      if (ids.includes('ya') && ids.includes('jian')) {
+        await speak('ya')
+        await relay('ya', 'jian', '图出好了，剪成 15 秒视频')
+        await speak('jian', { after: true })
+      } else if (ids.length) {
+        sysLine('guan', `小管 判断这是${EX[ids[0]].role}的活，请 <b>${EX[ids[0]].name}</b> 来`); await sleep(500)
+        await speak(ids[0])
+      } else await speak('guan')
+    }
+  } finally { group.setBusy(false); busy(false) }
+}
+async function dockComposer() {
+  const r = group.root, a = r.getBoundingClientRect()
+  main.classList.add('chatting'); $('#dockSlot').append(r)
+  const b = r.getBoundingClientRect()
+  await r.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: D(520), easing: EASE }).finished
+}
+let busyCount = 0
+function busy(on) { busyCount = Math.max(0, busyCount + (on ? 1 : -1)); capsule.classList.toggle('busy', busyCount > 0); $('#capText').textContent = busyCount > 0 ? '专家工作中…' : '问专家团' }
+
+/* ---------- 私聊 ---------- */
+let room = null
+const dmLogs = {}
+async function openRoom(id) {
+  if (room?.id === id) return
+  if (room) await closeRoom()
+  const e = EX[id], el = h('div', 'room'); el.style.setProperty('--c', e.c)
+  el.innerHTML = `<div class="room-top"><button class="icon-btn back" aria-label="返回群聊"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button><span class="slot"></span><div><b>${e.name}</b><div class="rs">私聊 · ${e.role} · 只有你和 TA</div></div><div class="pref">偏好：${e.pref}</div></div><div class="body"><div class="log"></div></div><div class="dock"><div class="dock-in"></div></div>`
+  const bigAv = av(id); $('.slot', el).append(bigAv)
+  const rlog = $('.log', el)
+  if (dmLogs[id]) rlog.replaceWith(dmLogs[id]); else { dmLogs[id] = rlog; const x = expertMsg(id, rlog); x.blk.append(h('div', 'txt', `我是${e.name}。这里只有我们俩，细节慢慢聊，做好了可以一键发回群里。`)); x.blk.lastChild.style.paddingLeft = '0' }
+  const comp = makeComposer({ onSend: () => sendRoom(id), picker: false, sense: false })
+  comp.input.placeholder = `私聊 ${e.name}…`
+  $('.dock-in', el).append(comp.root)
+  $('.back', el).onclick = () => quiet(closeRoom())
+  main.append(el)
+  room = { id, el, composer: comp, bigAv }
+  setStage([id])
+  $('.top .t b').textContent = `私聊 · ${e.name}`
+  const src = railItems[id].querySelector('.av'), sr = src.getBoundingClientRect(), mr = main.getBoundingClientRect()
+  const cx = sr.left + sr.width / 2 - mr.left, cy = sr.top + sr.height / 2 - mr.top
+  const a = el.animate([{ clipPath: `circle(0px at ${cx}px ${cy}px)` }, { clipPath: `circle(${Math.hypot(mr.width, mr.height)}px at ${cx}px ${cy}px)` }], { duration: D(560), easing: EASE })
+  await Promise.all([a.finished, fly(src, bigAv)])
+  comp.input.focus({ preventScroll: true })
+}
+async function closeRoom() {
+  if (!room) return
+  const { id, el, bigAv } = room; room = null
+  const src = railItems[id].querySelector('.av'), sr = src.getBoundingClientRect(), mr = main.getBoundingClientRect()
+  const cx = sr.left + sr.width / 2 - mr.left, cy = sr.top + sr.height / 2 - mr.top
+  const back = fly(bigAv, src)
+  await el.animate([{ clipPath: `circle(${Math.hypot(mr.width, mr.height)}px at ${cx}px ${cy}px)` }, { clipPath: `circle(0px at ${cx}px ${cy}px)` }], { duration: D(460), easing: EASE, fill: 'forwards' }).finished
+  await back
+  el.remove(); setStage([])
+  $('.top .t b').textContent = '群聊'
+}
+const DM = {
+  async jian(x) {
+    await say(x, '好，给刚才的视频加中英双语字幕，英文用小一号字放在下面。')
+    await tool(x, '加双语字幕', ['正在识别语音…', '正在翻译…', '重新渲染…'], 700)
+    return video(x, '早安，来杯热拿铁<br><small>Morning, a hot latte?</small>')
+  },
+}
+async function sendRoom(id) {
+  const c = room.composer, text = c.input.value.trim()
+  if (!text) return
+  c.clear(); c.setBusy(true)
+  const rl = dmLogs[id], sc = rl.closest('.body')
+  userMsg(text, [], rl); sc.scrollTop = sc.scrollHeight
+  try {
+    await sleep(350)
+    const x = expertMsg(id, rl); pop(x.m)
+    let result
+    if (DM[id]) result = await DM[id](x)
+    else { await RUN[id](x); result = x.blk.querySelector('.shots, .video, .quote, .tags') }
+    if (result) {
+      const b = h('button', 'btn fwd', '↗ 发到群里'); x.blk.append(b); pop(b)
+      b.onclick = () => quiet(forward(id, result))
+      sc.scrollTop = sc.scrollHeight
+    }
+  } finally { c.setBusy(false) }
+}
+async function forward(id, node) {
+  const copy = node.cloneNode(true)
+  await closeRoom()
+  if (!main.classList.contains('chatting')) await dockComposer()
+  sysLine(id, `<b>${EX[id].name}</b> 从私聊带回了一条结果`)
+  const x = expertMsg(id); x.blk.append(copy); pop(x.m); scrollEnd()
+  ripple(x.av)
+}
+
+/* ---------- 推荐问题与自动演示 ---------- */
+async function typeInto(c, str, perChar = 55) {
+  c.input.focus({ preventScroll: true })
+  const parts = str.match(/@\S+\s?|[^@]+/g) || []
+  for (const p of parts) {
+    if (p.startsWith('@')) {
+      const name = p.slice(1).trim(), id = ORDER.find((k) => EX[k].name === name)
+      c.input.value += '@'; c.input.dispatchEvent(new Event('input')); await sleep(260)
+      for (const ch of name) { c.input.value += ch; c.input.dispatchEvent(new Event('input')); await sleep(perChar * 2) }
+      await sleep(240); if (id) c.pick(id); await sleep(200)
+    } else for (const ch of p) { c.input.value += ch; c.input.dispatchEvent(new Event('input')); await sleep(perChar) }
+  }
+}
+async function useSuggestion(s) {
+  if (group.busy) return
+  await typeInto(group, s, 28); await sleep(250); await sendGroup()
+}
+let demoing = false
+const demoBtn = $('#demoBtn')
+async function demo() {
+  if (demoing) { demoing = false; reset(); return }
+  demoing = true; demoBtn.classList.add('on'); demoBtn.textContent = '■ 停止演示'
+  try {
+    reset(); await sleep(500)
+    await typeInto(group, SUGS[0]); await sleep(400); await sendGroup(); await sleep(1400)
+    await typeInto(group, SUGS[1]); await sleep(400); await sendGroup(); await sleep(1400)
+    showCard('jian'); await sleep(1300); hideCard()
+    await openRoom('jian'); await sleep(600)
+    await typeInto(room.composer, '把刚才的视频加上中英双语字幕'); await sleep(300); await sendRoom('jian'); await sleep(1200)
+    const fwd = $('.room .fwd'); fwd?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: D(500) }); await sleep(600)
+    if (room) await forward('jian', dmLogs.jian.querySelector('.m:last-child .video'))
+  } finally { demoing = false; demoBtn.classList.remove('on'); demoBtn.textContent = '▶ 演示' }
+}
+demoBtn.onclick = () => quiet(demo())
+function reset() {
+  epoch++
+  hideCard()
+  if (room) { room.el.remove(); room = null; $('.top .t b').textContent = '群聊' }
+  Object.keys(dmLogs).forEach((k) => delete dmLogs[k])
+  log.innerHTML = ''; joined.clear(); setStage([])
+  ORDER.forEach((id) => railItems[id].querySelector('.av').classList.remove('work'))
+  busyCount = 0; busy(false)
+  group.clear(); group.setBusy(false)
+  if (main.classList.contains('chatting')) { main.classList.remove('chatting'); $('#heroSlot').append(group.root) }
+  body.scrollTop = 0
+}
+$('#resetBtn').onclick = () => { if (demoing) demoing = false; reset() }
+
+// 首次打开页面时自动播放一次展开动画
+setTimeout(() => { if (!isOpen) openHall() }, 900)
+</script>
+</body>
+</html>
