@@ -9,12 +9,13 @@ import { DouyinService } from './douyin/service'
 import { accountPublicRoutes, accountRoutes } from './routes/account'
 import { adminRoutes } from './routes/admin'
 import { proxyRoutes } from './routes/proxy'
+import { grsaiRoutes } from './grsai'
 import { videoRoutes } from './video'
 
 /**
  * 云端服务：
  * 1. 账号 / 卡密 / 积分 / 设备绑定 —— 授权与计费只能在服务端控制
- * 2. API Key 中转 —— exe 中不存放任何密钥，按计价表扣积分（失败自动退还）
+ * 2. API Key 中转 —— exe 中不存放任何密钥，按计价表扣积分（失败自动退还）；生图 / 生视频默认走 grsai（grsai.ts / video.ts）
  * 3. 抖音开放平台 OAuth 回调 + Webhook 接收 + 官方接口回复（需要公网 HTTPS 地址）
  */
 export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: AppContext } {
@@ -54,6 +55,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     })
     accountRoutes(authed, ctx)
     proxyRoutes(authed, ctx)
+    grsaiRoutes(authed, ctx)
     videoRoutes(authed, ctx)
     douyinRoutes(authed, ctx)
   })

@@ -30,10 +30,16 @@ export interface Config {
   imageApiKey: string
   videoApiUrl: string
   videoApiKey: string
-  /** 异步型视频厂商（/v1/video/submit + status） */
+  /** 异步型视频厂商（/v1/video/submit + status）；留空且配置了 GRSAI_API_KEY 时使用 grsai */
   videoVendor: string
   videoApiBase: string
   videoCreditsPerSecond: number
+  /** grsai 生图 / 生视频（默认通道，见 grsai.ts） */
+  grsaiApiKey: string
+  /** https://grsaiapi.com（全球节点）或 https://grsai.dakka.com.cn（国内节点） */
+  grsaiBaseUrl: string
+  /** 参考图 / 首帧的传法：dataUrl（data:image/png;base64,...，默认）或 base64（去掉前缀） */
+  grsaiImageFormat: 'dataUrl' | 'base64'
   /** 云端 ComfyUI 集群地址（/v1/comfy/* 中转），为空则返回 503 */
   comfyCloudUrl: string
   pricing: Pricing
@@ -66,6 +72,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     videoVendor: env.VIDEO_VENDOR ?? '',
     videoApiBase: (env.VIDEO_API_BASE ?? '').replace(/\/+$/, ''),
     videoCreditsPerSecond: num(env.VIDEO_CREDITS_PER_SECOND, 10),
+    grsaiApiKey: env.GRSAI_API_KEY ?? '',
+    grsaiBaseUrl: (env.GRSAI_BASE_URL || 'https://grsaiapi.com').replace(/\/+$/, ''),
+    grsaiImageFormat: env.GRSAI_IMAGE_FORMAT === 'base64' ? 'base64' : 'dataUrl',
     comfyCloudUrl: (env.COMFY_CLOUD_URL ?? '').replace(/\/+$/, ''),
     pricing,
     douyin: {
