@@ -3,6 +3,7 @@
  *   - Mock DeepSeek（OpenAI 兼容，支持 stream）：:9701   → DEEPSEEK_BASE_URL=http://127.0.0.1:9701
  *   - Mock ComfyUI（/prompt /history /queue /view /system_stats）：:9702 → ComfyUI 地址填 http://127.0.0.1:9702
  *   - Mock grsai（/v1/api/generate /v1/api/result，生图 / 生视频默认通道）：:9703 → GRSAI_BASE_URL=http://127.0.0.1:9703 GRSAI_API_KEY=mock
+ *   - Mock 火山语音（ASR 极速版 + TTS V1 HTTP）：:9704 → VOLC_API_BASE=http://127.0.0.1:9704 VOLC_APP_ID=mock VOLC_ACCESS_TOKEN=mock ASR_VENDOR=volc TTS_VENDOR=volc
  * 用法：pnpm --filter @toolbox/server mock
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -101,3 +102,42 @@ createServer(async (req, res) => {
 // ---------- Mock grsai ----------
 createMockGrsai({ durationMs: Number(process.env.MOCK_GRSAI_MS ?? 3000) }).server
   .listen(GRSAI_PORT, () => console.log(`Mock grsai     http://127.0.0.1:${GRSAI_PORT}`))
+// ---------- Mock 火山语音 ----------
+const SPEECH_PORT = Number(process.env.MOCK_SPEECH_PORT ?? 9704)
+createServer(async (req, res) => {
+  const u = new URL(req.url ?? '/', 'http://x')
+  if (req.method === 'POST' && u.pathname === '/api/v3/auc/bigmodel/recognize/flash') {
+    if (!req.headers['x-api-app-key'] || !req.headers['x-api-access-key']) {
+      res.writeHead(401, { 'x-api-status-code': '45000010', 'x-api-message': 'invalid auth' })
+      return res.end('{}')
+    }
+    const body = await readJson(req)
+    const bytes = Buffer.from(String(body.audio?.data ?? ''), 'base64').length
+    const ms = Math.max(1000, Math.round((bytes * 8) / 32)) // 按 32kbps 估算时长
+    const lines = ['这是一段模拟识别结果', '用于本地联调字幕', '时间轴按音频时长均分']
+    const step = ms / lines.length
+    const utterances = lines.map((text, i) => ({ text, start_time: Math.round(i * step), end_time: Math.round((i + 1) * step - 100) }))
+    res.writeHead(200, { 'content-type': 'application/json', 'x-api-status-code': '20000000', 'x-api-message': 'OK' })
+    return res.end(JSON.stringify({ audio_info: { duration: ms }, result: { additions: { duration: String(ms) }, text: lines.join('，'), utterances } }))
+  }
+  if (req.method === 'POST' && u.pathname === '/api/v1/tts') {
+    if (!String(req.headers.authorization ?? '').startsWith('Bearer;')) return json(res, 401, { code: 3001, message: 'invalid auth' })
+    const body = await readJson(req)
+    const text = String(body.request?.text ?? '')
+    if (!text) return json(res, 200, { code: 3011, message: 'empty text' })
+    const speed = Number(body.audio?.speed_ratio) || 1
+    const seconds = Math.max(0.3, [...text].length * 0.22 / speed) // 约 4.5 字/秒
+    const mp3 = silentMp3(seconds)
+    return json(res, 200, { reqid: body.request?.reqid, code: 3000, message: 'Success', sequence: -1, data: mp3.toString('base64'), addition: { duration: String(Math.round(mp3Seconds(mp3) * 1000)) } })
+  }
+  json(res, 404, { error: 'not found' })
+}).listen(SPEECH_PORT, () => console.log(`Mock 火山语音   http://127.0.0.1:${SPEECH_PORT}`))
+
+/** 静音 MP3：MPEG-2 Layer III 16kHz 单声道 32kbps，每帧 144 字节 / 36ms */
+function silentMp3(seconds: number) {
+  const frames = Math.max(1, Math.round(seconds / 0.036))
+  const frame = Buffer.alloc(144)
+  frame.set([0xff, 0xf3, 0x48, 0xc0])
+  return Buffer.concat(Array.from({ length: frames }, () => frame))
+}
+const mp3Seconds = (b: Buffer) => (b.length / 144) * 0.036

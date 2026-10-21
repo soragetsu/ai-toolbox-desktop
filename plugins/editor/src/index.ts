@@ -1,4 +1,5 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { extname, join, parse } from 'node:path'
 import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sdk'
 import {
@@ -16,10 +17,14 @@ import {
   type Ratio,
   type ResolvedClip,
 } from './ffmpeg'
-import { srtToAss, SUBTITLE_STYLES, type SubtitleStyleId } from './styles'
+import { parseSrt, srtToAss, SUBTITLE_STYLES, type Cue, type SubtitleStyleId } from './styles'
+import { cuesToSrt, extractAudioArgs, offsetClipCues, splitSegments } from './speech'
+import { createSpeechClient, type TtsSentence, type Voice } from './speech-client'
 
 export * from './ffmpeg'
 export * from './styles'
+export * from './speech'
+export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
 export interface BatchMixInput {
   clips: (string | ClipInput)[]
@@ -31,6 +36,15 @@ export interface BatchMixInput {
   bgmVolume?: number
   keepOriginalAudio?: boolean
   subtitles?: string
+  /** 按片段字幕（与 clips 一一对应，时间相对素材文件开头）：每个版本按实际顺序与裁剪重新计算，优先于 subtitleCues / subtitles */
+  clipCues?: (Cue[] | null)[]
+  /** 编辑后的整片字幕（时间相对正片开头），优先于 subtitles 文件 */
+  subtitleCues?: Cue[]
+  /** 配音音频（editor.tts 生成），从片头结束处开始 */
+  voiceover?: string
+  /** replace=替换正片原声（默认）；mix=原声降低后与配音混合 */
+  voiceoverMode?: 'replace' | 'mix'
+  voiceoverVolume?: number
   subtitleStyle?: SubtitleStyleId
   /** 多个样式时按版本轮换 */
   subtitleStyles?: SubtitleStyleId[]
@@ -64,6 +78,9 @@ export interface MixResult {
 const ffmpegOf = (ctx: PluginContext) => (ctx.settings.ffmpegPath as string) ?? 'ffmpeg'
 const ffprobeOf = (ctx: PluginContext) => (ctx.settings.ffprobePath as string) ?? ffprobeFrom(ffmpegOf(ctx))
 const pathOf = (c: string | ClipInput) => (typeof c === 'string' ? c : c.path)
+const stampOf = () => new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+const safeName = (s: string) => s.replace(/[\\/:*?"<>|]/g, '_')
+const speechPrefs = (ctx: PluginContext) => (ctx.settings['editor.speech'] ?? {}) as { defaultVoice?: string; defaultSpeed?: number }
 
 /**
  * 信息流视频剪辑插件：脚本 → 素材 → 字幕/配音 → 模板合成 → 批量导出。
@@ -106,6 +123,111 @@ export default definePlugin({
         return { cover: await extractCover(i.video, at, out, ffmpegOf(ctx)) }
       },
     }),
+    defineTool<
+      { source: string; start?: number; duration?: number; language?: string; maxChars?: number },
+      { cues: Cue[]; srtPath: string; duration: number }
+    >({
+      name: 'editor.asr',
+      description: 'AI 识别字幕：抽取视频/音频的音轨做语音识别，按标点和每行字数拆成字幕。返回的时间相对素材文件开头（已加上 start），同时保存一份 SRT',
+      parameters: {
+        type: 'object',
+        properties: {
+          source: { type: 'string', description: '视频或音频路径' },
+          start: { type: 'number', description: '只识别从该时间点开始（秒）' },
+          duration: { type: 'number', description: '只识别这么长（秒）' },
+          language: { type: 'string', description: '语言，默认自动（中文）' },
+          maxChars: { type: 'number', description: '每行最多字数，默认 16' },
+        },
+        required: ['source'],
+      },
+      async run(i, ctx) {
+        const info = await probeMedia(i.source, ffprobeOf(ctx))
+        if (!info.hasAudio) throw new Error(`素材没有音轨，无法识别字幕：${parse(i.source).base}`)
+        const start = Math.max(0, i.start ?? 0)
+        const duration = Math.max(0, Math.min(i.duration && i.duration > 0 ? i.duration : Infinity, info.duration - start))
+        if (!(duration > 0.2)) throw new Error('识别区间太短')
+        if (duration > 3600) throw new Error('单次最多识别 60 分钟，请先裁剪')
+        const client = createSpeechClient(ctx)
+        const tmp = join(tmpdir(), `toolbox-asr-${Date.now()}-${Math.random().toString(36).slice(2, 8)}.mp3`)
+        try {
+          await runFfmpeg(extractAudioArgs(i.source, tmp, { start, duration }), ffmpegOf(ctx))
+          const r = await client.transcribe(await readFile(tmp), 'mp3', { language: i.language })
+          const cues = splitSegments(r.segments, i.maxChars ?? 16).map((c) => ({ ...c, start: c.start + start, end: c.end + start }))
+          const dir = join(ctx.dataDir, 'subtitles')
+          await mkdir(dir, { recursive: true })
+          const srtPath = join(dir, `${safeName(parse(i.source).name)}_${stampOf()}.srt`)
+          await writeFile(srtPath, cuesToSrt(cues), 'utf8')
+          return { cues, srtPath, duration }
+        } finally {
+          await rm(tmp, { force: true })
+        }
+      },
+    }),
+    defineTool<{ cues: Cue[]; path?: string; name?: string }, { path: string }>({
+      name: 'editor.saveSrt',
+      description: '把字幕列表保存为 SRT 文件（默认保存到数据目录 subtitles）',
+      parameters: {
+        type: 'object',
+        properties: {
+          cues: { type: 'array', items: { type: 'object', properties: { start: { type: 'number' }, end: { type: 'number' }, text: { type: 'string' } } } },
+          path: { type: 'string', description: '保存路径（.srt）' },
+          name: { type: 'string', description: '文件名前缀' },
+        },
+        required: ['cues'],
+      },
+      async run(i, ctx) {
+        const dir = join(ctx.dataDir, 'subtitles')
+        const path = i.path ?? join(dir, `${safeName(i.name ?? 'subtitles')}_${stampOf()}.srt`)
+        await mkdir(parse(path).dir, { recursive: true })
+        await writeFile(path, cuesToSrt(i.cues ?? []), 'utf8')
+        return { path }
+      },
+    }),
+    defineTool<{ path: string }, { cues: Cue[] }>({
+      name: 'editor.readSrt',
+      description: '读取 SRT 字幕文件为可编辑的字幕列表（自动识别 UTF-8 / GBK）',
+      parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
+      async run(i) {
+        return { cues: parseSrt(decodeText(await readFile(i.path))) }
+      },
+    }),
+    defineTool<
+      { text: string; voice?: string; speed?: number; name?: string },
+      { path: string; duration: number; sentences: TtsSentence[]; format: 'mp3' | 'wav' }
+    >({
+      name: 'editor.tts',
+      description: 'AI 配音：把文案合成为语音，保存到数据目录 voiceovers，返回音频路径、时长与每句时间（可直接生成字幕）',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: '配音文案（≤5000 字）' },
+          voice: { type: 'string', description: '音色 ID（见 editor.voices），默认用设置里的默认音色' },
+          speed: { type: 'number', description: '语速 0.5-2，默认 1' },
+        },
+        required: ['text'],
+      },
+      async run(i, ctx) {
+        const text = String(i.text ?? '').trim()
+        if (!text) throw new Error('请填写配音文案')
+        if (text.length > 5000) throw new Error('配音文案最多 5000 字')
+        const prefs = speechPrefs(ctx)
+        const speed = Math.max(0.5, Math.min(2, i.speed ?? prefs.defaultSpeed ?? 1))
+        const r = await createSpeechClient(ctx).synthesize(text, { voice: i.voice || prefs.defaultVoice || '', speed })
+        const dir = join(ctx.dataDir, 'voiceovers')
+        await mkdir(dir, { recursive: true })
+        const path = join(dir, `${safeName(i.name ?? 'tts')}_${stampOf()}.${r.format}`)
+        await writeFile(path, r.audio)
+        return { path, duration: r.duration, sentences: r.sentences, format: r.format }
+      },
+    }),
+    defineTool<Record<string, never>, { voices: Voice[] }>({
+      name: 'editor.voices',
+      description: '列出可用的配音音色',
+      parameters: { type: 'object', properties: {} },
+      async run(_i, ctx) {
+        return { voices: await createSpeechClient(ctx).voices() }
+      },
+    }),
     defineTool<BatchMixInput, { outputs: string[]; items: MixResult[] }>({
       name: 'editor.batchMix',
       description:
@@ -133,6 +255,11 @@ export default definePlugin({
           bgms: { type: 'array', items: { type: 'string' }, description: '多首 BGM，按版本轮换' },
           keepOriginalAudio: { type: 'boolean', default: true },
           subtitles: { type: 'string', description: 'SRT 文件路径' },
+          subtitleCues: { type: 'array', description: '编辑后的整片字幕 [{start,end,text}]（秒，相对正片开头），优先于 subtitles', items: { type: 'object' } },
+          clipCues: { type: 'array', description: '按片段字幕，与 clips 一一对应（时间相对素材开头），跟随每个版本的片段顺序', items: { type: ['array', 'null'] } },
+          voiceover: { type: 'string', description: '配音音频路径（editor.tts 生成）' },
+          voiceoverMode: { type: 'string', enum: ['replace', 'mix'], description: 'replace=替换原声，mix=与原声混合' },
+          voiceoverVolume: { type: 'number' },
           subtitleStyle: { type: 'string', enum: Object.keys(SUBTITLE_STYLES) },
           subtitleStyles: { type: 'array', items: { type: 'string', enum: Object.keys(SUBTITLE_STYLES) }, description: '按版本轮换的样式' },
           ratio: { type: 'string', enum: Object.keys(RATIO_SIZES), default: '9:16' },
@@ -159,21 +286,31 @@ export default definePlugin({
         const orders = makeOrders(clips.length, n, input.keepFirstOrder ?? true, input.seed ?? Date.now())
         const bgms = input.bgms?.length ? input.bgms : input.bgm ? [input.bgm] : []
         const styles = input.subtitleStyles?.length ? input.subtitleStyles : [input.subtitleStyle ?? 'classic']
-        const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
+        const stamp = stampOf()
         const prefix = (input.prefix ?? 'mix').replace(/[\\/:*?"<>|]/g, '_')
 
-        // 字幕：SRT 按样式模板 + 输出分辨率转换为 ASS（每种样式一份），.ass 原样使用
-        const assFiles = new Map<SubtitleStyleId, string>()
-        const subText = input.subtitles ? decodeText(await readFile(input.subtitles)) : ''
-        const subFor = async (style: SubtitleStyleId) => {
-          if (!input.subtitles) return undefined
-          if (extname(input.subtitles).toLowerCase() === '.ass') return input.subtitles
-          if (!assFiles.has(style)) {
-            const f = join(outDir, `.${prefix}_${stamp}_${style}.ass`)
-            await writeFile(f, srtToAss(subText, style, ctx.settings.subtitleFont, size.width, size.height), 'utf8')
-            assFiles.set(style, f)
+        // 字幕：SRT 按样式模板 + 输出分辨率转换为 ASS（每种样式一份），.ass 原样使用。
+        // 按片段字幕（clipCues）跟随每个版本的片段顺序，每个顺序单独生成。
+        const assFiles = new Map<string, string>()
+        const hasClipCues = !!input.clipCues?.some((c) => c?.length)
+        const fixedSrt = hasClipCues
+          ? ''
+          : input.subtitleCues?.length
+            ? cuesToSrt(input.subtitleCues)
+            : input.subtitles && extname(input.subtitles).toLowerCase() !== '.ass'
+              ? decodeText(await readFile(input.subtitles))
+              : ''
+        const subFor = async (style: SubtitleStyleId, order: number[]) => {
+          let srt = fixedSrt
+          if (hasClipCues) srt = cuesToSrt(offsetClipCues(input.clipCues!, clips, order))
+          else if (!srt) return input.subtitles && extname(input.subtitles).toLowerCase() === '.ass' ? input.subtitles : undefined
+          const key = `${style}|${hasClipCues ? order.join('-') : ''}`
+          if (!assFiles.has(key)) {
+            const f = join(outDir, `.${prefix}_${stamp}_${style}_${assFiles.size}.ass`)
+            await writeFile(f, srtToAss(srt, style, ctx.settings.subtitleFont, size.width, size.height), 'utf8')
+            assFiles.set(key, f)
           }
-          return assFiles.get(style)
+          return assFiles.get(key)
         }
 
         const items: MixResult[] = []
@@ -187,7 +324,10 @@ export default definePlugin({
               bgm: bgms.length ? bgms[v % bgms.length] : undefined,
               bgmVolume: input.bgmVolume,
               keepOriginalAudio: input.keepOriginalAudio,
-              subtitles: await subFor(styles[v % styles.length]),
+              subtitles: await subFor(styles[v % styles.length], order),
+              voiceover: input.voiceover,
+              voiceoverMode: input.voiceoverMode,
+              voiceoverVolume: input.voiceoverVolume,
               ...size,
               fps: input.fps,
               fit: input.fit,

@@ -103,6 +103,16 @@ Agent 内核默认直连；设置页开启「高级 Agent 模式」且已安装 
 - 生成历史 / 素材库：读取 `dataDir/assets/<任务ID>/`（每次生成附带 `meta.json` 记录提示词、模型、比例与种子），按时间倒序网格展示；点击放大预览，支持复制图片、在文件夹中显示、复用参数，←/→ 切换、Esc 关闭。AI 助手生成的图片也会自动出现在这里。
 - 图片统一经主进程注册的 `toolbox-asset://` 自定义协议加载（只允许访问素材库目录），不依赖 `file://`。
 
+### 信息流剪辑 · ASR 字幕 / TTS 配音
+
+- 语音服务：火山引擎·豆包语音（录音文件识别极速版 + 语音合成），备选 OpenAI 兼容。设置页「剪辑 · 语音」分区（`#/settings?section=speech`）选择接入方式：**云端中转**（server 持有 Key，按用量扣积分：识别 2 积分/分钟、配音 5 积分/千字）或**使用自己的 Key**（本机直连，不扣积分）。
+- 自有 Key（火山 Access Token / OpenAI API Key）由主进程用 safeStorage 加密存到 `userData/speech-keys.bin`，不进 `settings.json`；与自带模型一样走独立 IPC `speech:get / speech:save`（不经 `settings:set`），渲染进程只拿到掩码，插件 `ctx.settings['editor.speech']` 里才有解密后的 Key（仅主进程内存）。
+- 字幕：「AI 识别字幕 · 逐个片段」把字幕挂在片段上，批量混剪打乱顺序时字幕跟随片段（`batchMix.clipCues`）；也可识别指定文件或导入 SRT 作为整片字幕（`subtitleCues`）。识别结果按标点 / 每行 16 字拆行，可逐条改文字、起止时间、删除、合并、导出 SRT。
+- 配音：`editor.tts` 生成到 `dataDir/voiceovers/`，可试听；导出时从片头结束处开始，「替换原声」静音正片原声，「混音」原声降到约 30%，BGM 保持默认音量时降到 20%；可用配音每句时间直接生成字幕，配音超过成片时长会提示。
+- 未配置语音服务时剪辑页显示提示条与「去设置」按钮；工具抛 `SpeechNotConfiguredError`（message 以「未配置语音服务」开头）。
+- 浏览器预览：`?speech=off` 模拟未配置，`?speech=own` 模拟已填写自有 Key。
+- 联调：`pnpm --filter @toolbox/server mock` 含 Mock 火山语音 :9704；云端模式给 server 设 `VOLC_API_BASE=http://127.0.0.1:9704 VOLC_APP_ID=mock VOLC_ACCESS_TOKEN=mock ASR_VENDOR=volc TTS_VENDOR=volc`，自有 Key 模式在设置页「接口地址」填 `http://127.0.0.1:9704`。
+
 ### 没有 Key / 没有显卡时联调
 
 ```bash
@@ -157,7 +167,7 @@ pnpm --filter @toolbox/agent test           # 模型适配器：本地 mock 服�
 - [x] 生图 / 生视频：默认 grsai（nano-banana / gpt-image / agnes-video / minimax-h3），ComfyUI 降为高级选项
 - [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
 - [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；商用 API 已接 grsai（server/src/video.ts）；待办：HunyuanVideo
-- [ ] 剪辑：已完成 拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面；待办：ASR 字幕、TTS 配音
+- [x] 剪辑：拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面、ASR 字幕、TTS 配音
 - [x] 自带模型：OpenAI 兼容 / Anthropic / Gemini 三种协议，助手与客服可分别选择
 - [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送

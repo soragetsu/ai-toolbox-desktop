@@ -50,6 +50,12 @@ export interface BuildSpec {
   keepOriginalAudio?: boolean
   /** 字幕文件（.ass 最佳；batchMix 会先把 SRT 按样式模板转换为 ASS，见 srtToAss） */
   subtitles?: string
+  /** 配音音频：从片头结束处开始混入，超出成片部分截断 */
+  voiceover?: string
+  /** replace=正片原声静音；mix=原声降到约 0.3 与配音混合。默认 replace */
+  voiceoverMode?: 'replace' | 'mix'
+  /** 配音音量 0-2，默认 1 */
+  voiceoverVolume?: number
   width?: number
   height?: number
   fps?: number
@@ -119,16 +125,22 @@ export function buildMixCommand(s: BuildSpec): string[] {
   }
   const bgmIdx = segs.length
   if (s.bgm) args.push('-stream_loop', '-1', '-i', s.bgm)
+  const voIdx = bgmIdx + (s.bgm ? 1 : 0)
+  if (s.voiceover) args.push('-i', s.voiceover)
+  const voMode = s.voiceoverMode ?? 'replace'
+  const off = s.intro ? 1 : 0
+  const isMain = (i: number) => i >= off && i < off + s.clips.length
 
   const f: string[] = []
   segs.forEach((c, i) => {
     const d = n3(c.duration)
     f.push(...videoChain(`[${i}:v]`, W, H, fps, d, fit, `[v${i}]`))
-    if (keep && c.hasAudio && !c.isImage) f.push(`[${i}:a]${AFMT},apad,atrim=0:${d},asetpts=PTS-STARTPTS[a${i}]`)
+    const muted = s.voiceover && voMode === 'replace' && isMain(i)
+    const duck = s.voiceover && voMode === 'mix' && isMain(i) ? ',volume=0.3' : ''
+    if (keep && c.hasAudio && !c.isImage && !muted) f.push(`[${i}:a]${AFMT}${duck},apad,atrim=0:${d},asetpts=PTS-STARTPTS[a${i}]`)
     else f.push(`anullsrc=r=48000:cl=stereo,atrim=0:${d},${AFMT},asetpts=PTS-STARTPTS[a${i}]`)
   })
 
-  const off = s.intro ? 1 : 0
   const main = s.clips.map((_, i) => `[v${i + off}][a${i + off}]`).join('')
   f.push(`${main}concat=n=${s.clips.length}:v=1:a=1[mv][ma]`)
   let mv = '[mv]'
@@ -146,8 +158,15 @@ export function buildMixCommand(s: BuildSpec): string[] {
     aout = '[ac]'
   }
   const total = totalDuration(s)
+  if (s.voiceover) {
+    const delay = Math.round((s.intro?.duration ?? 0) * 1000)
+    const vv = s.voiceoverVolume ?? 1
+    f.push(`[${voIdx}:a]${AFMT},volume=${vv}${delay > 0 ? `,adelay=delays=${delay}:all=1` : ''},apad,atrim=0:${total},asetpts=PTS-STARTPTS[vo]`)
+    f.push(`${aout}[vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[avo]`)
+    aout = '[avo]'
+  }
   if (s.bgm) {
-    const vol = s.bgmVolume ?? (keep ? 0.35 : 1)
+    const vol = s.bgmVolume ?? (s.voiceover ? 0.2 : keep ? 0.35 : 1)
     const fade = Math.min(1.5, total / 3)
     f.push(`[${bgmIdx}:a]${AFMT},volume=${vol},atrim=0:${total},afade=t=out:st=${n3(total - fade)}:d=${n3(fade)},asetpts=PTS-STARTPTS[bg]`)
     f.push(`${aout}[bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[am]`)

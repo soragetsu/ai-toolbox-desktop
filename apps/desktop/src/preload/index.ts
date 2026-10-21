@@ -16,6 +16,25 @@ export interface Settings {
   llmService: LlmSelection
 }
 
+/** 剪辑 · 语音（ASR 字幕 / TTS 配音）：Key 只返回掩码，见 main/speech.ts */
+export interface SpeechSettingsView {
+  mode: 'cloud' | 'own'
+  vendor: 'volc' | 'openai'
+  volc: { appId: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; hasKey: boolean; keyMasked: string }
+  openai: { baseUrl: string; asrModel?: string; ttsModel?: string; hasKey: boolean; keyMasked: string }
+  defaultVoice?: string
+  defaultSpeed: number
+}
+/** speech:save 输入：Key 字段不传=不修改，空串=清除 */
+export interface SpeechSettingsInput {
+  mode?: SpeechSettingsView['mode']
+  vendor?: SpeechSettingsView['vendor']
+  volc?: { appId?: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; accessToken?: string }
+  openai?: { baseUrl?: string; asrModel?: string; ttsModel?: string; apiKey?: string }
+  defaultVoice?: string
+  defaultSpeed?: number
+}
+
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
 export interface AgentStatusInfo {
   adapter: string
@@ -91,6 +110,10 @@ const api = {
     testCloud: (url?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('settings:testCloud', url),
   },
   /** 模型提供方：Key 只写不读，渲染进程只能拿到掩码；请求都在主进程发起 */
+  speech: {
+    get: (): Promise<{ settings: SpeechSettingsView; encryption: boolean }> => ipcRenderer.invoke('speech:get'),
+    save: (input: SpeechSettingsInput): Promise<SpeechSettingsView> => ipcRenderer.invoke('speech:save', input),
+  },
   llm: {
     list: (): Promise<{ providers: LlmProviderView[]; encryption: boolean }> => ipcRenderer.invoke('llm:list'),
     /** apiKey 不传 = 不修改，传空串 = 清除 */

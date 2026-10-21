@@ -3,12 +3,15 @@
  * 放在包含特殊字符的目录里，实际跑通 editor.batchMix / editor.cover / editor.probe 并校验成片。
  * 运行：pnpm --filter @toolbox/plugin-editor test   （需要 PATH 中有 ffmpeg / ffprobe，或设置 FFMPEG_PATH）
  */
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import plugin, { escapeFilterValue, ffprobeFrom, makeOrders, parseSrt, srtToAss, toFfmpegPath, probeMedia } from '../src/index.ts'
+import plugin, {
+  escapeFilterValue, ffprobeFrom, makeOrders, parseSrt, srtToAss, toFfmpegPath, probeMedia,
+  cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand,
+} from '../src/index.ts'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const FFPROBE = ffprobeFrom(FFMPEG)
@@ -281,5 +284,197 @@ await ok('错误提示：不存在的文件', async () => {
   await assert.rejects(tool('editor.batchMix').run({ clips: [p('不存在.mp4')], outDir: dir }, ctx), /无法读取媒体信息/)
 })
 
+console.log('▶ ASR 字幕 / TTS 配音（本地假云端）')
+await ok('SRT 往返一致', () => {
+  const cues = [
+    { start: 0.2, end: 1.234, text: '今天给大家推荐' },
+    { start: 61.5, end: 3725.007, text: '第二行\n换行也保留' },
+  ]
+  assert.deepEqual(parseSrt(cuesToSrt(cues)), cues)
+  assert.match(cuesToSrt(cues), /^1\n00:00:00,200 --> 00:00:01,234\n/)
+  assert.match(cuesToSrt(cues), /01:02:05,007/)
+  assert.equal(parseSrt(cuesToSrt([{ start: 1, end: 1, text: 'x' }, { start: 1, end: 2, text: ' ' }])).length, 0)
+})
+await ok('识别分段按标点 / 字数拆分，时间按字数分配', () => {
+  const cues = splitSegments([{ start: 1, end: 7, text: '今天给大家推荐一款好物，限时五折！点击下方链接马上抢购数量有限先到先得。' }], 12)
+  assert.deepEqual(cues.map((c) => c.text), ['今天给大家推荐一款好物', '限时五折！', '点击下方链接马上抢购', '数量有限先到先得'])
+  assert.equal(cues[0].start, 1)
+  assert.equal(cues.at(-1).end, 7)
+  for (let i = 1; i < cues.length; i++) assert.ok(Math.abs(cues[i].start - cues[i - 1].end) < 0.002, '时间不连续')
+  // 12 字（含逗号）vs 5 字：时长按字数比例
+  const d0 = cues[0].end - cues[0].start,
+    d1 = cues[1].end - cues[1].start
+  assert.ok(Math.abs(d0 / d1 - 12 / 5) < 0.01, `比例 ${d0 / d1}`)
+  assert.deepEqual(splitSegments([{ start: 0, end: 1, text: '好，' }, { start: 2, end: 1, text: '无效' }, { start: 3, end: 4, text: '  ' }]).map((c) => c.text), ['好'])
+})
+await ok('按片段字幕：随顺序与裁剪偏移', () => {
+  const clipCues = [[{ start: 0.5, end: 1.5, text: 'A' }, { start: 3.5, end: 5, text: 'A2' }], null, [{ start: 0, end: 2, text: 'C' }]]
+  const clips = [{ start: 1, duration: 3 }, { start: 0, duration: 2 }, { start: 0, duration: 1 }]
+  assert.deepEqual(offsetClipCues(clipCues, clips, [0, 1, 2]), [
+    { start: 0, end: 0.5, text: 'A' },
+    { start: 2.5, end: 3, text: 'A2' },
+    { start: 5, end: 6, text: 'C' },
+  ])
+  assert.deepEqual(offsetClipCues(clipCues, clips, [2, 1, 0]).map((c) => [c.text, c.start, c.end]), [
+    ['C', 0, 1],
+    ['A', 3, 3.5],
+    ['A2', 5.5, 6],
+  ])
+})
+await ok('抽音轨命令：16kHz 单声道 32kbps mp3', () => {
+  const a = extractAudioArgs('/a.mp4', '/o.mp3', { start: 1.5, duration: 2 })
+  assert.deepEqual(a.slice(a.indexOf('-ss')), ['-ss', '1.5', '-t', '2', '-i', '/a.mp4', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'libmp3lame', '-b:a', '32k', '/o.mp3'])
+})
+await ok('配音音频链：replace 静音 / mix 降低原声 / adelay / 有配音时 BGM 默认 0.2', () => {
+  const c = { path: '/c.mp4', start: 0, duration: 2, hasAudio: true, isImage: false }
+  const intro = { path: '/i.png', start: 0, duration: 1.5, hasAudio: false, isImage: true }
+  const fc = (spec) => { const a = buildMixCommand({ output: '/o.mp4', ...spec }); return a[a.indexOf('-filter_complex') + 1] }
+  const rep = fc({ clips: [c], intro, voiceover: '/v.mp3', bgm: '/b.mp3' })
+  assert.match(rep, /anullsrc[^;]*\[a1\]/)
+  assert.match(rep, /\[2:a\][^;]*volume=0\.2,/)
+  assert.match(rep, /\[3:a\][^;]*adelay=delays=1500:all=1[^;]*\[vo\]/)
+  const mix = fc({ clips: [c], voiceover: '/v.mp3', voiceoverMode: 'mix' })
+  assert.match(mix, /\[0:a\][^;]*volume=0\.3[^;]*\[a0\]/)
+  assert.doesNotMatch(mix, /adelay/)
+  // 不传配音时与原来一致
+  assert.doesNotMatch(fc({ clips: [c], bgm: '/b.mp3' }), /\[vo\]|volume=0\.3,|volume=0\.2,/)
+})
+
+ff('-f', 'lavfi', '-i', 'sine=frequency=1000:duration=2', '-c:a', 'libmp3lame', '-b:a', '64k', p('tts.mp3'))
+ff('-f', 'lavfi', '-i', 'color=c=black:size=640x360:rate=30:duration=3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', p('black3.mp4'))
+const ttsAudio = readFileSync(p('tts.mp3')).toString('base64')
+const calls = []
+const fakeCloud = async (path, body) => {
+  calls.push({ path, body })
+  if (path === '/v1/asr/transcribe') {
+    assert.ok(body.audio.length > 100 && body.format === 'mp3')
+    return { duration: 2, segments: [{ start: 0.2, end: 1.8, text: '大家好，欢迎来到直播间。' }] }
+  }
+  if (path === '/v1/tts/voices') return { voices: [{ id: 'v1', name: '甜美女声' }] }
+  if (path === '/v1/tts/synthesize') return { audio: ttsAudio, format: 'mp3', duration: 2, sentences: [{ text: '你好', start: 0, end: 2 }] }
+  throw new Error(`云端错误 404: ${path}`)
+}
+const speechCtx = {
+  ...ctx,
+  settings: { ...ctx.settings, 'editor.speech': { mode: 'cloud', vendor: 'volc', defaultVoice: 'v1', defaultSpeed: 1 } },
+  cloud: fakeCloud,
+  cloudFetch: async (path, init = {}) => {
+    if (path === '/v1/tts/voices') return new Response(JSON.stringify({ voices: [{ id: 'v1', name: '甜美女声' }] }), { headers: { 'content-type': 'application/json' } })
+    const out = await fakeCloud(path, init.body ? JSON.parse(String(init.body)) : undefined)
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } })
+  },
+}
+
+await ok('editor.asr：抽音轨 → 识别 → 拆行，时间加上 start，并保存 SRT', async () => {
+  const r = await tool('editor.asr').run({ source: p('横屏 有声.mp4'), start: 1, duration: 2 }, speechCtx)
+  assert.deepEqual(r.cues.map((c) => c.text), ['大家好', '欢迎来到直播间'])
+  assert.equal(r.cues[0].start, 1.2)
+  assert.equal(r.cues.at(-1).end, 2.8)
+  assert.deepEqual(parseSrt(readFileSync(r.srtPath, 'utf8')), r.cues)
+  assert.ok(Math.abs(r.duration - 2) < 0.01)
+  await assert.rejects(tool('editor.asr').run({ source: p('竖屏_无音轨.mp4') }, speechCtx), /没有音轨/)
+})
+await ok('editor.saveSrt / editor.readSrt', async () => {
+  const cues = [{ start: 0, end: 1.5, text: '编辑后的字幕' }]
+  const { path } = await tool('editor.saveSrt').run({ cues, name: '导出' }, speechCtx)
+  assert.ok(path.startsWith(join(root, 'subtitles')))
+  assert.deepEqual((await tool('editor.readSrt').run({ path }, speechCtx)).cues, cues)
+  assert.equal((await tool('editor.readSrt').run({ path: p('gbk.srt') }, speechCtx)).cues[0].text, '限时五折')
+})
+await ok('editor.tts / editor.voices：保存到 voiceovers', async () => {
+  const r = await tool('editor.tts').run({ text: '你好' }, speechCtx)
+  assert.ok(r.path.startsWith(join(root, 'voiceovers')) && existsSync(r.path))
+  assert.equal(r.duration, 2)
+  assert.equal(calls.at(-1).body.voice, 'v1')
+  const m = await probeMedia(r.path, FFPROBE)
+  assert.ok(m.hasAudio && Math.abs(m.duration - 2) < 0.2)
+  assert.equal((await tool('editor.voices').run({}, speechCtx)).voices[0].id, 'v1')
+  await assert.rejects(tool('editor.tts').run({ text: '  ' }, speechCtx), /请填写配音文案/)
+})
+await ok('未配置：抛 SpeechNotConfiguredError（cloud 503 / own 缺 Key）', async () => {
+  const c503 = { ...speechCtx, cloud: async () => { throw new Error('云端错误 503: {"error":"服务端未配置语音服务"}') }, cloudFetch: async () => new Response('{}', { status: 503 }) }
+  const own = { ...speechCtx, settings: { ...speechCtx.settings, 'editor.speech': { mode: 'own', vendor: 'volc', volc: { appId: '', accessToken: '' } } } }
+  for (const c of [c503, own]) {
+    await assert.rejects(tool('editor.tts').run({ text: '你好' }, c), (e) => e.code === 'SPEECH_NOT_CONFIGURED' && /^未配置语音服务/.test(e.message))
+    await assert.rejects(tool('editor.asr').run({ source: p('横屏 有声.mp4') }, c), (e) => e.code === 'SPEECH_NOT_CONFIGURED')
+  }
+})
+
+await ok('按片段字幕跟随打乱后的顺序（修复字幕错位）', async () => {
+  // 片段 1（4s）整段有字幕，片段 2（3s）无字幕；第 2 个版本顺序为 2-1
+  const r = await tool('editor.batchMix').run(
+    {
+      clips: [p('black.mp4'), p('black3.mp4')],
+      clipCues: [[{ start: 0, end: 4, text: '第一段的字幕' }], null],
+      subtitleStyle: 'classic',
+      variants: 2,
+      fit: 'crop',
+      seed: 1,
+      outDir: join(dir, 'clipcues'),
+      coverAt: -1,
+    },
+    speechCtx,
+  )
+  const [a, b] = r.items
+  assert.deepEqual(a.order, [0, 1])
+  assert.deepEqual(b.order, [1, 0])
+  const bottom = [0.6, 0.95]
+  assert.ok(maxLuma(a.path, 1.5, 270, 480, bottom) > 180, 'v1 开头应有字幕')
+  assert.ok(maxLuma(a.path, 5.5, 270, 480, bottom) < 40, 'v1 第二段不应有字幕')
+  assert.ok(maxLuma(b.path, 1.5, 270, 480, bottom) < 40, 'v2 开头（片段 2）不应有字幕')
+  assert.ok(maxLuma(b.path, 4.5, 270, 480, bottom) > 180, 'v2 第二段（片段 1）应有字幕')
+})
+
+await ok('subtitleCues：直接使用编辑后的字幕', async () => {
+  const r = await tool('editor.batchMix').run(
+    { clips: [p('black.mp4')], subtitleCues: [{ start: 2, end: 3.5, text: '编辑后' }], variants: 1, fit: 'crop', outDir: join(dir, 'subcues'), coverAt: -1 },
+    speechCtx,
+  )
+  assert.ok(maxLuma(r.outputs[0], 1, 270, 480, [0.6, 0.95]) < 40)
+  assert.ok(maxLuma(r.outputs[0], 2.5, 270, 480, [0.6, 0.95]) > 180)
+})
+
+/** 某频段在 [t, t+d] 内的最大音量（dB） */
+function bandMax(file, freq, t, d) {
+  // volumedetect 的结果在 stderr
+  const out = spawnSync(FFMPEG, ['-hide_banner', '-ss', String(t), '-t', String(d), '-i', file, '-vn', '-af', `bandpass=f=${freq}:width_type=h:w=60,bandpass=f=${freq}:width_type=h:w=60,volumedetect`, '-f', 'null', '-']).stderr.toString()
+  const m = /max_volume: (-?[\d.]+|-inf) dB/.exec(out)
+  return m && m[1] !== '-inf' ? Number(m[1]) : -120
+}
+
+const { path: vo } = await tool('editor.tts').run({ text: '你好' }, speechCtx)
+for (const mode of ['replace', 'mix']) {
+  await ok(`配音 ${mode}：从片头结束处开始，${mode === 'replace' ? '原声静音' : '原声降低后混合'}`, async () => {
+    const r = await tool('editor.batchMix').run(
+      {
+        clips: [p('横屏 有声.mp4')],
+        intro: { path: p('片头 logo.png'), duration: 1 },
+        voiceover: vo,
+        voiceoverMode: mode,
+        variants: 1,
+        ratio: '16:9',
+        outDir: join(dir, `vo-${mode}`),
+        coverAt: -1,
+      },
+      speechCtx,
+    )
+    const out = r.outputs[0]
+    await check(out, { w: 1920, h: 1080, dur: 5 })
+    assert.ok(bandMax(out, 1000, 0, 0.9) < -50, '片头期间不应有配音')
+    assert.ok(bandMax(out, 1000, 1.2, 1.5) > -35, '片头后应有配音')
+    assert.ok(bandMax(out, 1000, 3.3, 1.5) < -50, '配音结束后应无配音')
+    const orig = bandMax(p('横屏 有声.mp4'), 440, 0.5, 2)
+    // 配音结束后（3s 起）单看原声频段，避免配音频谱泄漏干扰
+    const kept = bandMax(out, 440, 3.3, 1.5)
+    if (mode === 'replace') assert.ok(kept < -50, `原声未静音：${kept}`)
+    else assert.ok(kept < orig - 6 && kept > orig - 16, `原声应降到约 0.3：${orig} → ${kept}`)
+  })
+}
+
 console.log(`\n全部通过：${pass} 项${KEEP ? `（产物保留在 ${root}）` : ''}`)
 if (!KEEP) rmSync(root, { recursive: true, force: true })
+
+// 语音客户端单测（server 分支提供 speech-client.test.mjs，合并后才存在）
+const clientTest = new URL('./speech-client.test.mjs', import.meta.url)
+if (existsSync(clientTest)) await import(clientTest.href)
+else console.log('（跳过 speech-client.test.mjs：合并 server 分支后才有）')

@@ -13,6 +13,7 @@ import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
 import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
+import { bindSpeechSettings, registerSpeechIpc } from './speech'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -83,6 +84,8 @@ async function initCore() {
     // 插件（客服）按功能调用设置页选择的模型：官方云端或用户自带 Key 的提供方
     llm: (feature, req) => llmCall(llmHost, feature, req),
   }
+  // 剪辑 · 语音：插件读取时实时带上解密后的 Key（只在主进程内存）
+  bindSpeechSettings(ctx.settings, () => userSettings)
   // Agent 内核：默认直连 DeepSeek（经云端中转）。
   // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
   // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
@@ -140,6 +143,7 @@ ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke
 ipcMain.handle('settings:get', () => userSettings)
 ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => updateSettings(sanitizePatch(patch ?? {}, userSettings)))
 registerLlmIpc(llmHost)
+registerSpeechIpc(llmHost)
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
 ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
   const base = (url || userSettings.cloudUrl).replace(/\/+$/, '')
