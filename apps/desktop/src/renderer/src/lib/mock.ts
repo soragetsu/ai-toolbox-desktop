@@ -197,6 +197,7 @@ export function installMock() {
       }
     },
   } as any
+  installSpeechMock(api, sleep)
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }
@@ -267,4 +268,82 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
     'leads.exportCsv': async () => ({ csv: 'user,text,score\n小鹿,多少钱？怎么买？,92\n', path: 'leads.csv' }),
   }
+}
+
+/**
+ * 剪辑 · 语音（ASR 字幕 / TTS 配音）mock：editor.asr / editor.tts / editor.voices / editor.saveSrt / editor.readSrt
+ * 与设置字段 editor.speech。URL 参数：?speech=off 模拟未配置（自有 Key 模式缺 Key），?speech=own 模拟已填写自有 Key。
+ */
+function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
+  const flag = new URLSearchParams(location.search).get('speech')
+  const off = flag === 'off'
+  let speech: any = {
+    mode: off || flag === 'own' ? 'own' : 'cloud',
+    vendor: 'volc',
+    volc: { appId: flag === 'own' ? '8273641' : '', accessToken: flag === 'own' ? 'ak-****9f3c' : '' },
+    openai: { baseUrl: 'https://api.openai.com/v1', apiKey: '' },
+    defaultVoice: 'zh_female_vv_uranus_bigtts',
+    defaultSpeed: 1,
+  }
+  const get = api.settings.get
+  const set = api.settings.set
+  const withSpeech = (s: any) => ({ ...s, 'editor.speech': speech })
+  api.settings.get = async () => withSpeech(await get())
+  api.settings.set = async (patch: any) => {
+    const { 'editor.speech': p, ...rest } = patch ?? {}
+    if (p) {
+      const mask = (k: unknown, cur: string) => (k === null ? '' : typeof k === 'string' && k ? `${k.slice(0, 3)}****${k.slice(-4)}` : cur)
+      speech = {
+        ...speech, ...p,
+        volc: { ...speech.volc, ...p.volc, accessToken: mask(p.volc?.accessToken, speech.volc.accessToken) },
+        openai: { ...speech.openai, ...p.openai, apiKey: mask(p.openai?.apiKey, speech.openai.apiKey) },
+      }
+    }
+    return withSpeech(await set(rest))
+  }
+  const configured = () => !off && (speech.mode === 'cloud' || (speech.vendor === 'volc' ? speech.volc.appId && speech.volc.accessToken : speech.openai.apiKey))
+  const guard = () => {
+    if (!configured()) throw new Error('未配置语音服务：请到「设置 · 剪辑 · 语音」中配置')
+  }
+  const voices = [
+    { id: 'zh_female_vv_uranus_bigtts', name: 'Vivi 2.0', gender: 'female' },
+    { id: 'zh_female_xiaohe_uranus_bigtts', name: '小何 2.0', gender: 'female' },
+    { id: 'zh_male_m191_uranus_bigtts', name: '云舟 2.0', gender: 'male' },
+    { id: 'zh_male_taocheng_uranus_bigtts', name: '小天 2.0', gender: 'male' },
+  ]
+  const LINES = ['家人们看过来', '这款是今年的爆款', '限时五折', '点击左下角链接', '马上抢购']
+  /** 生成一段正弦波 wav（data URL），供试听 */
+  const tone = (sec: number) => {
+    const rate = 8000, n = Math.round(rate * Math.min(sec, 15))
+    const buf = new DataView(new ArrayBuffer(44 + n * 2))
+    const str = (o: number, t: string) => [...t].forEach((c, i) => buf.setUint8(o + i, c.charCodeAt(0)))
+    str(0, 'RIFF'); buf.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true)
+    buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true); str(36, 'data'); buf.setUint32(40, n * 2, true)
+    for (let i = 0; i < n; i++) buf.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 330) * 3000, true)
+    let bin = ''
+    new Uint8Array(buf.buffer).forEach((b) => (bin += String.fromCharCode(b)))
+    return `data:audio/wav;base64,${btoa(bin)}`
+  }
+  const tools: Record<string, (i: any) => Promise<any>> = {
+    'editor.voices': async () => (guard(), { voices }),
+    'editor.asr': async (i) => {
+      await sleep(500)
+      guard()
+      const s0 = i.start ?? 0, d = Math.min(i.duration ?? 8, 8)
+      const cues = LINES.slice(0, 3 + (String(i.source).length % 3)).map((text, k, a) => ({ start: +(s0 + (d * k) / a.length).toFixed(2), end: +(s0 + (d * (k + 1)) / a.length).toFixed(2), text }))
+      return { cues, srtPath: 'subtitles/mock.srt', duration: d }
+    },
+    'editor.tts': async (i) => {
+      await sleep(600)
+      guard()
+      const parts = String(i.text ?? '').split(/(?<=[。！？!?；;])/).map((x) => x.trim()).filter(Boolean)
+      let t = 0
+      const sentences = parts.map((text) => { const d = text.length / (4.2 * (i.speed ?? 1)); const s = { text, start: +t.toFixed(2), end: +(t + d).toFixed(2) }; t += d; return s })
+      return { path: tone(t), duration: +t.toFixed(2), sentences, format: 'mp3' }
+    },
+    'editor.saveSrt': async (i) => ({ path: `subtitles/${i.name ?? 'subtitles'}.srt` }),
+    'editor.readSrt': async () => ({ cues: LINES.map((text, k) => ({ start: k * 1.6, end: k * 1.6 + 1.5, text })) }),
+  }
+  const invoke = api.tools.invoke
+  api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))
 }

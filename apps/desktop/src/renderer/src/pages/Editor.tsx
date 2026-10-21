@@ -2,15 +2,19 @@ import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion'
 import clsx from 'clsx'
 import {
-  AlertCircle, Clapperboard, Film, FolderOpen, GripVertical, ImageIcon, Music, Play, Plus, Scissors, Subtitles, Trash2, X,
+  AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
 import { Button, Card, PageHeader, inputCls } from '../components/ui'
 import {
   baseName, DropZone, errMsg, extOf, Field, fmtDur, mediaUrl, ProgressBar, SectionTitle, Segmented, Toggle, useTaskProgress, VideoModal,
 } from '../components/media'
+import { estimateAsrCredits, offsetClipCues } from '@toolbox/plugin-editor/src/speech'
+import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
 
 interface MediaInfo { path: string; duration: number; hasVideo: boolean; hasAudio: boolean; width: number; height: number; isImage: boolean }
-interface Clip { id: string; path: string; info?: MediaInfo; start: number; duration?: number; error?: string }
+interface Clip { id: string; path: string; info?: MediaInfo; start: number; duration?: number; error?: string; cues?: Cue[]; asr?: 'busy' | 'error' }
+/** 字幕来源：clips=按片段识别（跟随混剪顺序）；track=整片字幕（导入 SRT / 识别指定文件 / 配音生成，可编辑）；file=ASS 原样使用 */
+type SubSource = 'clips' | 'track' | 'file'
 interface Style { id: string; name: string; desc: string; preview: { color: string; stroke?: string; bg?: string; position: 'bottom' | 'top'; bold?: boolean } }
 interface MixResult { path: string; cover?: string; duration: number; order: number[]; style?: string; bgm?: string }
 type Ratio = '9:16' | '16:9' | '1:1'
@@ -38,6 +42,13 @@ export function EditorPage() {
   const [outro, setOutro] = useState<Clip>()
   const [bgms, setBgms] = useState<string[]>([])
   const [subtitles, setSubtitles] = useState<string>()
+  const [trackCues, setTrackCues] = useState<Cue[] | null>(null)
+  const [trackLabel, setTrackLabel] = useState('')
+  const [subSource, setSubSource] = useState<SubSource>('track')
+  const [asrBusy, setAsrBusy] = useState(false)
+  const [subMsg, setSubMsg] = useState('')
+  const [vo, setVo] = useState<VoiceoverState>(DEFAULT_VOICEOVER)
+  const speech = useSpeech()
   const [styles, setStyles] = useState<Style[]>([])
   const [params, setParamsRaw] = useState<Params>(loadParams)
   const [results, setResults] = useState<MixResult[]>([])
@@ -61,7 +72,7 @@ export function EditorPage() {
     const auds = paths.filter((p) => AUDIO_EXT.includes(extOf(p)))
     const subs = paths.filter((p) => SUB_EXT.includes(extOf(p)))
     if (auds.length) setBgms((b) => [...b, ...auds.filter((a) => !b.includes(a))])
-    if (subs.length) setSubtitles(subs[0])
+    if (subs.length) void importSubtitle(subs[0])
     const added = await Promise.all(vids.map(probeClip))
     setClips((c) => [...c, ...added])
     const skipped = paths.length - vids.length - auds.length - subs.length
@@ -73,12 +84,77 @@ export function EditorPage() {
   const total = useMemo(() => [intro, ...valid, outro].reduce((t, c) => t + used(c), 0), [clips, intro, outro, params.imageSeconds])
   const toInput = (c: Clip) => ({ path: c.path, start: c.start || undefined, duration: c.duration || undefined })
 
+  // ---- 字幕：导入 / AI 识别 / 编辑 ----
+  const clipCuesOn = valid.some((c) => c.cues?.length)
+  const hasSubs = subSource === 'clips' ? clipCuesOn : subSource === 'track' ? !!trackCues?.length : !!subtitles
+  const asrTargets = valid.filter((c) => c.info && !c.info.isImage && c.info.hasAudio)
+  const asrCredits = asrTargets.reduce((t, c) => t + estimateAsrCredits(used(c)), 0)
+  const updClip = (id: string, p: Partial<Clip>) => setClips((x) => x.map((y) => (y.id === id ? { ...y, ...p } : y)))
+
+  async function importSubtitle(path: string) {
+    setSubMsg('')
+    if (extOf(path) === 'ass') { setSubtitles(path); setSubSource('file'); return }
+    try {
+      const { cues } = await window.toolbox.tools.invoke('editor.readSrt', { path })
+      setSubtitles(path); setTrackCues(cues); setTrackLabel(baseName(path)); setSubSource('track')
+    } catch (e) { setSubMsg(speechErr(e)) }
+  }
+  /** 逐个片段识别：结果挂在片段上，导出时跟随每个版本的片段顺序 */
+  async function asrClips() {
+    setAsrBusy(true); setSubMsg('')
+    let failed = 0
+    for (const c of asrTargets) {
+      updClip(c.id, { asr: 'busy' })
+      try {
+        const r = await window.toolbox.tools.invoke('editor.asr', { source: c.path, start: c.start || undefined, duration: c.duration || undefined })
+        updClip(c.id, { cues: r.cues, asr: undefined })
+      } catch (e) {
+        updClip(c.id, { asr: 'error' })
+        failed++
+        if (speech.report(e)) { setSubMsg(speechErr(e)); break }
+        setSubMsg(`${baseName(c.path)}：${speechErr(e)}`)
+      }
+    }
+    if (failed < asrTargets.length) setSubSource('clips')
+    setAsrBusy(false)
+  }
+  /** 识别指定文件（如整段口播音频）→ 整片字幕 */
+  async function asrFile(path: string) {
+    setAsrBusy(true); setSubMsg('')
+    try {
+      const r = await window.toolbox.tools.invoke('editor.asr', { source: path })
+      setTrackCues(r.cues); setTrackLabel(`AI 识别 · ${baseName(path)}`); setSubSource('track')
+    } catch (e) { speech.report(e); setSubMsg(speechErr(e)) } finally { setAsrBusy(false) }
+  }
+  const currentCues = (): Cue[] =>
+    subSource === 'clips' ? offsetClipCues(valid.map((c) => c.cues ?? null), valid.map((c) => ({ start: c.start, duration: used(c) })), valid.map((_, i) => i)) : trackCues ?? []
+  async function exportSrt() {
+    try {
+      const { path } = await window.toolbox.tools.invoke('editor.saveSrt', { cues: currentCues(), name: subSource === 'clips' ? '片段字幕' : '字幕' })
+      setSubMsg(`已导出：${path}`)
+      void window.toolbox.files.showInFolder(path)
+    } catch (e) { setSubMsg(speechErr(e)) }
+  }
+  const clearSubs = () => { setSubtitles(undefined); setTrackCues(null); setClips((x) => x.map((c) => ({ ...c, cues: undefined, asr: undefined }))); setSubMsg('') }
+  const onVoiceSubs = (c: Cue[] | null) => {
+    if (c) { setTrackCues(c); setTrackLabel('配音文案'); setSubSource('track') }
+    else if (trackLabel === '配音文案') setTrackCues(null)
+  }
+  const introDur = used(intro)
+  const useVo = !!(vo.enabled && vo.result)
+
   async function run() {
     setBusy(true); setErr(''); setProgress({ value: 0, note: '准备中…' })
     try {
       const r = await window.toolbox.tools.invoke('editor.batchMix', {
         clips: valid.map(toInput), intro: intro && toInput(intro), outro: outro && toInput(outro),
-        bgms, bgmVolume: params.bgmVolume, keepOriginalAudio: params.keepOriginalAudio, subtitles,
+        bgms, keepOriginalAudio: params.keepOriginalAudio,
+        // 有配音且 BGM 音量为默认值时交给插件自动降到 0.2
+        bgmVolume: useVo && params.bgmVolume === DEFAULTS.bgmVolume ? undefined : params.bgmVolume,
+        subtitles: subSource === 'file' ? subtitles : undefined,
+        subtitleCues: subSource === 'track' && trackCues?.length ? trackCues : undefined,
+        clipCues: subSource === 'clips' && clipCuesOn ? valid.map((c) => c.cues ?? null) : undefined,
+        voiceover: useVo ? vo.result!.path : undefined, voiceoverMode: useVo ? vo.mode : undefined, voiceoverVolume: useVo ? vo.volume : undefined,
         subtitleStyles: params.styles, ratio: params.ratio, fit: params.fit, variants: params.variants,
         coverAt: params.coverAt, imageSeconds: params.imageSeconds, outDir: params.outDir ?? undefined, taskId: TASK,
       })
@@ -144,19 +220,69 @@ export function EditorPage() {
                   <DropZone kind="audio" onFiles={(p) => setBgms((b) => [...b, ...p.filter((x) => !b.includes(x))])} className="py-2 text-center text-xs text-zinc-400">+ 添加音乐</DropZone>
                 </div>
               </div>
-              <div>
-                <SectionTitle icon={<Subtitles size={15} />}>字幕</SectionTitle>
-                {subtitles ? (
-                  <div className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-3 py-1.5 text-xs">
-                    <Subtitles size={12} className="shrink-0 text-brand-2" /><span className="truncate">{baseName(subtitles)}</span>
-                    <button className="ml-auto text-zinc-500 hover:text-red-400" onClick={() => setSubtitles(undefined)}><X size={13} /></button>
-                  </div>
-                ) : (
-                  <DropZone kind="subtitle" multiple={false} onFiles={(p) => setSubtitles(p[0])} className="py-2 text-center text-xs text-zinc-400">+ 导入 SRT / ASS</DropZone>
-                )}
-              </div>
             </Card>
           </div>
+
+          <Card className="space-y-3">
+            <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={clearSubs}>清空字幕</button>}>
+              字幕 <span className="text-xs font-normal text-zinc-500">导入 SRT / ASS，或 AI 识别后逐条修改</span>
+            </SectionTitle>
+            {speech.unconfigured && <SpeechNotice />}
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="ghost" className="!py-2 text-xs" disabled={asrBusy || !asrTargets.length || speech.unconfigured} onClick={asrClips}
+                title={asrTargets.length ? '逐个识别有音轨的片段，字幕跟随片段顺序' : '没有带音轨的片段'}>
+                {asrBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}AI 识别字幕 · 逐个片段
+                {speech.cloud && asrTargets.length > 0 && <span className="text-zinc-500">（约 {asrCredits} 积分）</span>}
+              </Button>
+              <DropZone kind="video" multiple={false} onFiles={(p) => !asrBusy && !speech.unconfigured && asrFile(p[0])} title="选择要识别的视频 / 音频"
+                className={clsx('px-3 py-2 text-xs text-zinc-300', (asrBusy || speech.unconfigured) && 'pointer-events-none opacity-50')}>
+                <span className="flex items-center gap-1.5"><Mic size={14} />AI 识别 · 指定文件</span>
+              </DropZone>
+              <DropZone kind="subtitle" multiple={false} onFiles={(p) => importSubtitle(p[0])} className="px-3 py-2 text-xs text-zinc-300">
+                <span className="flex items-center gap-1.5"><Plus size={14} />导入 SRT / ASS</span>
+              </DropZone>
+              {hasSubs && subSource !== 'file' && <Button variant="ghost" className="ml-auto !py-2 text-xs" onClick={exportSrt}><Download size={14} />导出 SRT</Button>}
+            </div>
+            {clipCuesOn && !!trackCues?.length && (
+              <Segmented value={subSource === 'file' ? 'track' : subSource} onChange={setSubSource}
+                options={[{ value: 'clips', label: '按片段字幕（跟随混剪顺序）' }, { value: 'track', label: `整片字幕 · ${trackLabel}` }]} />
+            )}
+            {subSource === 'file' && subtitles && (
+              <div className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-3 py-1.5 text-xs">
+                <Subtitles size={12} className="shrink-0 text-brand-2" /><span className="truncate">{baseName(subtitles)}</span>
+                <span className="text-zinc-500">ASS 字幕原样使用，不支持在此编辑</span>
+                <button className="ml-auto text-zinc-500 hover:text-red-400" onClick={() => { setSubtitles(undefined); setSubSource('track') }}><X size={13} /></button>
+              </div>
+            )}
+            {subSource === 'track' && trackCues && (
+              <div className="rounded-xl border border-line bg-black/10 p-2">
+                <p className="mb-1.5 px-1 text-[11px] text-zinc-500">{trackLabel} · {trackCues.length} 条 · 时间相对正片开头（片头之后）</p>
+                <CueList cues={trackCues} onChange={setTrackCues} />
+              </div>
+            )}
+            {subSource === 'clips' && (clipCuesOn || asrBusy) && (
+              <div className="space-y-2">
+                {valid.filter((c) => c.cues || c.asr).map((c) => (
+                  <div key={c.id} className="rounded-xl border border-line bg-black/10 p-2">
+                    <p className="mb-1.5 flex items-center gap-2 px-1 text-[11px] text-zinc-400">
+                      <span className="rounded bg-white/5 px-1.5 tabular-nums">片段 {valid.indexOf(c) + 1}</span><span className="truncate">{baseName(c.path)}</span>
+                      {c.asr === 'busy' && <Loader2 size={12} className="animate-spin text-brand-2" />}
+                      {c.asr === 'error' && <span className="text-red-400">识别失败</span>}
+                      {c.cues && <span className="ml-auto text-zinc-500">{c.cues.length} 条 · 素材内时间</span>}
+                    </p>
+                    {c.cues && <CueList cues={c.cues} onChange={(cues) => updClip(c.id, { cues })} />}
+                  </div>
+                ))}
+              </div>
+            )}
+            {!hasSubs && !asrBusy && <p className="text-[11px] text-zinc-500">还没有字幕。AI 识别会把每个片段的字幕挂在片段上，打乱顺序混剪时字幕跟着片段走。</p>}
+            {subMsg && <p className="break-all text-[11px] text-zinc-400">{subMsg}</p>}
+          </Card>
+
+          <Card>
+            <SectionTitle icon={<Mic size={15} />}>AI 配音 <span className="text-xs font-normal text-zinc-500">文案转语音，替换原声或与 BGM 混音</span></SectionTitle>
+            <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} />
+          </Card>
 
           <AnimatePresence>
             {results.length > 0 && (
@@ -198,7 +324,7 @@ export function EditorPage() {
               <Segmented value={params.fit} onChange={(v) => set('fit', v)} options={[{ value: 'blur', label: '模糊背景' }, { value: 'crop', label: '裁切' }, { value: 'pad', label: '留黑边' }]} />
             </Field>
             <Field label="字幕样式" hint={params.styles.length > 1 ? '多选：按版本轮换' : '可多选'}>
-              <div className={clsx('grid grid-cols-3 gap-2', !subtitles && 'opacity-60')}>
+              <div className={clsx('grid grid-cols-3 gap-2', !hasSubs && 'opacity-60')}>
                 {styles.map((s) => {
                   const on = params.styles.includes(s.id)
                   return (
@@ -212,7 +338,7 @@ export function EditorPage() {
                   )
                 })}
               </div>
-              {!subtitles && <p className="mt-1.5 text-[11px] text-zinc-500">导入字幕文件后生效</p>}
+              {!hasSubs && <p className="mt-1.5 text-[11px] text-zinc-500">导入或 AI 识别字幕后生效</p>}
             </Field>
             <Field label="混剪版本数" hint={`${params.variants} 个`}>
               <input type="range" min={1} max={20} value={params.variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-violet-500" />
@@ -279,6 +405,7 @@ function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: {
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-[11px] tabular-nums text-zinc-500">{i?.isImage ? '图片' : fmtDur(i?.duration)} · {i?.width}×{i?.height}{i && !i.isImage && !i.hasAudio && <span className="ml-1 text-amber-400/80">无音轨</span>}</span>
             <TrimInputs clip={clip} onChange={onChange} imageSeconds={imageSeconds} />
+            {clip.cues && <span className="rounded bg-brand-2/10 px-1.5 py-0.5 text-[10px] text-cyan-300">字幕 {clip.cues.length} 条</span>}
           </div>
         )}
       </div>

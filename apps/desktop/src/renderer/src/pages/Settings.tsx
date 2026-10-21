@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
 import { ModelSettings } from '../components/ModelSettings'
 import type { Settings, AgentStatusInfo } from '../../../preload'
+import { SpeechSettingsCard } from '../components/SpeechSettings'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -156,6 +157,8 @@ export function SettingsPage() {
           </div>
         )}
       </Card>
+
+      <SpeechSettingsCard />
     </div>
   )
 }
