@@ -13,7 +13,7 @@ export { LeadStore, scoreIntent, leadsToCsv, runKeywordScan }
 export type { Lead, LeadStatus, KeywordTask, ScanResult }
 export { setBrowserHost } from './browser/host'
 export { getBrowserRules } from './browser/rules'
-export type { ActionResult, BrowserHost, DraftTarget, NavigateTo } from './browser/types'
+export type { ActionResult, BrowserHost, CapturedData, DraftTarget, NavigateTo, PageSnapshot } from './browser/types'
 
 export interface DouyinAccount { openId: string; nickname: string | null; avatar: string | null; status: 'active' | 'expired' | 'revoked'; scope: string | null; expiresAt: number; createdAt: number }
 

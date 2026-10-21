@@ -271,7 +271,7 @@ export class AutoRunner {
       if (c.isMine || items.some((i) => i.target.cid === c.cid)) continue
       const it = await intent(c.text, profile.industry, this.ctx)
       if (it.score < s.replyMinScore) continue
-      const target = { kind: 'reply' as const, awemeId: v.awemeId, cid: c.cid, userId: c.userId }
+      const target = { kind: 'reply' as const, awemeId: v.awemeId, cid: c.cid, userId: c.userId, hint: { user: c.user, text: c.text } }
       const text = await this.draft({ target, profile, video: v, comment: c })
       if (!text) continue
       this.queue.add({ target, text, video, comment: { cid: c.cid, user: c.user, userId: c.userId, text: c.text, ipLocation: c.ipLocation }, score: it.score, reason: it.reason })

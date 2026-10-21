@@ -17,5 +17,11 @@ test('浏览器识别规则需登录、带版本和完整选择器分组', async
   assert.ok(rules.comments.replyButton.length && rules.comments.replyInput.length && rules.comments.replySubmit.length)
   assert.ok(rules.search.videoLink.length)
   assert.ok(rules.actions.dmConversation.length && rules.actions.dmActivePeer.length)
+  // 抖音评论 / 私信框是富文本编辑器，规则须覆盖 contenteditable，且通用兜底排在最后
+  for (const key of [rules.comments.input, rules.comments.replyInput, rules.actions.dmInput]) {
+    assert.ok(key.some((s: string) => s.includes('public-DraftEditor-content')))
+    assert.equal(key.at(-1), '[contenteditable="true"]')
+  }
+  assert.notEqual(rules.version, '2026-10-22.1', '改规则须递增 version')
   await app.close()
 })

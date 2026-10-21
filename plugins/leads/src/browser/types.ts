@@ -42,6 +42,15 @@ export interface InboxItem {
   time?: number
 }
 
+/** 主进程从页面自身网络响应里读到的数据（douyin-capture.ts），与 DOM 快照合并；读不到的字段留空 */
+export interface CapturedData {
+  loggedIn?: boolean
+  video?: PageVideo
+  comments: PageComment[]
+  inbox: InboxItem[]
+  at: number
+}
+
 /** 当前抖音窗口里已渲染内容的只读快照 */
 export interface PageSnapshot {
   kind: PageKind
@@ -64,6 +73,8 @@ export interface DraftTarget {
   awemeId?: string
   cid?: string
   userId?: string
+  /** reply 定位兜底：网络读到的 cid 页面元素上不一定有，页面端按昵称 + 正文匹配评论 */
+  hint?: { user?: string; text?: string }
 }
 
 export type ActionFailure = 'not-found' | 'not-logged-in' | 'captcha' | 'blocked' | 'error'
@@ -93,6 +104,8 @@ export interface BrowserHost {
   navigate(to: NavigateTo): Promise<ActionResult>
   /** 推荐流 / 搜索结果切到下一个视频 */
   next(): Promise<ActionResult>
+  /** 导出当前页结构骨架（校准选择器用，不含 cookie），返回本机文件路径 */
+  diagnose(): Promise<{ file: string }>
 }
 
 /** 商户画像：相关度打分和起草都用它（来自设置 industry 与获客页填写的关键词、城市） */
