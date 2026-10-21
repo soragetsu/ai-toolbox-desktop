@@ -8,9 +8,10 @@
 
 | 分支 | 负责范围 | 状态 |
 | --- | --- | --- |
-| `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
-| `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 进行中 |
-| `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 进行中 |
+| `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 已合并（#9） |
+| `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 已合并（#10） |
+| `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
+| `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
