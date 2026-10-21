@@ -2,9 +2,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import { DEFAULT_GRSAI_IMAGE_MODEL, ratioOf, type GrsaiImageSize } from './grsai-models'
+import { GRSAI_SETTINGS_HINT, GrsaiError, grsaiDirectOf, grsaiImageBody, localTaskId, mapState, type GrsaiDirectClient } from './grsai-direct'
 
 /**
- * grsai 通道（AI 生图 / 生视频默认）：桌面端不直接调 grsai，全部经 server 中转（鉴权 + 扣积分，Key 只在 server）。
+ * grsai 通道（AI 生图 / 生视频默认）：默认经 server 中转（鉴权 + 扣积分，Key 只在 server）；
+ * 设置里选了「使用自己的 grsai Key」时改为主进程直连 grsai（见 grsai-direct.ts，不扣积分，离线体验模式可用）。
  *   生图：POST /v1/grsai/image/submit → 轮询 /v1/grsai/image/status → 下载 urls
  *   生视频：POST /v1/video/submit → 轮询 /v1/video/status → 下载 videoUrl（见 video.ts generateViaCloud）
  * grsai 的结果链接是临时地址，完成后立即下载到 dataDir/assets/<任务ID>/ 并写 meta.json。
@@ -42,8 +44,15 @@ export async function writeMeta(dir: string, meta: Record<string, unknown>) {
 }
 
 /** 轮询 server 中转的任务状态；网络抖动时容忍连续若干次失败 */
-export async function pollCloud<T extends { status: string; progress?: number; error?: string }>(
+export function pollCloud<T extends { status: string; progress?: number; error?: string }>(
   ctx: PluginContext, path: string, taskId: string, onTick: (s: T, elapsed: number) => void, opts: { pollMs: number; timeoutMs: number },
+): Promise<T> {
+  return pollStatus(async () => (await ctx.cloud(path, { taskId })) as T, onTick, opts)
+}
+
+/** 轮询到 succeeded / failed；Key 无效、余额不足等不可重试的错误立即抛出 */
+export async function pollStatus<T extends { status: string; progress?: number; error?: string }>(
+  get: () => Promise<T>, onTick: (s: T, elapsed: number) => void, opts: { pollMs: number; timeoutMs: number },
 ): Promise<T> {
   const t0 = Date.now()
   let errors = 0
@@ -51,10 +60,10 @@ export async function pollCloud<T extends { status: string; progress?: number; e
     if (Date.now() - t0 > opts.timeoutMs) throw new Error('云端生成超时')
     let s: T
     try {
-      s = (await ctx.cloud(path, { taskId })) as T
+      s = await get()
       errors = 0
     } catch (e) {
-      if (++errors >= 5 || /\b40[0-4]\b/.test(String((e as any)?.message))) throw e
+      if (++errors >= 5 || (e as any)?.fatal || /\b40[0-4]\b/.test(String((e as any)?.message))) throw e
       await new Promise((r) => setTimeout(r, opts.pollMs))
       continue
     }
@@ -81,31 +90,83 @@ export interface GrsaiImageInput {
 
 export interface GrsaiImageStatus { status: 'queued' | 'running' | 'succeeded' | 'failed'; progress?: number; urls: string[]; error?: string; done: number; total: number }
 
+/** 官方云端（server 中转）在离线体验模式下不可用：错误里提示可改用自己的 grsai Key */
+export async function cloudWithHint<T>(p: Promise<T>): Promise<T> {
+  try {
+    return await p
+  } catch (e: any) {
+    if (/离线体验模式/.test(String(e?.message))) throw new Error(`${e.message}；也可以在${GRSAI_SETTINGS_HINT}改用自己的 grsai Key（直连、不扣积分、离线可用）`)
+    throw e
+  }
+}
+
 /** grsai 生图：提交 → 轮询 → 下载到 dataDir/assets/<任务ID>/ + meta.json，返回本地图片路径 */
 export async function generateImagesViaGrsai(input: GrsaiImageInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 2000) {
   const model = input.model || DEFAULT_GRSAI_IMAGE_MODEL
   const ratio = input.ratio || ratioOf(input.width, input.height)
   const count = Math.max(1, Math.min(8, Math.round(input.count ?? 1)))
+  const direct = grsaiDirectOf(ctx)
   onProgress(0, '提交任务')
   const images = await Promise.all((input.images ?? []).filter(Boolean).map(toDataUrl))
-  const sub = (await ctx.cloud('/v1/grsai/image/submit', {
-    prompt: input.prompt, negative: input.negative, model, ratio, size: input.size, images: images.length ? images : undefined, count,
-  })) as { taskId: string; count: number }
-  if (!sub?.taskId) throw new Error('云端未返回任务 ID')
-  const s = await pollCloud<GrsaiImageStatus>(ctx, '/v1/grsai/image/status', sub.taskId, (st, ms) => {
+  const req = { prompt: input.prompt, negative: input.negative, model, ratio, size: input.size, images: images.length ? images : undefined, count }
+  let taskId: string
+  let get: () => Promise<GrsaiImageStatus>
+  if (direct) {
+    const sub = await submitImagesDirect(direct, req, count)
+    taskId = sub.taskId
+    get = sub.status
+  } else {
+    const sub = (await cloudWithHint(ctx.cloud('/v1/grsai/image/submit', req))) as { taskId: string; count: number }
+    if (!sub?.taskId) throw new Error('云端未返回任务 ID')
+    taskId = sub.taskId
+    get = async () => (await ctx.cloud('/v1/grsai/image/status', { taskId })) as GrsaiImageStatus
+  }
+  const s = await pollStatus<GrsaiImageStatus>(get, (st, ms) => {
     // grsai 有进度时用它，否则按时间估算（单张约 10~40 秒）
     const est = 0.9 * (1 - Math.exp(-ms / 25_000))
     onProgress(Math.min(0.95, 0.03 + 0.92 * Math.max(st.progress ?? 0, est)), st.total > 1 ? `生成中 ${st.done}/${st.total}` : '生成中')
   }, { pollMs, timeoutMs: 15 * 60_000 })
   if (s.status === 'failed') throw new Error(`grsai 生图失败：${s.error ?? '未知原因'}`)
   onProgress(0.97, '下载结果')
-  const dir = join(ctx.dataDir, 'assets', sub.taskId)
+  const dir = join(ctx.dataDir, 'assets', taskId)
   const files = await downloadResults(s.urls, dir, 'image', '.png')
   await writeMeta(dir, {
     prompt: input.prompt, negative: input.negative, width: input.width, height: input.height, ratio, size: input.size, count: files.length,
-    seed: input.seed, model, mode: 'grsai', provider: 'grsai', taskId: sub.taskId, refImages: input.images?.length ? input.images : undefined,
+    seed: input.seed, model, mode: 'grsai', provider: 'grsai', taskId, refImages: input.images?.length ? input.images : undefined,
+    ...(direct ? { channel: 'own-key' } : {}),
     ...(s.error ? { partialError: s.error } : {}),
   })
   onProgress(1, '完成')
-  return { images: files, taskId: sub.taskId, model }
+  return { images: files, taskId, model }
+}
+
+/** 直连：每张图一个 grsai 任务（与 server 中转一致），聚合成一个本地任务；部分提交失败时继续，全部失败才报错 */
+async function submitImagesDirect(client: GrsaiDirectClient, req: Parameters<typeof grsaiImageBody>[0], count: number) {
+  const body = grsaiImageBody(req)
+  const settled = await Promise.allSettled(Array.from({ length: count }, () => client.submit(body)))
+  const subs: { id: string; done: boolean; ok?: boolean; urls: string[]; progress?: number; error?: string }[] = []
+  let lastErr: unknown
+  for (const r of settled) {
+    if (r.status === 'rejected') { lastErr = r.reason; continue }
+    const m = mapState(r.value)
+    if (!r.value.id || m.status === 'failed') { lastErr = new GrsaiError(`grsai 拒绝生成：${m.error ?? '未返回任务 ID'}`); continue }
+    subs.push({ id: r.value.id, done: m.status === 'succeeded', ok: m.status === 'succeeded' || undefined, urls: m.urls, progress: m.progress })
+  }
+  if (!subs.length) throw lastErr instanceof Error ? lastErr : new Error('grsai 提交失败')
+  const submitErr = subs.length < count && lastErr ? String((lastErr as any)?.message ?? lastErr) : undefined
+  const status = async (): Promise<GrsaiImageStatus> => {
+    await Promise.all(subs.filter((x) => !x.done).map(async (x) => {
+      const m = mapState(await client.result(x.id))
+      x.progress = m.progress
+      if (m.status === 'running') return
+      Object.assign(x, { done: true, ok: m.status === 'succeeded', urls: m.urls, error: m.error })
+    }))
+    const total = subs.length
+    const done = subs.filter((x) => x.done).length
+    if (done < total) return { status: 'running', progress: subs.reduce((a, x) => a + (x.done ? 1 : x.progress ?? 0), 0) / total, urls: [], done, total }
+    const urls = subs.flatMap((x) => (x.ok ? x.urls : []))
+    const error = subs.find((x) => x.error)?.error ?? submitErr
+    return urls.length ? { status: 'succeeded', progress: 1, urls, error, done: total, total } : { status: 'failed', error: error ?? '生成失败', urls: [], done: total, total }
+  }
+  return { taskId: localTaskId('gi'), status }
 }

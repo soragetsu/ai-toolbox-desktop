@@ -145,3 +145,29 @@ export function sanitizeSpeech(patch: unknown, current: Record<string, unknown>)
   if (typeof p.defaultSpeed === 'number' && Number.isFinite(p.defaultSpeed)) out.defaultSpeed = Math.max(0.5, Math.min(2, p.defaultSpeed))
   return out
 }
+
+/** 生图 / 生视频 · grsai：settings['image.grsai']，不含 Key（Key 见 grsai.ts，走 grsai:save） */
+export interface GrsaiPrefs {
+  /** cloud=官方云端（经 server 中转扣积分）；own=使用自己的 grsai Key 直连 */
+  mode: 'cloud' | 'own'
+  /** global=https://grsaiapi.com；cn=https://grsai.dakka.com.cn；custom=自定义 baseUrl */
+  node: 'global' | 'cn' | 'custom'
+  baseUrl?: string
+}
+
+export const DEFAULT_GRSAI: GrsaiPrefs = { mode: 'cloud', node: 'global' }
+
+export function grsaiOf(s: Record<string, unknown>): GrsaiPrefs {
+  return { ...DEFAULT_GRSAI, ...(s['image.grsai'] as Partial<GrsaiPrefs> | undefined) }
+}
+
+/** 规整 image.grsai 输入（与当前值合并；丢弃 Key） */
+export function sanitizeGrsai(patch: unknown, current: Record<string, unknown>): GrsaiPrefs {
+  const out = grsaiOf(current)
+  if (!patch || typeof patch !== 'object') return out
+  const p = patch as Record<string, unknown>
+  if (p.mode === 'cloud' || p.mode === 'own') out.mode = p.mode
+  if (p.node === 'global' || p.node === 'cn' || p.node === 'custom') out.node = p.node
+  if (typeof p.baseUrl === 'string') out.baseUrl = trimUrl(p.baseUrl) || undefined
+  return out
+}

@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { ChevronDown, Clapperboard, Cpu, FolderOpen, ImagePlus, Loader2, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { Button, Card, Chip, EmptyState, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
 import { DropZone, errMsg, Field, mediaUrl, ProgressBar, Segmented, useTaskProgress, VideoModal } from '../components/media'
+import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 
 type Ratio = '16:9' | '9:16' | '1:1'
 /** grsai：云端模型（默认）；comfy：本地 / 自建 ComfyUI 跑 Wan（高级） */
@@ -35,6 +36,8 @@ export function VideoPage() {
   const [err, setErr] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [progress, setProgress] = useTaskProgress(TASK)
+  const grsaiSettings = useGrsaiSettings()
+  const own = grsaiSettings.ownActive
   const setResults = (f: (r: Result[]) => Result[]) => setResultsRaw((r) => { const n = f(r).slice(0, 60); localStorage.setItem('video.results', JSON.stringify(n)); return n })
 
   const mode = image ? 'i2v' : 't2v'
@@ -97,7 +100,7 @@ export function VideoPage() {
           </Field>
 
           {grsai && gModels.length > 0 && (
-            <Field label="模型" hint="按条扣积分">
+            <Field label="模型" hint={own ? '自己的 grsai Key · 不扣积分' : '按条扣积分'}>
               <div className="space-y-1.5">
                 {gModels.map((m) => <ModelOption key={m.id} on={gcur?.id === m.id} name={m.name} desc={m.desc} onClick={() => setGModel(m.id)} />)}
               </div>
@@ -132,10 +135,11 @@ export function VideoPage() {
             </AnimatePresence>
           </div>
 
+          {grsai && <GrsaiHint s={grsaiSettings} />}
           <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
           <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
             {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}{busy ? '生成中…' : '生成视频'}
-            {!busy && <span className="font-normal opacity-60">· {grsai ? 'grsai · 按条扣积分' : '本地显卡 · 不扣积分'}</span>}
+            {!busy && <span className="font-normal opacity-60">· {grsai ? (own ? '自己的 grsai Key · 不扣积分' : 'grsai · 按条扣积分') : '本地显卡 · 不扣积分'}</span>}
           </Button>
           {err && <Notice tone="error"><span className="select-text whitespace-pre-wrap break-all">{err.slice(0, 500)}</span></Notice>}
         </Card>

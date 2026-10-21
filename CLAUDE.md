@@ -17,6 +17,7 @@
 | `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 已合并（#13） |
 | `feat/leads-window` | 获客浏览器 v2 · W：独立抖音窗口 + 悬浮助手面板：`main/douyin-browser.ts`、`main/douyin-panel.ts`、`preload/index.ts` 的 douyinView、`App.tsx` 的 `#/float/*`、`pages/leads/FloatPanel.tsx`、`AssistMode.tsx` / `AutoMode.tsx`；见 docs/LEADS-BROWSER-V2-SPLIT.md | 已合并（随 feat/leads-browser-v2），待真机联调 |
 | `feat/leads-capture` | 获客浏览器 v2 · R：网络数据识别 + 诊断导出 + 选择器校准：`main/douyin-capture.ts`、`preload/douyin-view.ts`、`browser/rules.ts`、`/v1/leads/browser-rules` | 已合并（随 feat/leads-browser-v2），待真机联调 |
+| `feat/grsai-byok` | 生图 / 生视频「使用自己的 grsai Key」直连：`plugins/image`（`grsai-direct.ts` 等）、`main/grsai.ts`、设置页「生图 / 生视频 · grsai」分区（`components/GrsaiSettings.tsx`）、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

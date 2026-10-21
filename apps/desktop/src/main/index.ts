@@ -15,6 +15,7 @@ import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './asse
 import { mediaScheme, registerMediaHandlers } from './media'
 import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
+import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
@@ -102,6 +103,8 @@ async function initCore() {
   }
   // 剪辑 · 语音：插件读取时实时带上解密后的 Key（只在主进程内存）
   bindSpeechSettings(ctx.settings, () => userSettings)
+  // 生图 / 生视频 · grsai 自有 Key：同上，直连 grsai 时插件从这里取 Key
+  bindGrsaiSettings(ctx.settings, () => userSettings)
   // Agent 内核：默认直连 DeepSeek（经云端中转）。
   // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
   // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
@@ -168,6 +171,7 @@ ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
 })
 registerLlmIpc(llmHost)
 registerSpeechIpc(llmHost)
+registerGrsaiIpc(llmHost)
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
 ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
   const base = (url || userSettings.cloudUrl).replace(/\/+$/, '')
