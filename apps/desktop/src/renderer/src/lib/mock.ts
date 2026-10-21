@@ -139,7 +139,11 @@ export function installMock() {
         throw new Error(`浏览器预览模式不支持 ${name}`)
       },
     },
-    douyinView: { setBounds: async () => {} },
+    douyinView: {
+      state: async () => ({ open: true, docked: true, collapsed: false }),
+      onState: () => () => {},
+      dock: async () => {}, collapse: async () => {}, dragStart: () => {}, drag: () => {},
+    },
     agent: {
       async chat(messages: any[], onEvent: (e: any) => void) {
         if (localMode) {
@@ -343,6 +347,7 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.browser.fill': async (i) => { browserStats.filled[i.target.kind as keyof typeof browserStats.filled]++; return { result: { ok: true }, stats: browserStats } },
     'leads.browser.inbox': async () => ({ added: 1, leads: [] }),
     'leads.browser.stats': async () => ({ stats: browserStats, profile: browserProfile }),
+    'leads.browser.diagnose': async () => ({ file: 'C:\\Users\\预览\\Downloads\\douyin-diagnose-preview.json' }),
     ...leadsAutoMock(sleep),
   }
 }

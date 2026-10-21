@@ -15,6 +15,8 @@ body {
 }
 html[data-native-glass]:not([data-theme='graphite']), html[data-native-glass]:not([data-theme='graphite']) body, html[data-native-glass]:not([data-theme='graphite']) #root { background: transparent; }
 html[data-native-glass]:not([data-theme='graphite']) .wall { display: none; }
+/* 悬浮小窗（#/float/*）是透明窗口，只画面板本身 */
+html[data-float], html[data-float] body, html[data-float] #root { background: transparent; }
 .drag { -webkit-app-region: drag; }
 .no-drag { -webkit-app-region: no-drag; }
 textarea, input { @apply select-text; }

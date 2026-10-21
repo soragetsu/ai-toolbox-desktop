@@ -70,6 +70,13 @@ export interface AgentStatusInfo {
   model?: { provider: string; model: string; custom: boolean }
 }
 
+export interface DouyinPanelState {
+  /** 抖音工作台是否打开 */
+  open: boolean
+  docked: boolean
+  collapsed: boolean
+}
+
 export interface Asset {
   path: string
   name: string
@@ -101,8 +108,21 @@ const api = {
     list: () => ipcRenderer.invoke('tools:list'),
     invoke: (name: string, input: unknown) => ipcRenderer.invoke('tools:invoke', name, input),
   },
+  /** 抖音工作台的悬浮助手面板（见 main/douyin-panel.ts）；打开 / 关闭工作台走工具 leads.browser.open / close */
   douyinView: {
-    setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('douyin-browser:bounds', bounds),
+    state: (): Promise<DouyinPanelState> => ipcRenderer.invoke('douyin-panel:state'),
+    onState(cb: (s: DouyinPanelState) => void) {
+      const l = (_: unknown, s: DouyinPanelState) => cb(s)
+      ipcRenderer.on('douyin-panel:state', l)
+      return () => { ipcRenderer.removeListener('douyin-panel:state', l) }
+    },
+    /** 贴回抖音窗口右侧 */
+    dock: () => ipcRenderer.invoke('douyin-panel:dock'),
+    /** 收起成小圆点 / 展开 */
+    collapse: (collapsed: boolean) => ipcRenderer.invoke('douyin-panel:collapse', collapsed),
+    /** 拖动面板：开始拖动即脱离贴靠；dx / dy 为相对按下位置的屏幕偏移 */
+    dragStart: () => ipcRenderer.send('douyin-panel:drag-start'),
+    drag: (dx: number, dy: number) => ipcRenderer.send('douyin-panel:drag', dx, dy),
   },
   agent: {
     chat(messages: unknown[], onEvent: (e: any) => void) {

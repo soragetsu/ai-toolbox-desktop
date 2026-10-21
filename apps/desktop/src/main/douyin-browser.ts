@@ -1,8 +1,10 @@
-import { WebContentsView, app, ipcMain, session, shell, type BrowserWindow } from 'electron'
+import { BrowserWindow, app, ipcMain, screen, session, shell } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { attachCapture, mergeSnapshot, type DouyinCapture } from './douyin-capture'
+import { createDouyinPanel, registerDouyinPanelIpc, type DouyinPanel, type PanelPrefs, type PanelState } from './douyin-panel'
 import { getBrowserRules, setBrowserHost, type ActionResult, type BrowserHost, type DraftTarget, type NavigateTo } from '@toolbox/plugin-leads'
 
 const HOME = 'https://www.douyin.com/'
@@ -25,19 +27,47 @@ const errorText = (error: unknown) => error instanceof Error ? error.message : S
 /** 去掉 Electron 与应用名（可能含空格、中文）标记，还原成标准 Chrome UA，否则抖音登录风控会报"操作繁忙" */
 const chromeUserAgent = (ua: string) => ua.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?(?=Chrome\/)/, '(KHTML, like Gecko) ')
 
-export function registerDouyinBrowser(win: BrowserWindow) {
+const WINDOW_FILE = 'douyin-window.json'
+type WindowPrefs = { bounds?: Electron.Rectangle; maximized?: boolean; panel?: PanelPrefs }
+
+function readPrefs(): WindowPrefs {
+  try { return JSON.parse(readFileSync(join(app.getPath('userData'), WINDOW_FILE), 'utf8')) } catch { return {} }
+}
+function writePrefs(prefs: WindowPrefs) {
+  try { writeFileSync(join(app.getPath('userData'), WINDOW_FILE), JSON.stringify(prefs)) } catch {}
+}
+/** 上次的位置只在仍落在某块屏幕工作区内时沿用（拔掉副屏后不会开到屏幕外） */
+const onScreen = (b: Electron.Rectangle) => screen.getAllDisplays().some(({ workArea: a }) =>
+  b.x < a.x + a.width - 100 && b.x + b.width > a.x + 100 && b.y >= a.y - 20 && b.y < a.y + a.height - 100)
+
+export function registerDouyinBrowser(main: BrowserWindow) {
   const douyinSession = session.fromPartition('persist:douyin')
   douyinSession.setUserAgent(chromeUserAgent(douyinSession.getUserAgent()))
-  let view: WebContentsView | undefined
+  const prefs = readPrefs()
+  const panelPrefs: PanelPrefs = { docked: true, collapsed: false, ...prefs.panel }
+  /** 「抖音工作台」独立窗口；用户关掉即销毁（登录态保存在分区里），下次 open() 重建 */
+  let win: BrowserWindow | undefined
+  let panel: DouyinPanel | undefined
   let capture: DouyinCapture | undefined
-  let visible = false
-  let bounds = { x: 0, y: 0, width: 0, height: 0 }
   /** 关键词搜索得到的视频队列，next() 依次进入；切到其他页面时清空 */
   let searchQueue: { ids: string[]; index: number } | undefined
   const pending = new Map<string, { resolve(value: any): void; reject(error: Error): void; timer: NodeJS.Timeout }>()
 
+  const live = () => Boolean(win && !win.isDestroyed() && !win.webContents.isDestroyed())
+  const panelState = (): PanelState => panel && live() ? panel.state() : { open: false, docked: panelPrefs.docked, collapsed: panelPrefs.collapsed }
+  const notify = () => {
+    const state = panelState()
+    for (const target of [main, panel?.window]) if (target && !target.isDestroyed()) target.webContents.send('douyin-panel:state', state)
+  }
+  const disposePanelIpc = registerDouyinPanelIpc(() => (live() ? panel : undefined), panelState)
+
+  const rejectPending = (reason: string) => {
+    for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error(reason)) }
+    pending.clear()
+  }
+
   const onResponse = (_event: Electron.IpcMainEvent, id: string, value: unknown) => {
-    if (!view || _event.sender !== view.webContents) return
+    if (!live() || _event.sender !== win!.webContents) return
     const item = pending.get(id)
     if (!item) return
     clearTimeout(item.timer)
@@ -46,36 +76,67 @@ export function registerDouyinBrowser(win: BrowserWindow) {
   }
   ipcMain.on('douyin-view:response', onResponse)
 
-  function ensureView() {
-    if (view && !view.webContents.isDestroyed()) return view
-    view = new WebContentsView({
+  function ensureWindow() {
+    if (win && live()) return win
+    const saved = prefs.bounds && onScreen(prefs.bounds) ? prefs.bounds : undefined
+    const created = new BrowserWindow({
+      title: '抖音工作台',
+      width: saved?.width ?? 1280,
+      height: saved?.height ?? 860,
+      ...(saved ? { x: saved.x, y: saved.y } : {}),
+      minWidth: 1000,
+      minHeight: 700,
+      backgroundColor: '#111111',
+      autoHideMenuBar: true,
+      show: false,
       webPreferences: {
         preload: join(__dirname, '../preload/douyin-view.js'),
         partition: 'persist:douyin',
         contextIsolation: true,
         sandbox: false,
         nodeIntegration: false,
+        // 托管时抖音窗口常被主窗口挡住，不能被节流，否则等待页面渲染会超时
+        backgroundThrottling: false,
       },
     })
-    view.setBackgroundColor('#111111')
-    capture = attachCapture(view.webContents)
-    view.webContents.setWindowOpenHandler(({ url }) => {
-      try { void view?.webContents.loadURL(allowedInPage(url)) } catch {}
+    win = created
+    if (prefs.maximized) created.maximize()
+    created.on('page-title-updated', (event) => event.preventDefault())
+    capture = attachCapture(created.webContents)
+    created.webContents.setWindowOpenHandler(({ url }) => {
+      try { void created.webContents.loadURL(allowedInPage(url)) } catch {}
       return { action: 'deny' }
     })
     const guard = (event: Electron.Event, url: string) => {
       try { allowedInPage(url) } catch { event.preventDefault() }
     }
-    view.webContents.on('will-navigate', guard)
-    view.webContents.on('will-redirect', guard)
-    win.contentView.addChildView(view)
-    view.setBounds(bounds)
-    return view
+    created.webContents.on('will-navigate', guard)
+    created.webContents.on('will-redirect', guard)
+    created.on('close', () => {
+      prefs.bounds = created.getNormalBounds()
+      prefs.maximized = created.isMaximized()
+      prefs.panel = { ...panelPrefs }
+      writePrefs(prefs)
+    })
+    created.on('closed', () => {
+      if (win === created) win = undefined
+      panel?.dispose()
+      panel = undefined
+      // 窗口已销毁，capture 的清理不能依赖 webContents 仍可用
+      try { capture?.dispose() } catch {}
+      capture = undefined
+      searchQueue = undefined
+      rejectPending('抖音工作台已关闭')
+      void douyinSession.flushStorageData()
+      notify()
+    })
+    panel = createDouyinPanel(created, panelPrefs, notify)
+    return created
   }
 
   function request(action: string, payload: { target?: DraftTarget; text?: string; expect?: string; timeout?: number } = {}, timeoutMs = 10_000) {
-    const active = view
-    if (!active || active.webContents.isDestroyed() || !visible) return Promise.reject(new Error('请先打开内置浏览器'))
+    const active = win
+    if (!active || !live()) return Promise.reject(new Error('请先打开抖音工作台'))
     const id = randomUUID()
     return new Promise<any>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -87,13 +148,11 @@ export function registerDouyinBrowser(win: BrowserWindow) {
     })
   }
 
-  const live = () => Boolean(visible && view && !view.webContents.isDestroyed())
-
   /** 加载页面并等目标区域渲染完才返回 */
   async function load(url: string, expect: string): Promise<ActionResult> {
-    if (!live()) return failed('error', '请先打开内置浏览器')
+    if (!live()) return failed('error', '请先打开抖音工作台')
     try {
-      await view!.webContents.loadURL(allowed(url))
+      await win!.webContents.loadURL(allowed(url))
     } catch (error) {
       // SPA 内部改写地址会让 loadURL 以 ERR_ABORTED 结束，页面其实已经在渲染
       if (!/ERR_ABORTED/.test(errorText(error))) return failed('error', errorText(error))
@@ -121,15 +180,16 @@ export function registerDouyinBrowser(win: BrowserWindow) {
 
   const host: BrowserHost = {
     async open(url = HOME) {
-      const active = ensureView()
-      visible = true
-      active.setVisible(true)
-      active.setBounds(bounds)
-      if (!active.webContents.getURL() || url !== HOME) await active.webContents.loadURL(allowed(url))
+      const target = allowed(url)
+      const active = ensureWindow()
+      if (active.isMinimized()) active.restore()
+      active.show()
+      active.focus()
+      notify()
+      if (!active.webContents.getURL() || url !== HOME) await active.webContents.loadURL(target)
     },
     async close() {
-      visible = false
-      view?.setVisible(false)
+      if (live()) win!.close()
     },
     isOpen: live,
     async extract() {
@@ -145,7 +205,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
     },
     submit: (target) => request('submit', { target }),
     async navigate(to: NavigateTo) {
-      if (!live()) return failed('error', '请先打开内置浏览器')
+      if (!live()) return failed('error', '请先打开抖音工作台')
       searchQueue = undefined
       switch (to.kind) {
         case 'feed': return load(HOME, 'feed')
@@ -163,7 +223,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
       }
     },
     async next() {
-      if (!live()) return failed('error', '请先打开内置浏览器')
+      if (!live()) return failed('error', '请先打开抖音工作台')
       if (searchQueue) {
         if (searchQueue.index + 1 >= searchQueue.ids.length) return failed('not-found', '搜索结果里的视频已看完')
         searchQueue.index++
@@ -183,20 +243,11 @@ export function registerDouyinBrowser(win: BrowserWindow) {
   }
   setBrowserHost(host)
 
-  ipcMain.handle('douyin-browser:bounds', (_event, next: typeof bounds) => {
-    bounds = {
-      x: Math.max(0, Math.round(next.x)), y: Math.max(0, Math.round(next.y)),
-      width: Math.max(0, Math.round(next.width)), height: Math.max(0, Math.round(next.height)),
-    }
-    if (visible) view?.setBounds(bounds)
-  })
-  win.on('closed', () => {
+  main.on('closed', () => {
     setBrowserHost(undefined)
-    capture?.dispose()
-    ipcMain.removeHandler('douyin-browser:bounds')
+    disposePanelIpc()
     ipcMain.removeListener('douyin-view:response', onResponse)
-    for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error('浏览器窗口已关闭')) }
-    pending.clear()
-    void douyinSession.flushStorageData()
+    if (live()) win!.close()
+    rejectPending('浏览器窗口已关闭')
   })
 }

@@ -10,6 +10,7 @@ import { VideoPage } from './pages/Video'
 import { EditorPage } from './pages/Editor'
 import { ServicePage } from './pages/Service'
 import { LeadsPage } from './pages/Leads'
+import { FloatPanel } from './pages/leads/FloatPanel'
 import { LoginPage } from './pages/Login'
 import { SettingsPage } from './pages/Settings'
 import { AccountProvider, useAccount } from './lib/account'
@@ -31,8 +32,20 @@ const pageFromHash = (): PageId => {
 }
 
 const ASSISTANT_KEY = 'toolbox:assistantOpen'
+/** #/float/*：悬浮小窗（抖音工作台旁的助手面板），透明窗口，不带侧栏与登录页 */
+const FLOAT = /^#\/?float\//.test(location.hash)
+if (FLOAT) document.documentElement.setAttribute('data-float', '')
 
 export default function App() {
+  if (FLOAT) {
+    return (
+      <MotionConfig reducedMotion="user">
+        <AppearanceProvider>
+          <FloatPanel />
+        </AppearanceProvider>
+      </MotionConfig>
+    )
+  }
   return (
     // reducedMotion="user"：系统开启“减少动态效果”时只保留透明度过渡
     <MotionConfig reducedMotion="user">

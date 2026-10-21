@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCheck, Globe, Pause, Play, ShieldAlert, Trash2, X } from 'lucide-react'
+import { CheckCheck, Pause, Play, ShieldAlert, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, CardTitle, Chip, Notice, ProgressBar, Segmented, StatusDot, Switch, inputCls } from '../../components/ui'
 import { errMsg } from '../../lib/account'
+import { OpenWorkbenchButton, useWorkbench } from './workbench'
 
 type Kind = 'comment' | 'reply' | 'dm'
 type Bucket = { comment: number; dm: number }
@@ -77,7 +78,7 @@ export function AutoMode() {
   async function confirmPicked() {
     if (!status || !picked.length) return
     const similar = picked.filter((i) => i.similar).length
-    if (!confirm(`确认发送选中的 ${picked.length} 条？\n\n将在内置浏览器里逐条填入并发送，每条间隔 ${Math.round(status.settings.gapMs / 1000)} 秒。${similar ? `\n其中 ${similar} 条与其它内容相似度过高，建议先改写。` : ''}`)) return
+    if (!confirm(`确认发送选中的 ${picked.length} 条？\n\n将在抖音工作台里逐条填入并发送，每条间隔 ${Math.round(status.settings.gapMs / 1000)} 秒。${similar ? `\n其中 ${similar} 条与其它内容相似度过高，建议先改写。` : ''}`)) return
     await run(async () => {
       const r = await invoke('leads.auto.confirm', { ids: picked.map((i) => i.id) })
       setSelected(new Set())
@@ -96,7 +97,7 @@ export function AutoMode() {
             <div className="min-w-0 flex-1">
               <div className="text-base font-semibold">浏览器托管</div>
               <p className="mt-1 text-sm leading-6 text-zinc-400">
-                软件在可见的内置浏览器里按固定节奏刷推荐流或关键词结果，识别相关视频和有意向的评论，起草观点评论、回复和私信放进待发队列。
+                软件在可见的抖音工作台窗口里按固定节奏刷推荐流或关键词结果，识别相关视频和有意向的评论，起草观点评论、回复和私信放进待发队列。
                 你审核后批量确认，软件再逐条填入并发送；每天有上限，出现异常会自动暂停。
               </p>
               <Button className="mt-4" onClick={() => setConsentOpen(true)}>了解风险并开启</Button>
@@ -131,7 +132,7 @@ export function AutoMode() {
         </div>
       )}
 
-      <BrowserPane onChange={refresh} onError={fail} />
+      <WorkbenchCard onChange={refresh} onError={fail} />
 
       <Card className="flex min-h-0 flex-1 flex-col p-4">
         <div className="mb-3 flex flex-wrap items-center gap-3">
@@ -195,44 +196,15 @@ function ConsentDialog({ consent, onClose, onAccept }: { consent: Status['consen
   )
 }
 
-/** 内置抖音窗口（B 的 WebContentsView）嵌在这里；托管的所有动作都在这个可见窗口里执行，离开本页即关闭（托管随之暂停） */
-function BrowserPane({ onChange, onError }: { onChange: () => unknown; onError: (e: unknown) => void }) {
-  const slot = useRef<HTMLDivElement>(null)
-  const [opened, setOpened] = useState(false)
-  const shown = opened
-  const sync = useCallback(() => {
-    const el = slot.current
-    if (!el || !shown) return
-    const r = el.getBoundingClientRect()
-    const onScreen = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
-    void window.toolbox.douyinView.setBounds(onScreen ? { x: r.left, y: r.top, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 })
-  }, [shown])
-  useEffect(() => {
-    if (!shown) return
-    sync()
-    const ob = new ResizeObserver(sync)
-    if (slot.current) ob.observe(slot.current)
-    window.addEventListener('resize', sync)
-    window.addEventListener('scroll', sync, true)
-    return () => { ob.disconnect(); window.removeEventListener('resize', sync); window.removeEventListener('scroll', sync, true) }
-  }, [shown, sync])
-  useEffect(() => () => {
-    void window.toolbox.douyinView.setBounds({ x: 0, y: 0, width: 0, height: 0 })
-    void invoke('leads.browser.close').catch(() => {})
-  }, [])
-  async function toggle() {
-    try {
-      if (shown) { await invoke('leads.browser.close'); setOpened(false) }
-      else { await invoke('leads.browser.open'); setOpened(true) }
-      await onChange()
-    } catch (e) { onError(e) }
-  }
+/** 托管的所有动作都在可见的「抖音工作台」窗口里执行；关掉工作台托管随之暂停 */
+function WorkbenchCard({ onChange, onError }: { onChange: () => unknown; onError: (e: unknown) => void }) {
+  const workbench = useWorkbench()
   return (
     <Card className="p-4">
-      <CardTitle extra={<Button size="sm" variant="ghost" onClick={toggle}><Globe size={13} />{shown ? '收起内置浏览器' : '打开内置浏览器'}</Button>}>内置抖音浏览器</CardTitle>
-      {shown
-        ? <div ref={slot} className="mt-3 h-[420px] overflow-hidden rounded-[16px] border border-line bg-[#111]" />
-        : <p className="mt-2 text-xs text-zinc-500">托管只在这个可见窗口里操作。首次使用请打开后扫码登录抖音。</p>}
+      <CardTitle extra={<OpenWorkbenchButton size="sm" open={workbench.open} onOpened={onChange} onError={onError} />}>
+        <span className="flex items-center gap-2">抖音工作台<Chip tone={workbench.open ? 'ok' : 'mid'} round>{workbench.open ? '已打开' : '未打开'}</Chip></span>
+      </CardTitle>
+      <p className="mt-2 text-xs text-zinc-500">托管只在抖音工作台这个独立的可见窗口里操作，关掉窗口托管会自动暂停。首次使用请打开后扫码登录抖音。</p>
     </Card>
   )
 }
@@ -249,7 +221,7 @@ function RunCard({ status, busy, run }: { status: Status; busy: boolean; run: (f
     <Card className="p-4">
       <CardTitle extra={<span className="flex items-center gap-1.5 text-xs text-zinc-400"><StatusDot tone={tone} />{status.paused ? '已暂停' : active ? PHASE_LABEL[status.phase] : '未运行'}</span>}>运行状态</CardTitle>
       <div className="mt-2 truncate text-xs text-zinc-400" title={status.activity}>{status.activity}{status.browsed ? ` · 本轮已浏览 ${status.browsed} 个` : ''}</div>
-      {!status.browserReady && <div className="mt-1 text-xs text-amber-400">请先打开内置浏览器并登录抖音</div>}
+      {!status.browserReady && <div className="mt-1 text-xs text-amber-400">请先打开抖音工作台并登录抖音</div>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Segmented inline size="sm" value={source} onChange={setSource} options={[{ value: 'feed', label: '推荐流' }, { value: 'search', label: '关键词' }]} />
         {source === 'search' && <input value={keyword} onChange={(e) => setKeyword(e.target.value)} maxLength={50} placeholder="如：防盗窗" className={clsx(inputCls, 'h-8 w-32 text-xs')} />}
