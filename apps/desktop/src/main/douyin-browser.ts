@@ -20,8 +20,12 @@ const allowedInPage = (raw: string) => {
 }
 const failed = (reason: Exclude<ActionResult, { ok: true }>['reason'], detail?: string): ActionResult => ({ ok: false, reason, detail })
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error)
+/** 去掉 Electron 与应用名（可能含空格、中文）标记，还原成标准 Chrome UA，否则抖音登录风控会报"操作繁忙" */
+const chromeUserAgent = (ua: string) => ua.replace(/ Electron\/\S+/, '').replace(/\(KHTML, like Gecko\) .*?(?=Chrome\/)/, '(KHTML, like Gecko) ')
 
 export function registerDouyinBrowser(win: BrowserWindow) {
+  const douyinSession = session.fromPartition('persist:douyin')
+  douyinSession.setUserAgent(chromeUserAgent(douyinSession.getUserAgent()))
   let view: WebContentsView | undefined
   let visible = false
   let bounds = { x: 0, y: 0, width: 0, height: 0 }
@@ -178,6 +182,6 @@ export function registerDouyinBrowser(win: BrowserWindow) {
     ipcMain.removeListener('douyin-view:response', onResponse)
     for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error('浏览器窗口已关闭')) }
     pending.clear()
-    void session.fromPartition('persist:douyin').flushStorageData()
+    void douyinSession.flushStorageData()
   })
 }
