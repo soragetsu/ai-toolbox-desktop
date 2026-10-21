@@ -19,8 +19,8 @@ const PALETTES = [
   ['#6366f1', '#a855f7', '#0f0b1f'],
 ]
 
-/** 生成一张带渐变和简单构图的 SVG 占位图 */
-export function mockImage(i: number, label: string, w = 768, h = 768) {
+/** 生成一张带渐变和简单构图的 SVG 占位图（不含文字：名称由界面在图片下方展示） */
+export function mockImage(i: number, _label: string, w = 768, h = 768) {
   const [a, b, bg] = PALETTES[i % PALETTES.length]
   const r = Math.min(w, h)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
@@ -30,7 +30,6 @@ export function mockImage(i: number, label: string, w = 768, h = 768) {
 <circle cx="${w * 0.62}" cy="${h * 0.42}" r="${r * 0.3}" fill="url(#g)"/>
 <rect x="${w * 0.14}" y="${h * 0.58}" width="${w * 0.5}" height="${h * 0.22}" rx="${r * 0.04}" fill="url(#g)" opacity=".55"/>
 <rect width="100%" height="100%" fill="url(#r)"/>
-<text x="${w * 0.08}" y="${h * 0.92}" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="${r * 0.05}" fill="#fff" opacity=".85">${label}</text>
 </svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
@@ -50,8 +49,10 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
-  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' } }
+  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
+  const q = new URLSearchParams(location.search)
+  if (q.has('native')) settings.nativeGlass = true
   // 模型提供方：预览里放一个示例（Key 只保存在内存，只返回掩码，与桌面端一致）
   const ds = LLM_PRESETS[0]
   let providers: LlmProviderConfig[] = [{ id: 'p_demo', name: ds.name, protocol: ds.protocol, baseUrl: ds.baseUrl, models: ds.models, defaultModel: ds.models[0], preset: ds.id }]
@@ -78,12 +79,15 @@ export function installMock() {
     return { images, seed }
   }
 
-  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页
-  const authSubs = new Set<(s: { loggedIn: boolean; user: any }) => void>()
+  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页，带 ?offline 时直接进入离线体验模式
+  const authSubs = new Set<(s: { loggedIn: boolean; user: any; localMode?: boolean }) => void>()
   const creditSubs = new Set<(c: number) => void>()
   const mockUser = { id: 1, phone: '13800138000', email: null, credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
   let user: typeof mockUser | null = new URLSearchParams(location.search).has('login') ? null : { ...mockUser }
-  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f({ loggedIn: !!u, user: u })) }
+  const offlineUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+  let localMode = new URLSearchParams(location.search).has('offline')
+  const authState = () => (localMode ? { loggedIn: true, user: offlineUser, localMode: true } : { loggedIn: !!user, user, localMode: false })
+  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f(authState())) }
   const ledger = [
     { id: 3, delta: -2, balance: 1000, kind: 'charge', sku: 'llm.chat', note: '预扣 ≈1200 tokens', created_at: now - 600_000 },
     { id: 2, delta: 1002, balance: 1002, kind: 'redeem', sku: null, note: '积分卡', created_at: now - 3_600_000 },
@@ -94,12 +98,13 @@ export function installMock() {
   const api: ToolboxApi & { __mock: true } = {
     __mock: true,
     auth: {
-      state: async () => ({ loggedIn: !!user, user }),
+      state: async () => authState(),
+      enterOffline: async () => { localMode = true; setUser(null); return authState() },
       login: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
       register: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
-      logout: async () => setUser(null),
+      logout: async () => { localMode = false; setUser(null) },
       redeem: async () => { await sleep(300); throw new Error('浏览器预览模式不支持兑换卡密') },
-      me: async () => user,
+      me: async () => (localMode ? offlineUser : user),
       ledger: async () => ({ balance: user?.credits ?? 0, items: ledger }),
       onChange: (cb: any) => unsub(authSubs, cb),
       onCredits: (cb: any) => unsub(creditSubs, cb),
@@ -111,7 +116,19 @@ export function installMock() {
       install: async () => {},
       onStatus: () => () => {},
     },
-    win: { minimize: async () => {}, maximize: async () => {}, close: async () => {} },
+    // 浏览器预览：?blur 模拟窗口失焦，?maximized 模拟最大化，?native 模拟原生毛玻璃生效（截图 / 调试用）
+    win: {
+      minimize: async () => {}, maximize: async () => {}, close: async () => {}, relaunch: async () => location.reload(),
+      material: async () => (q.has('native')
+        ? { supported: true, active: settings.nativeGlass && !settings.reduceTransparency, kind: 'acrylic' as const }
+        : { supported: false, active: false, kind: 'none' as const, reason: '浏览器预览无原生材质（需 Windows 11 22H2 及以上）' }),
+      state: async () => ({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' }),
+      onState: (cb: (s: { focused: boolean; maximized: boolean; platform: string }) => void) => {
+        const emit = () => cb({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' })
+        window.addEventListener('focus', emit); window.addEventListener('blur', emit)
+        return () => { window.removeEventListener('focus', emit); window.removeEventListener('blur', emit) }
+      },
+    },
     tools: {
       list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }, { name: 'image.models', description: 'grsai 生图模型' }],
       invoke: async (name: string, input: any) => {
@@ -122,8 +139,13 @@ export function installMock() {
         throw new Error(`浏览器预览模式不支持 ${name}`)
       },
     },
+    douyinView: { setBounds: async () => {} },
     agent: {
       async chat(messages: any[], onEvent: (e: any) => void) {
+        if (localMode) {
+          onEvent({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务才能对话。' })
+          return onEvent({ type: 'done' })
+        }
         const last = String(messages[messages.length - 1]?.content ?? '')
         const stream = async (text: string) => {
           for (const ch of text.match(/.{1,3}/gsu) ?? []) {
@@ -174,12 +196,23 @@ export function installMock() {
       url: (p: string) => p,
     },
     files: {
-      open: async () => [],
+      // 预览里「选择文件」返回示例文件：参考图 / 首帧可显示缩略图，剪辑页可导入片段、字幕后试 AI 识别
+      open: async (o?: { kind?: string; multiple?: boolean }) => {
+        const pick: Record<string, string[]> = {
+          image: ['参考图-产品白底.png'],
+          video: ['示例片段-开箱.mp4', '示例片段-细节.mp4', '示例片段-上身.mp4'],
+          audio: ['示例BGM-轻快.mp3'],
+          subtitle: ['示例字幕.srt'],
+        }
+        const files = pick[o?.kind ?? ''] ?? []
+        return o?.multiple === false ? files.slice(0, 1) : files
+      },
       pickDir: async () => null,
       pathOf: (f: File) => f.name,
       showInFolder: async () => {},
       openPath: async () => '',
-      mediaUrl: (p: string) => p,
+      // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
+      mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
     },
     agentStatus: {
       get: async () => {
@@ -217,7 +250,28 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     { id: 'l1', kind: 'comment', user: '小鹿', text: '多少钱？怎么买？', score: 92, reason: '明确询价', status: 'new', time: now - 600_000 },
     { id: 'l2', kind: 'message', user: '阿杰', text: '可以加盟吗，想了解一下', score: 85, reason: '合作意向', status: 'new', time: now - 1_800_000 },
     { id: 'l3', kind: 'comment', user: 'Momo', text: '已下单，期待！', score: 40, reason: '已成交客户', status: 'replied', time: now - 7_200_000, replyText: '感谢支持～' },
+    { id: 's1', kind: 'search', user: '抖音用户', text: '这款扫地机器人多少钱？哪里能买', score: 90, reason: '明确询价', status: 'new', time: now - 900_000, keyword: '扫地机器人', videoTitle: '2026 扫地机器人横评，这三款闭眼入', videoUrl: null },
   ]
+  const keywords: any[] = [
+    { id: 'k1', keyword: '扫地机器人', autoReply: false, minScore: 70, patrol: true, createdAt: now - 86_400_000, lastRunAt: now - 900_000, lastResult: { videos: 10, comments: 236, added: 1, replied: 0 } },
+  ]
+  const upsertKw = (i: any) => {
+    let t = keywords.find((k) => k.keyword === i.keyword)
+    if (!t) keywords.unshift((t = { id: `k${Date.now()}`, keyword: i.keyword, autoReply: false, minScore: 70, patrol: false, createdAt: Date.now() }))
+    for (const f of ['autoReply', 'minScore', 'patrol'] as const) if (i[f] !== undefined) t[f] = i[f]
+    return t
+  }
+  let browserProfile = { industry: '门窗安装', keywords: ['防盗窗', '儿童防坠'], city: '杭州' }
+  const browserStats = { date: new Date().toISOString().slice(0, 10), filled: { comment: 1, reply: 0, dm: 0 }, sent: { comment: 0, reply: 0, dm: 0 }, failures: 0 }
+  const browserSnapshot = {
+    kind: 'video', url: 'https://www.douyin.com/video/123456', loggedIn: true, captcha: false, rulesVersion: 'mock-1', at: now,
+    video: { awemeId: '123456', title: '家里有孩子，封阳台和防坠网应该怎么选？', author: '杭州装修老王', ipLocation: '浙江', hashtags: ['装修', '儿童安全'], url: 'https://www.douyin.com/video/123456' },
+    comments: [
+      { cid: 'c1', user: '小满', userId: 'u1', text: '杭州上门做吗？大概多少钱', ipLocation: '浙江' },
+      { cid: 'c2', user: '小林', userId: 'u2', text: '这种会影响采光吗', ipLocation: '江苏' },
+    ],
+    inbox: [{ type: 'reply', user: '小满', userId: 'u1', text: '想了解一下儿童防坠', awemeId: '123456' }],
+  }
   return {
     'video.models': async () => ({ models: Object.values(VIDEO_MODELS), grsai: GRSAI_VIDEO_MODELS }),
     'video.generate': async (i) => {
@@ -265,8 +319,31 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.unbindAccount': async () => ({ ok: true }),
     'leads.setStatus': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) l.status = i.status; return { lead: l } },
     'leads.draftReply': async (i) => (await sleep(400), { draft: '您好～感谢关注！已私信您详细价格和购买方式 😊', leadId: i.leadId }),
-    'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
+    'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l?.kind === 'browser') throw new Error('浏览器互动线索不能经官方接口发送，请在 B 档内置浏览器里填入后手动发送'); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
     'leads.exportCsv': async () => ({ csv: 'user,text,score\n小鹿,多少钱？怎么买？,92\n', path: 'leads.csv' }),
+    'leads.keywords': async () => ({ keywords }),
+    'leads.saveKeyword': async (i) => ({ task: upsertKw(i) }),
+    'leads.removeKeyword': async (i) => { const k = keywords.findIndex((t) => t.id === i.id); if (k >= 0) keywords.splice(k, 1); return { ok: k >= 0 } },
+    'leads.keywordScan': async (i) => {
+      await sleep(800)
+      const task = upsertKw(i)
+      const result = { videos: 10, comments: 180, added: 0, replied: 0 }
+      Object.assign(task, { lastRunAt: Date.now(), lastResult: result })
+      return { task, result, leads }
+    },
+    'leads.browser.open': async () => ({ ok: true }),
+    'leads.browser.close': async () => ({ ok: true }),
+    'leads.browser.extract': async () => ({ snapshot: browserSnapshot }),
+    'leads.browser.profile': async (i) => ({ profile: i.profile ? (browserProfile = i.profile) : browserProfile }),
+    'leads.browser.score': async () => ({ result: { score: 88, sameCity: true, reason: '命中防盗窗、儿童防坠，同城' } }),
+    'leads.browser.draft': async (i) => {
+      await sleep(350)
+      return { draft: i.target.kind === 'reply' ? '如果重视采光，可以优先比较细框和网片间距，儿童家庭还要重点看锁具与承重。' : '有孩子的家庭除了材质，还要重点看网片间距、锁具和安装承重，现场尺寸比单看报价更重要。' }
+    },
+    'leads.browser.fill': async (i) => { browserStats.filled[i.target.kind as keyof typeof browserStats.filled]++; return { result: { ok: true }, stats: browserStats } },
+    'leads.browser.inbox': async () => ({ added: 1, leads: [] }),
+    'leads.browser.stats': async () => ({ stats: browserStats, profile: browserProfile }),
+    ...leadsAutoMock(sleep),
   }
 }
 
@@ -312,7 +389,7 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     { id: 'zh_male_taocheng_uranus_bigtts', name: '小天 2.0', gender: 'male' },
   ]
   const LINES = ['家人们看过来', '这款是今年的爆款', '限时五折', '点击左下角链接', '马上抢购']
-  /** 生成一段正弦波 wav（data URL），供试听 */
+  /** 生成一段正弦波 wav（blob URL），供试听 */
   const tone = (sec: number) => {
     const rate = 8000, n = Math.round(rate * Math.min(sec, 15))
     const buf = new DataView(new ArrayBuffer(44 + n * 2))
@@ -320,9 +397,8 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     str(0, 'RIFF'); buf.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true)
     buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true); str(36, 'data'); buf.setUint32(40, n * 2, true)
     for (let i = 0; i < n; i++) buf.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 330) * 3000, true)
-    let bin = ''
-    new Uint8Array(buf.buffer).forEach((b) => (bin += String.fromCharCode(b)))
-    return `data:audio/wav;base64,${btoa(bin)}`
+    // blob: URL（页面 CSP 的 media-src 不允许 data:）
+    return URL.createObjectURL(new Blob([buf.buffer], { type: 'audio/wav' }))
   }
   const tools: Record<string, (i: any) => Promise<any>> = {
     'editor.voices': async () => (guard(), { voices }),
@@ -346,4 +422,81 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))
+}
+
+/** 获客 C 档浏览器托管 mock：leads.auto.*（风险确认、状态、待发队列、上限） */
+function leadsAutoMock(sleep: (ms: number) => Promise<unknown>): Record<string, (input: any) => Promise<any>> {
+  const now = Date.now()
+  const defaults = { comment: 30, dm: 20 }, hard = { comment: 50, dm: 30 }
+  let limits = { ...defaults }
+  let consentAt: number | undefined
+  const run = { running: false, browsing: false, paused: false, pauseReason: undefined as string | undefined, activity: '未开始', browsed: 0, phase: 'idle' }
+  const settings = { source: 'feed', dwellMs: 8000, gapMs: 60000, minScore: 60, replyMinScore: 70, sameCityOnly: false, maxVideos: 20, includeInbox: true } as any
+  const video = { awemeId: 'v1', title: '防盗窗怎么选材，不锈钢还是铝合金', author: '装修老王', ipLocation: '浙江', url: 'https://www.douyin.com/video/v1' }
+  const item = (id: string, kind: string, text: string, extra: any = {}) => ({ id, target: { kind, awemeId: 'v1' }, text, status: 'pending', createdAt: now - Number(id.slice(1)) * 60_000, similarity: 0.1, similar: false, ...extra })
+  const queue: any[] = [
+    item('q1', 'comment', '选不锈钢的话看壁厚，2 毫米以上更耐用；铝合金轻但要注意防锈涂层', { video, score: 86, sameCity: true, reason: '标题含防盗窗' }),
+    item('q2', 'reply', '价格主要看面积和材质，方便的话私信说下户型，帮你估一下', { video, comment: { cid: 'c1', user: '小鹿', text: '这个多少钱一平？' }, score: 90, reason: '明确询价' }),
+    item('q3', 'reply', '需要的话加我vx详聊', { video, comment: { cid: 'c2', user: '阿杰', text: '能上门量尺寸吗' }, score: 85, reason: '咨询服务', contact: '含微信 / 电话等联系方式' }),
+    item('q4', 'dm', '您好，看到您问能不能上门，我们周末可以安排，方便说下小区吗？', { target: { kind: 'dm', userId: 'u9' }, inbox: { type: 'reply', user: '张三', text: '你们能上门吗' }, reason: '回复了你' }),
+    item('q5', 'comment', '选不锈钢的话看壁厚，2 毫米以上更耐用', { video: { ...video, title: '隐形防盗窗安装实拍' }, score: 80, similarity: 0.72, similar: true }),
+    item('q6', 'comment', '儿童房建议做隐形网，钢丝间距不超过 5 厘米', { video, status: 'sent', sentAt: now - 3_600_000 }),
+  ]
+  const used = () => ({ comment: 6 + queue.filter((q) => q.status === 'sent' && q.target.kind !== 'dm').length, dm: 2 + queue.filter((q) => q.status === 'sent' && q.target.kind === 'dm').length })
+  const need = () => { if (!consentAt) throw new Error('请先阅读并确认浏览器托管的风险说明') }
+  const status = () => {
+    const u = used()
+    const score = Math.min(100, Math.round(35 * u.comment / 30 + 25 * u.dm / 20 + 10))
+    const counts: any = { pending: 0, confirmed: 0, sending: 0, sent: 0, failed: 0 }
+    for (const q of queue) counts[q.status]++
+    return {
+      consent: {
+        accepted: !!consentAt, at: consentAt, version: 'mock', title: '开启浏览器托管前，请先了解以下风险', checkbox: '我已了解上述风险，并自行承担使用托管模式的后果',
+        items: ['浏览器托管不是抖音官方接口，平台可能限流、限制评论或封号，风险由账号持有人承担。', '抖音网页改版期间功能可能暂时失效。', '不要在评论 / 私信里留微信号、电话，不要发重复内容。', '建议每天评论不超过 30 条、私信不超过 20 条；最多 50 / 30 条。'],
+      },
+      browserReady: false, dmSendReady: true, ...run, lastError: undefined, settings, limits, defaults, hard, used: u, today: { failures: 0 },
+      risk: { score, level: score >= 70 ? 'red' : score >= 40 ? 'yellow' : 'green', tip: score >= 40 ? '内容相似度偏高，建议改写标红的内容，请留意' : '今日风险较低，继续保持内容差异化、别留联系方式' },
+      counts,
+    }
+  }
+  return {
+    'leads.auto.status': async () => status(),
+    'leads.auto.consent': async (i) => { consentAt = i.accept ? Date.now() : undefined; if (!i.accept) Object.assign(run, { paused: true, pauseReason: '已撤销风险确认' }); return status() },
+    'leads.auto.start': async (i) => {
+      need(); await sleep(300)
+      if (i.source === 'search' && !String(i.keyword ?? '').trim()) throw new Error('关键词搜索模式需要填写关键词')
+      Object.assign(settings, { source: i.source ?? settings.source, keyword: i.keyword, sameCityOnly: !!i.sameCityOnly, gapMs: (i.gapSeconds ?? 60) * 1000 })
+      Object.assign(run, { running: true, browsing: true, paused: false, pauseReason: undefined, phase: 'browsing', activity: '正在浏览第 1 个视频（预览模式）', browsed: 0 })
+      return status()
+    },
+    'leads.auto.pause': async () => (need(), Object.assign(run, { paused: true, pauseReason: '已手动暂停', activity: '已手动暂停' }), status()),
+    'leads.auto.resume': async () => (need(), Object.assign(run, { paused: false, pauseReason: undefined, activity: '继续运行' }), status()),
+    'leads.auto.queue': async (i) => (need(), { items: queue.filter((q) => !i.status || q.status === i.status) }),
+    'leads.auto.updateItem': async (i) => {
+      need()
+      const q = queue.find((x) => x.id === i.id)
+      if (!q) throw new Error('队列里没有这一条')
+      Object.assign(q, { text: String(i.text).trim(), status: 'pending', contact: /微信|vx|wx|\d{7,}/i.test(i.text) ? '含微信 / 电话等联系方式' : undefined, similar: false, similarity: 0.1 })
+      return { item: q }
+    },
+    'leads.auto.removeItem': async (i) => { need(); const k = queue.findIndex((x) => x.id === i.id); if (k >= 0) queue.splice(k, 1); return { ok: true } },
+    'leads.auto.confirm': async (i) => {
+      need()
+      const picked = queue.filter((q) => (i.all || i.ids?.includes(q.id)) && (q.status === 'pending' || q.status === 'failed'))
+      const ok = picked.filter((q) => !q.contact)
+      for (const q of ok) q.status = 'confirmed'
+      // 预览模式：模拟逐条发送
+      ok.forEach((q, k) => setTimeout(() => { q.status = 'sent'; q.sentAt = Date.now() }, 1500 * (k + 1)))
+      return { confirmed: ok.map((q) => q.id), skipped: [...picked.filter((q) => q.contact).map((q) => ({ id: q.id, reason: `${q.contact}，请修改后再确认` }))] }
+    },
+    'leads.auto.limits': async (i) => {
+      need()
+      for (const k of ['comment', 'dm'] as const) {
+        if (i[k] === undefined) continue
+        if (i[k] > hard[k]) throw new Error(`${k === 'comment' ? '评论' : '私信'}每日上限不能超过 ${hard[k]} 条`)
+        limits = { ...limits, [k]: Number(i[k]) }
+      }
+      return { limits, defaults, hard }
+    },
+  }
 }

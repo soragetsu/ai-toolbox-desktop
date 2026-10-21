@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
-import { Button, Card, PageHeader, inputCls } from '../components/ui'
+import { Button, Card, Chip, IconButton, PageHeader, Stagger, inputCls } from '../components/ui'
 import {
   baseName, DropZone, errMsg, extOf, Field, fmtDur, mediaUrl, ProgressBar, SectionTitle, Segmented, Toggle, useTaskProgress, VideoModal,
 } from '../components/media'
@@ -165,12 +165,12 @@ export function EditorPage() {
   const toggleStyle = (id: string) => set('styles', params.styles.includes(id) ? (params.styles.length > 1 ? params.styles.filter((s) => s !== id) : params.styles) : [...params.styles, id])
 
   return (
-    <div>
+    <Stagger>
       <PageHeader title="信息流剪辑" desc="一组素材，批量混剪出多个版本，适配抖音 / 快手 / 视频号投放" />
       <div className="mb-6 flex gap-2">
         {STEPS.map((s, i) => (
           <div key={s} className="flex flex-1 items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-zinc-300">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-gradient-to-br from-brand/60 to-brand-2/40 text-[10px]">{i + 1}</span>{s}
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-on-primary text-[10px]">{i + 1}</span>{s}
           </div>
         ))}
       </div>
@@ -192,7 +192,7 @@ export function EditorPage() {
             )}
             <DropZone kind="video" onFiles={importFiles} title="选择视频片段 / 图片">
               <div className={clsx('grid place-items-center text-center', clips.length ? 'py-5' : 'py-14')}>
-                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-gradient-to-br from-brand/30 to-brand-2/20"><Plus className="text-brand-2" /></div>
+                <div className="grid h-12 w-12 place-items-center rounded-2xl bg-accent/15 text-accent"><Plus className="text-brand-2" /></div>
                 <p className="mt-3 text-sm text-zinc-300">点击选择，或把视频片段 / 图片 / BGM / 字幕一起拖进来</p>
                 <p className="mt-1 text-xs text-zinc-500">自动识别：音频 → BGM，.srt/.ass → 字幕；横竖屏素材会自动适配输出比例</p>
               </div>
@@ -223,66 +223,67 @@ export function EditorPage() {
             </Card>
           </div>
 
-          <Card className="space-y-3">
-            <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={clearSubs}>清空字幕</button>}>
-              字幕
+          <Card hover={false} className="space-y-3">
+            <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && <Button variant="quiet" size="sm" className="hover:!text-danger" onClick={clearSubs}><Trash2 size={13} />清空字幕</Button>}>
+              字幕 <span className="min-w-0 truncate text-xs font-normal text-sub">导入 SRT / ASS，或 AI 识别后逐条修改文字与时间</span>
             </SectionTitle>
-            <p className="-mt-1 text-[11px] text-zinc-500">导入 SRT / ASS，或 AI 识别后逐条修改文字与时间</p>
             {speech.unconfigured && <SpeechNotice />}
             <div className="flex flex-wrap items-center gap-2">
-              <Button variant="ghost" className="!py-2 text-xs" disabled={asrBusy || !asrTargets.length || speech.unconfigured} onClick={asrClips}
+              <Button variant="ghost" disabled={asrBusy || !asrTargets.length || speech.unconfigured} onClick={asrClips}
                 title={asrTargets.length ? '逐个识别有音轨的片段，字幕跟随片段顺序' : '没有带音轨的片段'}>
                 {asrBusy ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}AI 识别字幕 · 逐个片段
-                {speech.cloud && asrTargets.length > 0 && <span className="text-zinc-500">（约 {asrCredits} 积分）</span>}
+                {speech.cloud && asrTargets.length > 0 && <span className="font-normal text-sub">（约 {asrCredits} 积分）</span>}
               </Button>
               <DropZone kind="video" multiple={false} onFiles={(p) => !asrBusy && !speech.unconfigured && asrFile(p[0])} title="选择要识别的视频 / 音频"
-                className={clsx('px-3 py-2 text-xs text-zinc-300', (asrBusy || speech.unconfigured) && 'pointer-events-none opacity-50')}>
+                className={clsx('!rounded-full px-3.5 py-2 text-xs font-semibold text-ink-2', (asrBusy || speech.unconfigured) && 'pointer-events-none opacity-45')}>
                 <span className="flex items-center gap-1.5"><Mic size={14} />AI 识别 · 指定文件</span>
               </DropZone>
-              <DropZone kind="subtitle" multiple={false} onFiles={(p) => importSubtitle(p[0])} className="px-3 py-2 text-xs text-zinc-300">
+              <DropZone kind="subtitle" multiple={false} onFiles={(p) => importSubtitle(p[0])} className="!rounded-full px-3.5 py-2 text-xs font-semibold text-ink-2">
                 <span className="flex items-center gap-1.5"><Plus size={14} />导入 SRT / ASS</span>
               </DropZone>
-              {hasSubs && subSource !== 'file' && <Button variant="ghost" className="ml-auto !py-2 text-xs" onClick={exportSrt}><Download size={14} />导出 SRT</Button>}
+              {hasSubs && subSource !== 'file' && <Button variant="quiet" className="ml-auto" onClick={exportSrt}><Download size={14} />导出 SRT</Button>}
             </div>
             {clipCuesOn && !!trackCues?.length && (
               <Segmented value={subSource === 'file' ? 'track' : subSource} onChange={setSubSource}
-                options={[{ value: 'clips', label: '按片段字幕（跟随混剪顺序）' }, { value: 'track', label: `整片字幕 · ${trackLabel}` }]} />
+                options={[{ value: 'clips', label: '按片段字幕（跟随混剪顺序）' }, { value: 'track', label: <span className="max-w-[260px] truncate">整片字幕 · {trackLabel}</span> }]} />
             )}
             {subSource === 'file' && subtitles && (
-              <div className="flex items-center gap-2 rounded-lg bg-white/[0.04] px-3 py-1.5 text-xs">
-                <Subtitles size={12} className="shrink-0 text-brand-2" /><span className="truncate">{baseName(subtitles)}</span>
-                <span className="text-zinc-500">ASS 字幕原样使用，不支持在此编辑</span>
-                <button className="ml-auto text-zinc-500 hover:text-red-400" onClick={() => { setSubtitles(undefined); setSubSource('track') }}><X size={13} /></button>
+              <div className="flex items-center gap-2 rounded-xl bg-fill px-3 py-2 text-xs">
+                <Subtitles size={13} className="shrink-0 text-accent" /><span className="min-w-0 truncate font-medium text-ink-2">{baseName(subtitles)}</span>
+                <span className="shrink-0 text-sub">ASS 字幕原样使用，不支持在此编辑</span>
+                <IconButton size={24} title="移除" className="ml-auto hover:!text-danger" onClick={() => { setSubtitles(undefined); setSubSource('track') }}><X size={13} /></IconButton>
               </div>
             )}
             {subSource === 'track' && trackCues && (
-              <div className="rounded-xl border border-line bg-black/10 p-2">
-                <p className="mb-1.5 px-1 text-[11px] text-zinc-500">{trackLabel} · {trackCues.length} 条 · 时间相对正片开头（片头之后）</p>
+              <div className="rounded-[18px] p-2" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+                <div className="mb-2 flex items-center gap-2 px-1 text-[11px] text-sub">
+                  <Chip tone="accent" className="max-w-[50%]"><span className="truncate">{trackLabel}</span></Chip>
+                  <span className="truncate">{trackCues.length} 条 · 时间相对正片开头（片头之后）</span>
+                </div>
                 <CueList cues={trackCues} onChange={setTrackCues} />
               </div>
             )}
             {subSource === 'clips' && (clipCuesOn || asrBusy) && (
               <div className="space-y-2">
                 {valid.filter((c) => c.cues || c.asr).map((c) => (
-                  <div key={c.id} className="rounded-xl border border-line bg-black/10 p-2">
-                    <p className="mb-1.5 flex items-center gap-2 px-1 text-[11px] text-zinc-400">
-                      <span className="rounded bg-white/5 px-1.5 tabular-nums">片段 {valid.indexOf(c) + 1}</span><span className="truncate">{baseName(c.path)}</span>
-                      {c.asr === 'busy' && <Loader2 size={12} className="animate-spin text-brand-2" />}
-                      {c.asr === 'error' && <span className="text-red-400">识别失败</span>}
-                      {c.cues && <span className="ml-auto text-zinc-500">{c.cues.length} 条 · 素材内时间</span>}
-                    </p>
+                  <div key={c.id} className="rounded-[18px] p-2" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
+                    <div className="mb-2 flex min-w-0 items-center gap-2 px-1 text-[11px] text-sub">
+                      <Chip tone="mid" className="shrink-0 tabular-nums">片段 {valid.indexOf(c) + 1}</Chip><span className="min-w-0 truncate text-ink-2">{baseName(c.path)}</span>
+                      {c.asr === 'busy' && <Loader2 size={12} className="shrink-0 animate-spin text-accent" />}
+                      {c.asr === 'error' && <Chip tone="bad" className="shrink-0">识别失败</Chip>}
+                      {c.cues && <span className="ml-auto shrink-0">{c.cues.length} 条 · 素材内时间</span>}
+                    </div>
                     {c.cues && <CueList cues={c.cues} onChange={(cues) => updClip(c.id, { cues })} />}
                   </div>
                 ))}
               </div>
             )}
-            {!hasSubs && !asrBusy && <p className="text-[11px] text-zinc-500">还没有字幕。AI 识别会把每个片段的字幕挂在片段上，打乱顺序混剪时字幕跟着片段走。</p>}
-            {subMsg && <p className="break-all text-[11px] text-zinc-400">{subMsg}</p>}
+            {!hasSubs && !asrBusy && <p className="rounded-xl bg-fill px-3 py-2.5 text-[11px] leading-5 text-sub">还没有字幕。AI 识别会把每个片段的字幕挂在片段上，打乱顺序混剪时字幕跟着片段走。</p>}
+            {subMsg && <p className="select-text break-all px-1 text-[11px] text-sub-2">{subMsg}</p>}
           </Card>
 
-          <Card>
-            <SectionTitle icon={<Mic size={15} />}>AI 配音</SectionTitle>
-            <p className="-mt-1 mb-3 text-[11px] text-zinc-500">文案转语音，替换原声或与 BGM 混音</p>
+          <Card hover={false}>
+            <SectionTitle icon={<Mic size={15} />}>AI 配音 <span className="min-w-0 truncate text-xs font-normal text-sub">文案转语音，替换原声或与 BGM 混音</span></SectionTitle>
             <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} />
           </Card>
 
@@ -293,20 +294,20 @@ export function EditorPage() {
                   <SectionTitle icon={<Play size={15} />} extra={<button className="text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setResults([])}>清空列表</button>}>导出结果</SectionTitle>
                   <div className={clsx('grid gap-4', params.ratio === '16:9' ? 'grid-cols-2' : 'grid-cols-4')}>
                     {results.map((r) => (
-                      <motion.div layout key={r.path} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group overflow-hidden rounded-xl border border-line bg-black/30">
+                      <motion.div layout key={r.path} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group overflow-hidden rounded-xl border border-line bg-fill">
                         <button className="relative block w-full" onClick={() => setPreview(r.path)}>
                           {r.cover ? <img src={mediaUrl(r.cover)} className="aspect-[9/12] w-full object-cover" /> : <div className="grid aspect-[9/12] place-items-center text-zinc-600"><Film /></div>}
-                          <span className="absolute inset-0 grid place-items-center bg-black/40 opacity-0 transition group-hover:opacity-100"><Play className="text-white" /></span>
+                          <span className="absolute inset-0 grid place-items-center bg-fill opacity-0 transition group-hover:opacity-100"><Play className="text-ink" /></span>
                           <span className="absolute bottom-2 right-2 rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] tabular-nums">{fmtDur(r.duration)}</span>
                         </button>
                         <div className="space-y-1.5 p-2.5">
                           <p className="truncate text-xs" title={r.path}>{baseName(r.path)}</p>
                           <div className="flex flex-wrap gap-1 text-[10px] text-zinc-400">
-                            <span className="rounded bg-white/5 px-1.5 py-0.5">顺序 {r.order.map((n) => n + 1).join('-')}</span>
+                            <span className="rounded bg-fg/[0.05] px-1.5 py-0.5">顺序 {r.order.map((n) => n + 1).join('-')}</span>
                             {r.style && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-violet-300">{styles.find((s) => s.id === r.style)?.name ?? r.style}</span>}
                             {r.bgm && <span className="max-w-[100px] truncate rounded bg-brand-2/10 px-1.5 py-0.5 text-cyan-300">♪ {baseName(r.bgm)}</span>}
                           </div>
-                          <button className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-white" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />在文件夹中显示</button>
+                          <button className="flex items-center gap-1 text-[11px] text-zinc-400 hover:text-ink" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />在文件夹中显示</button>
                         </div>
                       </motion.div>
                     ))}
@@ -331,7 +332,7 @@ export function EditorPage() {
                   const on = params.styles.includes(s.id)
                   return (
                     <button key={s.id} onClick={() => toggleStyle(s.id)} title={s.desc}
-                      className={clsx('relative flex h-16 flex-col overflow-hidden rounded-lg border bg-gradient-to-br from-zinc-700/60 to-zinc-900 p-1.5 text-[10px] transition', on ? 'border-brand ring-2 ring-brand/30' : 'border-line hover:border-white/20')}>
+                      className={clsx('relative flex h-16 flex-col overflow-hidden rounded-lg border bg-fill p-1.5 text-[10px] transition', on ? 'border-brand ring-2 ring-brand/30' : 'border-line hover:border-line')}>
                       <span className={clsx('flex flex-1 justify-center', s.preview.position === 'top' ? 'items-start' : 'items-end')}>
                         <span className="rounded px-1 text-[11px] leading-tight" style={{ color: s.preview.color, fontWeight: s.preview.bold ? 800 : 500, background: s.preview.bg, WebkitTextStroke: s.preview.stroke ? `0.6px ${s.preview.stroke}` : undefined, textShadow: s.preview.stroke ? `0 0 3px ${s.preview.stroke}` : undefined }}>字幕样式</span>
                       </span>
@@ -343,7 +344,7 @@ export function EditorPage() {
               {!hasSubs && <p className="mt-1.5 text-[11px] text-zinc-500">导入或 AI 识别字幕后生效</p>}
             </Field>
             <Field label="混剪版本数" hint={`${params.variants} 个`}>
-              <input type="range" min={1} max={20} value={params.variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-violet-500" />
+              <input type="range" min={1} max={20} value={params.variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-[rgb(var(--c-accent))]" />
             </Field>
             <div className="space-y-3 rounded-xl border border-line bg-black/10 p-3">
               <Toggle checked={params.keepOriginalAudio} onChange={(v) => set('keepOriginalAudio', v)} label="保留片段原声" />
@@ -367,7 +368,7 @@ export function EditorPage() {
         </div>
       </div>
       <AnimatePresence>{preview && <VideoModal src={preview} onClose={() => setPreview(null)} />}</AnimatePresence>
-    </div>
+    </Stagger>
   )
 }
 
@@ -378,7 +379,7 @@ function Thumb({ clip, className }: { clip: Clip; className?: string }) {
 
 function TrimInputs({ clip, onChange, imageSeconds }: { clip: Clip; onChange: (c: Clip) => void; imageSeconds: number }) {
   const max = clip.info?.duration ?? 0
-  const num = 'w-16 rounded-lg border border-line bg-black/30 px-2 py-1 text-xs tabular-nums outline-none focus:border-brand/60'
+  const num = 'w-16 rounded-lg border border-line bg-fill px-2 py-1 text-xs tabular-nums outline-none focus:border-brand/60'
   if (clip.info?.isImage)
     return <label className="flex items-center gap-1.5 text-[11px] text-zinc-500">停留<input type="number" min={0.5} step={0.5} placeholder={String(imageSeconds)} value={clip.duration ?? ''} onChange={(e) => onChange({ ...clip, duration: +e.target.value || undefined })} className={num} />秒</label>
   return (
@@ -407,7 +408,7 @@ function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: {
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-[11px] tabular-nums text-zinc-500">{i?.isImage ? '图片' : fmtDur(i?.duration)} · {i?.width}×{i?.height}{i && !i.isImage && !i.hasAudio && <span className="ml-1 text-amber-400/80">无音轨</span>}</span>
             <TrimInputs clip={clip} onChange={onChange} imageSeconds={imageSeconds} />
-            {clip.cues && <span className="rounded bg-brand-2/10 px-1.5 py-0.5 text-[10px] text-cyan-300">字幕 {clip.cues.length} 条</span>}
+            {clip.cues && <Chip tone="accent"><Subtitles size={10} />字幕 {clip.cues.length} 条</Chip>}
           </div>
         )}
       </div>

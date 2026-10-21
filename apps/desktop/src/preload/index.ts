@@ -14,6 +14,27 @@ export interface Settings {
   /** AI 助手 / 智能客服使用的模型（providerId 为 cloud 表示官方云端） */
   llmAssistant: LlmSelection
   llmService: LlmSelection
+  /** 外观主题：system 跟随系统（浅色→晨雾，深色→夜幕） */
+  theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite'
+  /** 减少透明度（关闭毛玻璃模糊） */
+  reduceTransparency: boolean
+  /** 原生毛玻璃（Win11 acrylic / macOS vibrancy） */
+  nativeGlass: boolean
+}
+
+/** 原生毛玻璃能力：supported=false 时界面回退到 CSS 绘制的背景色块 */
+export interface WindowMaterialInfo {
+  supported: boolean
+  /** 当前是否正在使用原生材质（设置开启 + 系统支持 + 非石墨主题） */
+  active: boolean
+  kind: 'acrylic' | 'vibrancy' | 'none'
+  reason?: string
+}
+
+export interface WindowState {
+  focused: boolean
+  maximized: boolean
+  platform: string
 }
 
 /** 剪辑 · 语音（ASR 字幕 / TTS 配音）：Key 只返回掩码，见 main/speech.ts */
@@ -64,10 +85,24 @@ const api = {
     minimize: () => ipcRenderer.invoke('win:minimize'),
     maximize: () => ipcRenderer.invoke('win:maximize'),
     close: () => ipcRenderer.invoke('win:close'),
+    /** 查询 / 应用原生毛玻璃（主题或开关变化后调用） */
+    material: (): Promise<WindowMaterialInfo> => ipcRenderer.invoke('win:material'),
+    /** 窗口状态：是否聚焦（红绿灯失焦变灰）、是否最大化 / 全屏 */
+    state: (): Promise<WindowState> => ipcRenderer.invoke('win:state'),
+    onState(cb: (s: WindowState) => void) {
+      const l = (_: unknown, s: WindowState) => cb(s)
+      ipcRenderer.on('win:state', l)
+      return () => { ipcRenderer.removeListener('win:state', l) }
+    },
+    /** 重启应用（原生材质个别情况下需重启才能完全生效） */
+    relaunch: () => ipcRenderer.invoke('win:relaunch'),
   },
   tools: {
     list: () => ipcRenderer.invoke('tools:list'),
     invoke: (name: string, input: unknown) => ipcRenderer.invoke('tools:invoke', name, input),
+  },
+  douyinView: {
+    setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('douyin-browser:bounds', bounds),
   },
   agent: {
     chat(messages: unknown[], onEvent: (e: any) => void) {

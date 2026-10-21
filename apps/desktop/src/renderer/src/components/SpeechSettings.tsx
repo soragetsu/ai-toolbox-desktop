@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AudioLines, Check, Cloud, KeyRound, Loader2, PlugZap, ShieldAlert, X } from 'lucide-react'
-import { Button, Card, Label, Segmented, StatusDot, inputCls } from './ui'
+import { AudioLines, Cloud, KeyRound, Loader2, PlugZap, X } from 'lucide-react'
+import { Button, Card, CardTitle, ChoiceCard, Chip, Label, Notice, Segmented, StatusDot, TestLine, inputCls } from './ui'
 import { errMsg } from './media'
 import type { SpeechSettingsInput, SpeechSettingsView } from '../../../preload'
 
@@ -103,13 +103,13 @@ export function SpeechSettingsCard() {
     const info = k === 'volc' ? v.volc : v.openai
     return (
       <div>
-        <Label hint={<span className="inline-flex items-center gap-1"><KeyRound size={11} />{info.hasKey ? <span className="font-mono">{info.keyMasked}</span> : '未填写 Key'}</span>}>{label}</Label>
+        <Label hint={<span className={clsx('inline-flex items-center gap-1', !info.hasKey && 'text-warning')}><KeyRound size={11} />{info.hasKey ? <span className="font-mono">{info.keyMasked}</span> : '未填写 Key'}</span>}>{label}</Label>
         <div className="flex gap-2">
           <input type="password" autoComplete="off" className={inputCls} value={draft[k]} spellCheck={false}
             placeholder={info.hasKey ? '留空表示不修改' : '粘贴 Key，失焦后加密保存'}
             onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} onBlur={() => saveKey(k, draft[k].trim())}
             onKeyDown={(e) => e.key === 'Enter' && saveKey(k, draft[k].trim())} />
-          {info.hasKey && <Button variant="ghost" className="shrink-0" onClick={() => saveKey(k, '', true)}><X size={14} />清除</Button>}
+          {info.hasKey && <Button variant="quiet" className="!h-auto shrink-0 hover:!text-danger" onClick={() => saveKey(k, '', true)}><X size={14} />清除</Button>}
         </div>
       </div>
     )
@@ -117,37 +117,30 @@ export function SpeechSettingsCard() {
 
   return (
     <div ref={ref} id="speech" className="scroll-mt-6">
-      <Card className={clsx('mt-6 space-y-6 transition', flash && 'ring-2 ring-brand/60')}>
+      <Card hover={false} className={clsx('space-y-5 transition-shadow duration-500', flash && '!shadow-[inset_0_0_0_2px_rgb(var(--c-accent)),0_0_0_4px_rgb(var(--c-accent)/0.18)]')}>
         <div>
-          <div className="flex items-center gap-2 text-sm font-medium"><AudioLines size={15} className="text-brand-2" />剪辑 · 语音</div>
-          <p className="mt-1 text-xs text-zinc-500">信息流剪辑「AI 识别字幕」与「AI 配音」使用的语音服务（火山引擎·豆包语音 / OpenAI 兼容）</p>
+          <CardTitle extra={<Chip tone={missing ? 'warn' : 'ok'}>{missing ? '未配置' : v.mode === 'cloud' ? '云端中转' : '自有 Key'}</Chip>}><AudioLines size={15} />剪辑 · 语音</CardTitle>
+          <p className="mt-1 text-xs text-sub">信息流剪辑「AI 识别字幕」与「AI 配音」使用的语音服务（火山引擎·豆包语音 / OpenAI 兼容）</p>
         </div>
 
         <div className="grid grid-cols-2 gap-3">
           {MODES.map(({ value, icon: Icon, title, desc }) => (
-            <button key={value} onClick={() => patch({ mode: value })}
-              className={clsx('relative rounded-xl border p-4 text-left transition', v.mode === value ? 'border-brand/60 bg-gradient-to-br from-brand/20 to-brand-2/5 shadow-glow' : 'border-line hover:bg-white/[0.03]')}>
-              <div className="flex items-center gap-2 text-sm font-medium"><Icon size={16} className={v.mode === value ? 'text-brand-2' : 'text-zinc-400'} />{title}</div>
-              <p className="mt-2 text-xs leading-relaxed text-zinc-400">{desc}</p>
-              {v.mode === value && <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-r from-brand to-brand-2"><Check size={12} /></span>}
-            </button>
+            <ChoiceCard key={value} on={v.mode === value} onClick={() => patch({ mode: value })} icon={<Icon size={16} />} title={title} desc={desc} />
           ))}
         </div>
 
         {v.mode === 'own' && !encryption && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
-            <ShieldAlert size={13} className="mr-1 inline" />当前系统不支持安全加密存储，Key 只保存在内存中，重启应用后需要重新填写。
-          </div>
+          <Notice tone="warn">当前系统不支持安全加密存储，Key 只保存在内存中，重启应用后需要重新填写。</Notice>
         )}
         {v.mode === 'own' && (
-          <div className="space-y-4 rounded-xl border border-line bg-black/20 p-4">
+          <div className="space-y-4 rounded-[18px] bg-fill p-4">
             <div>
               <Label>服务商</Label>
               <Segmented value={v.vendor} onChange={(x) => patch({ vendor: x })} options={[{ value: 'volc', label: '火山引擎 · 豆包语音' }, { value: 'openai', label: 'OpenAI 兼容' }]} />
             </div>
             {v.vendor === 'volc' ? (
               <>
-                <p className="text-[11px] leading-5 text-zinc-500">在火山引擎控制台 → 豆包语音 → 创建应用，开通「录音文件识别大模型（极速版）」和「语音合成」，获取 App ID 与 Access Token。</p>
+                <p className="px-1 text-[11px] leading-5 text-sub">在火山引擎控制台 → 豆包语音 → 创建应用，开通「录音文件识别大模型（极速版）」和「语音合成」，获取 App ID 与 Access Token。</p>
                 <div className="grid grid-cols-2 gap-3">
                   {field('App ID', v.volc.appId, (x) => patch({ volc: { appId: x } }, true))}
                   {keyField('volc', 'Access Token')}
@@ -181,24 +174,20 @@ export function SpeechSettingsCard() {
           </div>
           <div>
             <Label hint={`${v.defaultSpeed.toFixed(1)}×`}>默认语速</Label>
-            <input type="range" min={0.5} max={2} step={0.1} value={v.defaultSpeed} onChange={(e) => patch({ defaultSpeed: +e.target.value }, true)} className="mt-3 w-full accent-violet-500" />
+            <input type="range" min={0.5} max={2} step={0.1} value={v.defaultSpeed} onChange={(e) => patch({ defaultSpeed: +e.target.value }, true)} className="mt-3 w-full accent-[rgb(var(--c-accent))]" />
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-zinc-500">
-            <StatusDot tone={missing ? 'error' : 'ok'} />
+        <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
+          <div className="flex min-w-0 items-center gap-2 text-xs text-sub">
+            <StatusDot tone={missing ? 'warn' : 'ok'} />
             {missing ? `未配置：请填写${v.vendor === 'volc' ? ' App ID 与 Access Token' : '接口地址与 API Key'}` : v.mode === 'cloud' ? '使用云端中转（需登录，按用量扣积分）' : `使用自己的 Key · ${v.vendor === 'volc' ? '火山引擎' : 'OpenAI 兼容'}`}
           </div>
           <Button variant="ghost" className="w-32 shrink-0" disabled={test.state === 'busy' || missing} onClick={runTest}>
             {test.state === 'busy' ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />}测试连接
           </Button>
         </div>
-        {(test.state === 'ok' || test.state === 'error') && (
-          <div className={clsx('-mt-3 flex items-center gap-2 text-xs', test.state === 'ok' ? 'text-emerald-400' : 'text-red-400')}>
-            <StatusDot tone={test.state === 'ok' ? 'ok' : 'error'} />{test.text}
-          </div>
-        )}
+        {(test.state === 'ok' || test.state === 'error') && <TestLine ok={test.state === 'ok'} className="-mt-2">{test.text}</TestLine>}
       </Card>
     </div>
   )

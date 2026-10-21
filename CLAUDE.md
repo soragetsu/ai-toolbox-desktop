@@ -8,9 +8,13 @@
 
 | 分支 | 负责范围 | 状态 |
 | --- | --- | --- |
-| `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
-| `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 进行中 |
-| `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 进行中 |
+| `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 已合并（#9） |
+| `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 已合并（#10） |
+| `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
+| `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
+| `feat/leads-keyword` | 关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信）：`plugins/leads`、`server/src/douyin`、`pages/Leads.tsx`、docs/DOUYIN.md | 进行中（基于 feat/ui-refresh） |
+| `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 开发完成，待真实抖音页面联调（基于 feat/leads-browser；C 已接入 `setBrowserHost`） |
+| `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 进行中（已基于 B 接线，待 B 合并） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

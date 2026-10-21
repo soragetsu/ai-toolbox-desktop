@@ -24,7 +24,7 @@ function renderBlocks(src: string): ReactNode[] {
       while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++])
       i++
       out.push(
-        <pre key={k++} className="overflow-x-auto rounded-lg border border-line bg-black/40 p-3 font-mono text-xs text-zinc-200">
+        <pre key={k++} className="overflow-x-auto rounded-lg border border-line bg-fill p-3 font-mono text-xs text-zinc-200">
           {fence[2] && <div className="mb-1 text-[10px] uppercase tracking-wider text-zinc-500">{fence[2]}</div>}
           <code>{body.join('\n')}</code>
         </pre>,
@@ -35,7 +35,7 @@ function renderBlocks(src: string): ReactNode[] {
     const h = line.match(/^(#{1,4})\s+(.*)$/)
     if (h) {
       const size = ['text-base', 'text-[15px]', 'text-sm', 'text-sm'][h[1].length - 1]
-      out.push(<div key={k++} className={`${size} pt-1 font-semibold text-white`}>{inline(h[2])}</div>)
+      out.push(<div key={k++} className={`${size} pt-1 font-semibold text-ink`}>{inline(h[2])}</div>)
       i++
       continue
     }
@@ -86,8 +86,8 @@ function inline(text: string): ReactNode[] {
   for (const m of text.matchAll(INLINE)) {
     if (m.index! > last) out.push(text.slice(last, m.index))
     const s = m[0]
-    if (m[1]) out.push(<code key={k++} className="rounded bg-white/10 px-1 py-0.5 font-mono text-[12px] text-brand-2">{s.slice(1, -1)}</code>)
-    else if (m[2]) out.push(<strong key={k++} className="font-semibold text-white">{inline(s.slice(2, -2))}</strong>)
+    if (m[1]) out.push(<code key={k++} className="rounded bg-fg/[0.08] px-1 py-0.5 font-mono text-[12px] text-brand-2">{s.slice(1, -1)}</code>)
+    else if (m[2]) out.push(<strong key={k++} className="font-semibold text-ink">{inline(s.slice(2, -2))}</strong>)
     else if (m[3]) out.push(<em key={k++}>{inline(s.slice(1, -1))}</em>)
     else if (m[4]) {
       const [, label, href] = s.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)!

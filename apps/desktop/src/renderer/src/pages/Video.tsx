@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
-import { AlertCircle, ChevronDown, Clapperboard, Cpu, FolderOpen, ImagePlus, Sparkles, Trash2, Wand2, X } from 'lucide-react'
-import { Button, Card, PageHeader, inputCls } from '../components/ui'
+import { ChevronDown, Clapperboard, Cpu, FolderOpen, ImagePlus, Loader2, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { Button, Card, Chip, EmptyState, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
 import { DropZone, errMsg, Field, mediaUrl, ProgressBar, Segmented, useTaskProgress, VideoModal } from '../components/media'
 
 type Ratio = '16:9' | '9:16' | '1:1'
@@ -70,112 +70,108 @@ export function VideoPage() {
   const frames = cur ? Math.min(60, Math.max(1, Math.round((seconds * cur.fps - 1) / 4))) * 4 + 1 : 0
 
   return (
-    <div>
-      <PageHeader title="AI 生视频" desc="文生视频 / 图生视频，默认使用 grsai 云端模型（Agnes Video / MiniMax H3），无需显卡，按条扣积分" />
-      <div className="grid grid-cols-[380px_minmax(0,1fr)] gap-6">
-        <Card className="space-y-5 self-start">
-          <Field label="画面描述" hint={<span className={clsx('rounded-md px-1.5 py-0.5', mode === 'i2v' ? 'bg-brand-2/15 text-cyan-300' : 'bg-brand/15 text-violet-300')}>{mode === 'i2v' ? '图生视频' : '文生视频'}</span>}>
-            <textarea rows={5} className={inputCls} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="描述主体、动作、运镜、光线…" />
+    <Stagger>
+      <PageHeader title="AI 生视频" desc="文生视频 / 图生视频，默认使用 grsai 云端模型（Agnes Video / MiniMax H3），无需显卡，按条扣积分"
+        actions={<Chip tone="accent" round>{grsai ? <><Wand2 size={11} />grsai 云端模型</> : <><Cpu size={11} />本地 ComfyUI</>}</Chip>} />
+      <div className="grid grid-cols-[380px_minmax(0,1fr)] items-start gap-4">
+        <Card hover={false} className="space-y-5">
+          <Field label="画面描述" hint={<Chip tone={mode === 'i2v' ? 'accent' : 'mid'}>{mode === 'i2v' ? '图生视频' : '文生视频'}</Chip>}>
+            <textarea rows={5} className={clsx(inputCls, '!h-auto resize-none !rounded-2xl leading-relaxed')} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="描述主体、动作、运镜、光线…" />
             <div className="mt-2 flex flex-wrap gap-1.5">
-              {EXAMPLES.map((x) => <button key={x} onClick={() => setPrompt(x)} className="max-w-full truncate rounded-full border border-line px-2.5 py-1 text-[11px] text-zinc-400 transition hover:border-brand/50 hover:text-zinc-200">{x.slice(0, 14)}…</button>)}
+              {EXAMPLES.map((x) => <button key={x} title={x} onClick={() => setPrompt(x)} className="tag !h-[26px] max-w-full !px-2.5 !text-[11px]"><span className="truncate">{x.slice(0, 14)}…</span></button>)}
             </div>
           </Field>
 
-          <Field label="首帧图片（可选）" hint="上传后自动切换为图生视频">
+          <Field label="首帧图片" hint="可选 · 上传后自动切换为图生视频">
             {image ? (
-              <div className="group relative overflow-hidden rounded-xl border border-line">
-                <img src={mediaUrl(image)} className="max-h-48 w-full object-contain bg-black/40" />
-                <button onClick={() => setImage(undefined)} className="absolute right-2 top-2 rounded-full bg-black/60 p-1.5 text-zinc-300 hover:text-red-400"><X size={14} /></button>
+              <div className="group relative overflow-hidden rounded-[18px] bg-fill">
+                <img src={mediaUrl(image)} className="max-h-48 w-full object-contain" />
+                <IconButton size={28} title="移除首帧" onClick={() => setImage(undefined)} className="absolute right-2 top-2 !bg-black/40 !text-[#fff] backdrop-blur-md hover:!bg-black/60"><X size={14} /></IconButton>
               </div>
             ) : (
-              <DropZone kind="image" multiple={false} onFiles={(p) => setImage(p[0])} className="grid h-28 place-items-center">
-                <div className="text-center"><ImagePlus className="mx-auto text-zinc-500" size={20} /><p className="mt-2 text-xs text-zinc-400">点击或拖入图片作为首帧</p></div>
+              <DropZone kind="image" multiple={false} onFiles={(p) => setImage(p[0])} className="flex h-[88px] items-center justify-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-full bg-fill text-sub-2"><ImagePlus size={16} /></span>
+                <span className="text-xs text-sub">点击或拖入图片作为首帧</span>
               </DropZone>
             )}
           </Field>
 
-          <div className="grid grid-cols-2 gap-3">
-            <Field label="比例"><Segmented value={ratio} onChange={setRatio} options={ratios.map((r) => ({ value: r, label: r }))} /></Field>
-            <Field label="时长"><Segmented value={String(seconds)} onChange={(v) => setSeconds(+v)} options={secondsOpts.map((s) => ({ value: String(s), label: `${s}s` }))} /></Field>
-          </div>
-
           {grsai && gModels.length > 0 && (
-            <>
-              <Field label="模型">
-                <div className="space-y-2">
-                  {gModels.map((m) => (
-                    <button key={m.id} onClick={() => setGModel(m.id)} className={clsx('flex w-full items-start gap-3 rounded-xl border p-3 text-left transition', gcur?.id === m.id ? 'border-brand bg-brand/10 ring-1 ring-brand/30' : 'border-line hover:bg-white/[0.03]')}>
-                      <span className={clsx('mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border-2', gcur?.id === m.id ? 'border-brand-2 bg-brand-2/40' : 'border-zinc-600')} />
-                      <span className="min-w-0">
-                        <span className="block text-sm">{m.name}</span>
-                        <span className="mt-0.5 block text-[11px] text-zinc-500">{m.desc}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </Field>
-              {gcur && <Field label="分辨率"><Segmented value={resolution || gcur.defaultResolution} onChange={setResolution} options={gcur.resolutions.map((r) => ({ value: r, label: r }))} /></Field>}
-            </>
-          )}
-
-          <button onClick={() => setProvider(grsai ? 'comfy' : 'grsai')} className="flex w-full items-center justify-between rounded-xl border border-line px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200">
-            <span className="flex items-center gap-1.5"><Cpu size={12} />高级：本地 ComfyUI（Wan2.1 / 2.2）{!grsai && <span className="rounded bg-brand/20 px-1.5 text-[10px] text-violet-200">使用中</span>}</span>
-            <ChevronDown size={14} className={clsx('transition', !grsai && 'rotate-180')} />
-          </button>
-
-          {!grsai && (
-            <Field label="模型" hint={size && `${size[0]}×${size[1]} · ${frames} 帧 · ${cur?.fps}fps`}>
-              <div className="space-y-2">
-                {usable.map((m) => (
-                  <button key={m.id} onClick={() => setModel(m.id)} className={clsx('flex w-full items-start gap-3 rounded-xl border p-3 text-left transition', model === m.id ? 'border-brand bg-brand/10 ring-1 ring-brand/30' : 'border-line hover:bg-white/[0.03]')}>
-                    <span className={clsx('mt-0.5 h-3.5 w-3.5 shrink-0 rounded-full border-2', model === m.id ? 'border-brand-2 bg-brand-2/40' : 'border-zinc-600')} />
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-2 text-sm">{m.name}<span className="rounded bg-white/5 px-1.5 text-[10px] text-zinc-400">≥{m.vram}GB</span></span>
-                      <span className="mt-0.5 block text-[11px] text-zinc-500">{m.desc}</span>
-                    </span>
-                  </button>
-                ))}
+            <Field label="模型" hint="按条扣积分">
+              <div className="space-y-1.5">
+                {gModels.map((m) => <ModelOption key={m.id} on={gcur?.id === m.id} name={m.name} desc={m.desc} onClick={() => setGModel(m.id)} />)}
               </div>
             </Field>
           )}
 
+          <Field label="比例"><Segmented value={ratio} onChange={setRatio} options={ratios.map((r) => ({ value: r, label: r }))} /></Field>
+          <Field label="时长" hint={`${seconds} 秒`}><Segmented value={String(seconds)} onChange={(v) => setSeconds(+v)} options={secondsOpts.map((s) => ({ value: String(s), label: `${s}s` }))} /></Field>
+          {grsai && gcur && <Field label="分辨率"><Segmented value={resolution || gcur.defaultResolution} onChange={setResolution} options={gcur.resolutions.map((r) => ({ value: r, label: r }))} /></Field>}
+
+          <div className="rounded-2xl bg-fill">
+            <button onClick={() => setProvider(grsai ? 'comfy' : 'grsai')} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-sub-2 transition hover:text-ink">
+              <span className="flex min-w-0 items-center gap-1.5"><Cpu size={13} className="shrink-0" /><span className="truncate">高级：本地 ComfyUI</span>{!grsai && <Chip tone="ok">使用中</Chip>}</span>
+              <ChevronDown size={14} className={clsx('shrink-0 transition duration-300', !grsai && 'rotate-180')} />
+            </button>
+            <AnimatePresence initial={false}>
+              {!grsai && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+                  <div className="space-y-2 px-2 pb-2">
+                    <div className="flex items-center justify-between gap-2 px-1.5 text-[11px] text-sub">
+                      <span className="shrink-0">Wan 工作流 · 需本机显卡</span>
+                      {size && <span className="truncate tabular-nums">{size[0]}×{size[1]} · {frames} 帧 · {cur?.fps}fps</span>}
+                    </div>
+                    {usable.length === 0 && <p className="px-1.5 pb-1 text-xs text-sub">暂无可用的 Wan 工作流</p>}
+                    {usable.map((m) => (
+                      <ModelOption key={m.id} on={model === m.id} name={m.name} desc={m.desc} extra={<Chip tone="mid">≥{m.vram}GB</Chip>} onClick={() => setModel(m.id)} />
+                    ))}
+                    <p className="px-1.5 text-[11px] leading-4 text-faint">再次点击上方标题即切回 grsai 云端模型</p>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
+
           <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
-          <Button className="w-full" disabled={!prompt.trim() || busy} onClick={run}><Wand2 size={16} />{busy ? '生成中…' : '生成视频'}</Button>
-          {err && <p className="flex items-start gap-1.5 whitespace-pre-wrap break-all text-xs text-red-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{err.slice(0, 500)}</p>}
+          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}{busy ? '生成中…' : '生成视频'}
+            {!busy && <span className="font-normal opacity-60">· {grsai ? 'grsai · 按条扣积分' : '本地显卡 · 不扣积分'}</span>}
+          </Button>
+          {err && <Notice tone="error"><span className="select-text whitespace-pre-wrap break-all">{err.slice(0, 500)}</span></Notice>}
         </Card>
 
-        <div className="min-w-0">
-          {results.length === 0 ? (
-            <div className="grid h-[520px] place-items-center rounded-xl2 border border-dashed border-line text-center">
-              <div>
-                <div className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-brand/30 to-brand-2/20"><Clapperboard className="text-brand-2" /></div>
-                <p className="mt-4 text-sm text-zinc-300">生成的视频会出现在这里</p>
-                <p className="mt-1 text-xs text-zinc-500">默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟</p>
-              </div>
-            </div>
+        <Card hover={false} className="min-w-0 !p-4">
+          {results.length === 0 && !busy ? (
+            <EmptyState className="h-[520px]" icon={<Clapperboard size={22} />} title="生成的视频会出现在这里" desc="默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟" />
           ) : (
             <>
-              <div className="mb-3 flex items-center text-sm text-zinc-400"><Sparkles size={14} className="mr-2 text-brand" />共 {results.length} 个视频
-                <button className="ml-auto text-xs text-zinc-500 hover:text-zinc-300" onClick={() => setResults(() => [])}>清空记录</button>
+              <div className="mb-3 flex items-center gap-2 px-1.5">
+                <Sparkles size={14} className="text-accent" />
+                <span className="text-[15px] font-semibold tracking-tight">生成记录 <span className="font-normal text-sub">{results.length} 个</span></span>
+                <Button variant="quiet" size="sm" className="ml-auto" onClick={() => setResults(() => [])}>清空记录</Button>
               </div>
-              <div className="grid grid-cols-3 gap-4">
-                {busy && <div className={clsx('animate-pulse rounded-xl2 border border-line bg-gradient-to-br from-brand/10 to-brand-2/5', ratio === '16:9' ? 'aspect-video' : ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />}
+              <div className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
+                {busy && (
+                  <div className={clsx('grid place-items-center rounded-[18px] bg-fill', ratio === '16:9' ? 'aspect-video' : ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')}>
+                    <div className="flex flex-col items-center gap-2 text-xs text-sub"><Loader2 size={18} className="animate-spin" />{progress?.note ?? '生成中'}</div>
+                  </div>
+                )}
                 {results.map((r) => (
-                  <motion.div layout key={r.path + r.time} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group overflow-hidden rounded-xl2 border border-line bg-black/30">
+                  <motion.div layout key={r.path + r.time} initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="group flex min-w-0 flex-col gap-2">
                     <video src={mediaUrl(r.path)} muted loop playsInline preload="metadata" onClick={() => setPreview(r.path)}
                       onMouseEnter={(e) => e.currentTarget.play().catch(() => {})} onMouseLeave={(e) => e.currentTarget.pause()}
-                      className={clsx('w-full cursor-pointer bg-black object-cover', r.ratio === '16:9' ? 'aspect-video' : r.ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />
-                    <div className="space-y-2 p-3">
-                      <p className="line-clamp-2 text-xs text-zinc-300">{r.prompt}</p>
-                      <div className="flex flex-wrap gap-1 text-[10px] text-zinc-400">
-                        <span className={clsx('rounded px-1.5 py-0.5', r.mode === 'i2v' ? 'bg-brand-2/10 text-cyan-300' : 'bg-brand/15 text-violet-300')}>{r.mode === 'i2v' ? '图生' : '文生'}</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5">{r.ratio} · {r.seconds}s</span>
-                        <span className="rounded bg-white/5 px-1.5 py-0.5">{r.provider === 'cloud' ? '云端' : r.model}</span>
-                        {r.provider === 'grsai' && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-violet-300">grsai</span>}
+                      className={clsx('w-full cursor-pointer rounded-[18px] bg-black object-cover transition-shadow group-hover:shadow-[0_0_0_3px_rgb(10_132_255/0.35)]', r.ratio === '16:9' ? 'aspect-video' : r.ratio === '1:1' ? 'aspect-square' : 'aspect-[9/16]')} />
+                    <div className="space-y-1.5 px-1">
+                      <p className="line-clamp-2 text-xs text-ink-2" title={r.prompt}>{r.prompt}</p>
+                      <div className="flex flex-wrap gap-1">
+                        <Chip tone={r.mode === 'i2v' ? 'accent' : 'mid'}>{r.mode === 'i2v' ? '图生' : '文生'}</Chip>
+                        <Chip tone="mid">{r.ratio} · {r.seconds}s</Chip>
+                        <Chip tone="mid" className="max-w-[120px]"><span className="truncate">{r.provider === 'cloud' ? '云端' : r.model}</span></Chip>
+                        {r.provider === 'grsai' && <Chip tone="accent">grsai</Chip>}
                       </div>
-                      <div className="flex items-center gap-3 text-[11px] text-zinc-400">
-                        <button className="flex items-center gap-1 hover:text-white" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />打开文件夹</button>
-                        <button className="ml-auto hover:text-red-400" onClick={() => setResults((x) => x.filter((y) => y !== r))}><Trash2 size={12} /></button>
+                      <div className="flex items-center gap-1">
+                        <Button variant="quiet" size="sm" className="!h-7 !px-2" onClick={() => window.toolbox.files.showInFolder(r.path)}><FolderOpen size={12} />打开文件夹</Button>
+                        <IconButton size={26} title="移除记录" className="ml-auto hover:!text-danger" onClick={() => setResults((x) => x.filter((y) => y !== r))}><Trash2 size={12} /></IconButton>
                       </div>
                     </div>
                   </motion.div>
@@ -183,9 +179,25 @@ export function VideoPage() {
               </div>
             </>
           )}
-        </div>
+        </Card>
       </div>
       <AnimatePresence>{preview && <VideoModal src={preview} onClose={() => setPreview(null)} />}</AnimatePresence>
-    </div>
+    </Stagger>
+  )
+}
+
+/** 模型单选行：选中为强调色描边 + 实心圆点 */
+function ModelOption({ on, name, desc, extra, onClick }: { on: boolean; name: string; desc: string; extra?: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on}
+      className={clsx('flex w-full items-start gap-3 rounded-2xl p-3 text-left transition', on ? 'bg-accent/[0.08] shadow-[inset_0_0_0_1.5px_rgb(var(--c-accent)/0.65)]' : 'bg-fill hover:bg-fg/[0.07]')}>
+      <span className={clsx('mt-[3px] grid h-4 w-4 shrink-0 place-items-center rounded-full transition', on ? 'bg-accent' : 'shadow-[inset_0_0_0_1.5px_rgb(var(--c-faint))]')}>
+        {on && <span className="h-1.5 w-1.5 rounded-full bg-[#fff]" />}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-2 text-[13px] font-semibold text-ink">{name}{extra}</span>
+        <span className="mt-0.5 block text-[11px] leading-4 text-sub">{desc}</span>
+      </span>
+    </button>
   )
 }

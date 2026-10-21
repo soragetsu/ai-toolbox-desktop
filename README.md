@@ -13,7 +13,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 | 生图 / 生视频 | 默认 grsai 云端模型（经 server 中转、按次扣积分）；高级可选 ComfyUI（本地显卡或云端集群） |
 | 剪辑 | FFmpeg（内置）+ 模板 |
 | 客服 | 本地知识库（BM25，后续可换向量库）+ 所选大模型（默认官方云端 DeepSeek） |
-| 获客 | 抖音开放平台（评论 / 私信 Webhook）+ AI 意向打分 |
+| 获客 | 抖音开放平台：产品关键词搜同类视频 → 评论区识别购买意向 → 自动回复引导私信；自己账号评论 / 私信 Webhook + AI 意向打分 |
 | 云端 | Fastify：账号积分、API Key 中转、Webhook |
 
 ## 目录
@@ -40,6 +40,32 @@ pnpm --filter @toolbox/server test   # 云端集成测试（账号/计费/抖音
 ```
 
 首次启动桌面端会显示登录页，注册后用管理接口生成卡密充值积分（见 [docs/DEPLOY.md](docs/DEPLOY.md)）。
+没有部署云端服务时，可以用下面的「离线体验模式」直接进入主界面测试本地功能。
+
+### 离线体验模式（不接服务器也能测试）
+
+登录页底部会自动检测云端服务地址（默认 `http://127.0.0.1:8787`）：
+
+- 连不上时显示「无法连接云端服务」提示；点「修改地址」可直接填写服务器地址并「测试连接」（与「设置 → 云端服务」是同一个配置）。
+- 点 **「离线体验（跳过登录）」** 进入主界面，使用本地假账号，侧边栏底部显示「离线体验模式」标记。该选择保存在 `userData/offline.flag`，下次启动直接进入；点标记 →「退出离线体验（去登录）」即回到登录页。
+- 强制离线：环境变量 `TOOLBOX_OFFLINE=1` 或启动参数 `--offline`（此时界面上不能退出离线）。
+
+```bash
+# dev
+TOOLBOX_OFFLINE=1 pnpm dev                       # PowerShell：$env:TOOLBOX_OFFLINE=1; pnpm dev
+# exe（Windows，安装版 / 便携版均可）
+AI-Toolbox.exe --offline           # 已安装版；便携版：AI-Toolbox-Portable-x.y.z.exe --offline。也可给快捷方式「目标」末尾加 --offline
+set TOOLBOX_OFFLINE=1 && AI-Toolbox.exe   # cmd 下用环境变量
+```
+
+| 离线可用 | 离线不可用（需要云端，界面会提示“需要连接云端服务”） |
+| --- | --- |
+| AI 生图 / 生视频（本地 ComfyUI）、素材库 | AI 助手对话（DeepSeek 经云端中转） |
+| 信息流剪辑（FFmpeg） | 积分、卡密兑换、积分流水 |
+| 客服知识库导入 / 检索 / 本地测试（回答用资料原文摘录） | 云端生图 / 云端生视频（含 ComfyUI 不可用时的自动云端兜底） |
+| 设置（ComfyUI / 云端地址测试连接） | 抖音获客授权、同步、AI 打分与回复；客服的 AI 生成回答 |
+
+离线时主进程不会发起任何云端请求（`cloudFetch` / `auth` 调用直接返回明确的中文错误）。想在本机体验 AI 助手全链路，可按下文「没有 Key / 没有显卡时联调」在本地起 server + mock，再退出离线体验正常登录。
 抖音获客的接口与权限见 [docs/DOUYIN.md](docs/DOUYIN.md)。
 
 生图 / 生视频默认走 grsai：server 配置 `GRSAI_API_KEY` 即可（Key 在 [grsai 控制台](https://grsai.ai/zh/dashboard/api-keys) 获取），桌面端不需要显卡。
@@ -127,15 +153,46 @@ Mock grsai 按官方协议实现（`/v1/api/generate` + `/v1/api/result`，校�
 
 ### 浏览器预览 / 截图
 
-渲染层在浏览器里没有 `window.toolbox` 时会自动注入 mock（假数据、假生图、假流式对话），不会白屏：
+渲染层在浏览器里没有 `window.toolbox` 时会自动注入 mock（假数据、假生图、假流式对话），不会白屏（`?login` 显示登录页，`?offline` 直接进入离线体验模式）：
 
 ```bash
 pnpm build && cd apps/desktop/out/renderer && python3 -m http.server 5181
-# 页面路由同步在 hash：#/home  #/image  #/settings；加 ?demo 自动演示一轮助手对话
+# 页面路由同步在 hash：#/home  #/image  #/settings；加 ?demo 自动演示一轮助手对话，?theme=night 临时切换主题
 chromium --headless --window-size=1360,860 --screenshot=shot.png "http://127.0.0.1:5181/?demo#/image"
 ```
 
+预览里「选择文件」会返回示例文件（参考图 / 首帧图片、3 个视频片段、SRT、BGM），可直接试生图参考图、剪辑页 AI 识别字幕与配音（mock 结果）。
+
 无头 / 自动化环境、系统开启「减少动态效果」或 URL 带 `?noanim` 时会跳过 framer-motion 入场动画，首屏也以 `initial={false}` 直接渲染最终状态，避免动画未执行时内容停在 `opacity: 0`。
+
+## 外观与主题
+
+界面为「苹果风 + 毛玻璃」：圆角玻璃卡片、黑色胶囊主按钮、分段控件弹簧滑块、卡片依次浮入、数字滚动等动效。
+
+![工作台 · 晨雾](docs/screenshots/home-mist.png)
+
+| 主题 | 说明 |
+| --- | --- |
+| 晨雾（默认浅色） | 冷蓝 + 粉紫色块壁纸，白色毛玻璃 |
+| 暮光 | 蜜桃 + 玫瑰 |
+| 青苔 | 薄荷 + 天蓝 |
+| 夜幕（默认深色） | 深色毛玻璃 |
+| 石墨 | 纯黑实色，不使用毛玻璃（低配电脑 / 投屏推荐） |
+
+**切换方式**
+
+- 标题栏右上角的五个色点：一键切换（整个窗口约 0.6s 平滑过渡）
+- 设置 →「外观」：主题缩略图、**跟随系统**（系统浅色用晨雾、深色用夜幕，默认开启）、**减少透明度**（关闭模糊、提高不透明度）、**原生窗口毛玻璃**
+- 选择保存在 `settings.json`（`theme` / `reduceTransparency` / `nativeGlass`），并缓存到 localStorage，下次启动首帧即为对应主题，不闪白
+- 浏览器预览可临时覆盖（不保存）：`?theme=mist|dawn|mint|night|graphite`、`?solid`（减少透明度）；`?anim` 在无头环境下也强制播放动画
+
+**原生毛玻璃（实验性，默认关闭）**：Windows 11 22H2+（build ≥ 22621）使用 `setBackgroundMaterial('acrylic')`，macOS 使用 `vibrancy`；其它系统、石墨主题或开启「减少透明度」时使用不透明窗口，应用内壁纸色块 + CSS `backdrop-filter` 模拟玻璃效果，观感一致。
+
+**字体**：使用系统字体栈 `-apple-system, "SF Pro Text", "PingFang SC", "MiSans", "HarmonyOS Sans SC", "Microsoft YaHei UI", system-ui …`，安装了 MiSans / HarmonyOS Sans 会自动使用。未打包中文字体：中文字体每个字重 8–10 MB 以上，多字重会让安装包增加数十 MB，而 Windows 自带的微软雅黑 UI 已足够清晰。
+
+设计 token 都在 `apps/desktop/src/renderer/src/styles/themes.css`（CSS 变量），Tailwind 颜色（`ink / sub / accent / primary / fill / line …`）均读取这些变量；新增主题只需加一组 `[data-theme=xxx]` 变量并在 `lib/appearance.tsx` 的 `THEMES` 里登记。
+
+更多截图见 [`docs/screenshots/`](docs/screenshots/)。
 
 ## 打包 exe
 
@@ -152,6 +209,7 @@ pnpm dist:win               # 产物：apps/desktop/release/AI-Toolbox-Setup-x.y
 ```bash
 pnpm -r --no-bail typecheck && pnpm build
 pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费（含流式结算、云端 ComfyUI、grsai 生图 / 生视频）/ 抖音
+pnpm --filter @toolbox/plugin-leads test     # 获客：关键词搜索入库、自动回复门槛 / 去重 / 限频
 pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（grsai / 本地 / 云端 ComfyUI）→ grsai 生视频
 pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
 pnpm --filter @toolbox/plugin-image test    # grsai 生图 / 生视频（模拟中转）+ Wan 工作流（模拟 ComfyUI；转码用例需 ffmpeg，缺失时跳过）
@@ -171,5 +229,6 @@ pnpm --filter @toolbox/agent test           # 模型适配器：本地 mock 服�
 - [x] 自带模型：OpenAI 兼容 / Anthropic / Gemini 三种协议，助手与客服可分别选择
 - [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送
+- [x] 获客：关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信，限频 + 同一用户只回一次 + 定时巡检）
 - [x] 登录 / 卡密 / 积分计费
 - [x] 安装包 / 便携版 / 自动更新（主进程）/ 代码签名接入（待采购证书）

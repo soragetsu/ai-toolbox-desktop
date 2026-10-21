@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { DEFAULT_SELECTION, normalizeSelection, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
 
+export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite'] as const
+export type ThemeSetting = (typeof THEMES)[number]
+
 /** 用户可编辑的设置（持久化到 userData/settings.json） */
 export interface UserSettings {
   /** 生图模式：grsai 云端模型（默认）/ 本地 ComfyUI / 云端 ComfyUI 集群（后两者为高级选项） */
@@ -21,6 +24,12 @@ export interface UserSettings {
   llmAssistant: LlmSelection
   /** 智能客服使用的模型，默认官方云端 */
   llmService: LlmSelection
+  /** 外观主题：跟随系统（浅色→晨雾，深色→夜幕）或指定主题 */
+  theme: ThemeSetting
+  /** 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明 */
+  reduceTransparency: boolean
+  /** 原生毛玻璃：Win11 acrylic / macOS vibrancy，不支持时自动回退 CSS 背景 */
+  nativeGlass: boolean
   [key: string]: unknown
 }
 
@@ -36,6 +45,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   llmProviders: [],
   llmAssistant: { ...DEFAULT_SELECTION },
   llmService: { ...DEFAULT_SELECTION },
+  theme: 'system',
+  reduceTransparency: false,
+  nativeGlass: false,
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')
@@ -81,6 +93,9 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (typeof patch.advancedAgent === 'boolean') out.advancedAgent = patch.advancedAgent
   if (patch.llmAssistant !== undefined) out.llmAssistant = normalizeSelection(patch.llmAssistant, current.llmProviders)
   if (patch.llmService !== undefined) out.llmService = normalizeSelection(patch.llmService, current.llmProviders)
+  if (typeof patch.theme === 'string' && (THEMES as readonly string[]).includes(patch.theme)) out.theme = patch.theme as ThemeSetting
+  if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
+  if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
   return out
 }
 

@@ -1,11 +1,19 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { definePlugin, defineTool } from '@toolbox/plugin-sdk'
-import { LEAD_STATUSES, LeadStore, leadsToCsv, type Lead, type LeadStatus } from './store'
+import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sdk'
+import { LEAD_STATUSES, LeadStore, leadsToCsv, type KeywordTask, type Lead, type LeadStatus, type ScanResult } from './store'
 import { scoreIntent } from './intent'
+import { BROWSER_LEAD_NO_API, draftReply, runKeywordScan, sendReply } from './keyword'
+import { assistTools } from './browser/tools-assist'
+import { initDaily } from './browser/daily'
+import { refreshBrowserRules } from './browser/rules'
+import { autoTools } from './browser/tools-auto'
 
-export { LeadStore, scoreIntent, leadsToCsv }
-export type { Lead, LeadStatus }
+export { LeadStore, scoreIntent, leadsToCsv, runKeywordScan }
+export type { Lead, LeadStatus, KeywordTask, ScanResult }
+export { setBrowserHost } from './browser/host'
+export { getBrowserRules } from './browser/rules'
+export type { ActionResult, BrowserHost, DraftTarget, NavigateTo } from './browser/types'
 
 export interface DouyinAccount { openId: string; nickname: string | null; avatar: string | null; status: 'active' | 'expired' | 'revoked'; scope: string | null; expiresAt: number; createdAt: number }
 
@@ -13,8 +21,53 @@ export interface DouyinAccount { openId: string; nickname: string | null; avatar
  * 抖音获客插件（仅官方接口）：
  * 用户在“抖音开放平台”授权自己的企业号 → server 接收评论 / 私信 Webhook →
  * 桌面端拉取新互动 → 意向打分（规则 + AI）→ 线索看板 → AI 起草回复，人工确认后经官方接口发送。
+ * 关键词获客：输入产品关键词 → 官方关键词视频搜索 → 同类视频评论区找购买意向 → 自动回复引导私信（服务端限频）。
  */
 let store: LeadStore
+let patrolTimer: ReturnType<typeof setInterval> | undefined
+const running = new Set<string>()
+
+/** 运行一个关键词任务（同一关键词不并发），结果记在任务上 */
+async function scan(task: KeywordTask, ctx: PluginContext) {
+  if (running.has(task.id)) throw new Error(`「${task.keyword}」正在搜索中`)
+  running.add(task.id)
+  try {
+    const result = await runKeywordScan(store, task, ctx)
+    Object.assign(task, { lastRunAt: Date.now(), lastResult: result, lastError: undefined })
+    return result
+  } catch (e: any) {
+    Object.assign(task, { lastRunAt: Date.now(), lastError: String(e?.message ?? e) })
+    throw e
+  } finally {
+    running.delete(task.id)
+    await store.save()
+  }
+}
+
+type KeywordInput = { keyword: string; autoReply?: boolean; minScore?: number; patrol?: boolean; openId?: string }
+const keywordProps = {
+  keyword: { type: 'string', description: '自己产品的关键词，如“扫地机器人”' },
+  autoReply: { type: 'boolean', description: '是否对高意向评论自动回复，默认 false' },
+  minScore: { type: 'number', description: '自动回复的意向分门槛，默认 70' },
+  patrol: { type: 'boolean', description: '是否定时自动巡检该关键词' },
+  openId: { type: 'string', description: '用哪个已授权抖音账号，默认第一个' },
+}
+
+/** 按关键词新增 / 更新任务，只覆盖传入的字段 */
+function upsertKeyword(i: KeywordInput): KeywordTask {
+  const keyword = String(i.keyword ?? '').trim()
+  if (!keyword || keyword.length > 50) throw new Error('关键词应为 1-50 个字')
+  let task = store.keywords.find((t) => t.keyword === keyword)
+  if (!task) {
+    task = { id: `k${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, keyword, autoReply: false, minScore: 70, patrol: false, createdAt: Date.now() }
+    store.keywords.unshift(task)
+  }
+  if (i.autoReply !== undefined) task.autoReply = !!i.autoReply
+  if (i.patrol !== undefined) task.patrol = !!i.patrol
+  if (i.minScore !== undefined) task.minScore = Math.max(0, Math.min(100, Number(i.minScore) || 0))
+  if (i.openId !== undefined) task.openId = i.openId || undefined
+  return task
+}
 
 const statusSchema = { type: 'string', enum: LEAD_STATUSES, description: 'new=新线索 replied=已回复 won=成交 lost=无效' }
 
@@ -25,7 +78,18 @@ export default definePlugin({
   async setup(ctx) {
     store = new LeadStore(`${ctx.dataDir}/leads.json`)
     await store.load()
+    await initDaily(ctx.dataDir)
+    void refreshBrowserRules(ctx)
+    // 定时巡检：应用打开期间，开启巡检的关键词每隔 leads.patrolMinutes（默认 60）分钟自动搜索一次
+    patrolTimer = setInterval(() => {
+      const every = Math.max(10, Number(ctx.settings['leads.patrolMinutes']) || 60) * 60_000
+      for (const t of store.keywords) {
+        if (t.patrol && Date.now() - (t.lastRunAt ?? 0) >= every && !running.has(t.id)) scan(t, ctx).catch((e) => ctx.log('关键词巡检失败', t.keyword, e?.message ?? e))
+      }
+    }, 60_000)
+    patrolTimer.unref?.()
   },
+  dispose() { clearInterval(patrolTimer) },
   tools: [
     defineTool<Record<string, never>, { accounts: DouyinAccount[] }>({
       name: 'leads.accounts',
@@ -93,18 +157,7 @@ export default definePlugin({
       async run(i, ctx) {
         const lead = store.get(i.leadId)
         if (!lead) throw new Error('线索不存在')
-        const rule = lead.kind === 'comment'
-          ? '这是公开评论区回复：40 字以内，不留电话微信等联系方式，引导对方私信咨询。'
-          : '这是私信回复：60 字以内，直接回应问题，可询问需求细节，不承诺无法确认的价格和效果。'
-        const res = await ctx.cloud('/v1/llm/chat', {
-          model: 'deepseek-chat',
-          max_tokens: 200,
-          messages: [
-            { role: 'system', content: `你是品牌官方抖音账号的运营，语气真诚自然、不夸大、不违反广告法。${rule}只输出回复正文。` },
-            { role: 'user', content: `${ctx.settings.industry ? `行业：${ctx.settings.industry}\n` : ''}客户${lead.kind === 'comment' ? '评论' : '私信'}：${lead.text}` },
-          ],
-        })
-        const draft = String(res.choices?.[0]?.message?.content ?? '').trim()
+        const draft = await draftReply(lead, ctx)
         store.patch(lead.id, { draft })
         await store.save()
         return { draft }
@@ -117,12 +170,51 @@ export default definePlugin({
       async run(i, ctx) {
         const lead = store.get(i.leadId)
         if (!lead) throw new Error('线索不存在')
+        if (lead.kind === 'browser') throw new Error(BROWSER_LEAD_NO_API)
         const text = i.text.trim()
         if (!text) throw new Error('回复内容不能为空')
-        const r = await ctx.cloud('/v1/douyin/reply', { eventId: Number(lead.id), text })
+        const r = await sendReply(lead, text, ctx)
         const updated = store.patch(lead.id, { status: lead.status === 'new' ? 'replied' : lead.status, replyText: text, repliedAt: r.repliedAt ?? Date.now(), draft: undefined })
         await store.save()
         return { ok: true, lead: updated }
+      },
+    }),
+    defineTool<Record<string, never>, { keywords: KeywordTask[] }>({
+      name: 'leads.keywords',
+      description: '列出关键词获客任务及上次搜索结果',
+      parameters: { type: 'object', properties: {} },
+      run: async () => ({ keywords: store.keywords }),
+    }),
+    defineTool<KeywordInput, { task: KeywordTask }>({
+      name: 'leads.saveKeyword',
+      description: '新增或修改关键词获客任务（不立即搜索）',
+      parameters: { type: 'object', properties: keywordProps, required: ['keyword'] },
+      async run(i) {
+        const task = upsertKeyword(i)
+        await store.save()
+        return { task }
+      },
+    }),
+    defineTool<{ id: string }, { ok: boolean }>({
+      name: 'leads.removeKeyword',
+      description: '删除关键词获客任务（已获取的线索保留）',
+      parameters: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      async run(i) {
+        const n = store.keywords.length
+        store.keywords = store.keywords.filter((t) => t.id !== i.id)
+        await store.save()
+        return { ok: store.keywords.length < n }
+      },
+    }),
+    defineTool<KeywordInput, { task: KeywordTask; result: ScanResult; leads: Lead[] }>({
+      name: 'leads.keywordScan',
+      description: '按产品关键词（如“扫地机器人”）用抖音官方关键词视频搜索找同类视频，从评论区识别有购买意向的用户生成线索；开启 autoReply 时对意向分达标的评论自动公开回复、引导对方私信（开启自动回复前须征得用户同意）',
+      parameters: { type: 'object', properties: keywordProps, required: ['keyword'] },
+      async run(i, ctx) {
+        const task = upsertKeyword(i)
+        await store.save()
+        const result = await scan(task, ctx)
+        return { task, result, leads: store.list() }
       },
     }),
     defineTool<{ minScore?: number; status?: LeadStatus }, { path: string; count: number; csv: string }>({
@@ -139,5 +231,7 @@ export default definePlugin({
         return { path, count: leads.length, csv }
       },
     }),
+    ...assistTools(() => store),
+    ...autoTools,
   ],
 })

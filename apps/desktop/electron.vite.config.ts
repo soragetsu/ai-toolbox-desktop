@@ -7,7 +7,10 @@ const bundled = ['@toolbox/agent', '@toolbox/plugin-sdk', '@toolbox/plugin-image
 
 export default defineConfig({
   main: { plugins: [externalizeDepsPlugin({ exclude: bundled })] },
-  preload: { plugins: [externalizeDepsPlugin()] },
+  preload: {
+    plugins: [externalizeDepsPlugin()],
+    build: { rollupOptions: { input: { index: resolve('src/preload/index.ts'), 'douyin-view': resolve('src/preload/douyin-view.ts') } } },
+  },
   renderer: {
     resolve: { alias: { '@': resolve('src/renderer/src') } },
     plugins: [react()],

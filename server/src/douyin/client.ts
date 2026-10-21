@@ -26,6 +26,12 @@ export interface TokenData {
   scope?: string
 }
 
+export interface SearchVideo {
+  item_id?: string; sec_item_id: string; title?: string; cover?: string; share_url?: string; nickname?: string; create_time?: number
+  statistics?: { comment_count?: number; digg_count?: number }
+}
+export interface SearchComment { comment_id: string; comment_user_id?: string; content?: string; create_time?: number; digg_count?: number }
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 export class DouyinClient {
@@ -119,6 +125,33 @@ export class DouyinClient {
       json: { scene: 'im_reply_msg', to_user_id: p.toUserId, msg_id: p.msgId, conversation_id: p.conversationId, content: { msg_type: 1, text: { text: p.text } } },
     })
     return { msgId: (j?.msg_id ?? j?.data?.msg_id) as string | undefined }
+  }
+
+  /** 关键词视频搜索（scope: video.search）：按关键词搜索全站公开视频 */
+  async searchVideos(accessToken: string, openId: string, p: { keyword: string; cursor?: number; count?: number }) {
+    const j = await this.request('/video/search/', {
+      method: 'GET', token: accessToken,
+      query: { open_id: openId, keyword: p.keyword, cursor: String(p.cursor ?? 0), count: String(p.count ?? 10) },
+    })
+    return { list: (j?.data?.list ?? []) as SearchVideo[], cursor: Number(j?.data?.cursor) || 0, hasMore: !!j?.data?.has_more }
+  }
+
+  /** 关键词视频评论列表（scope: video.search.comment） */
+  async searchComments(accessToken: string, openId: string, p: { secItemId: string; cursor?: number; count?: number }) {
+    const j = await this.request('/video/search/comment/list/', {
+      method: 'GET', token: accessToken,
+      query: { open_id: openId, sec_item_id: p.secItemId, cursor: String(p.cursor ?? 0), count: String(p.count ?? 20) },
+    })
+    return { list: (j?.data?.list ?? []) as SearchComment[], cursor: Number(j?.data?.cursor) || 0, hasMore: !!j?.data?.has_more }
+  }
+
+  /** 回复关键词视频的评论（scope: video.search.comment），以授权企业号身份公开回复 */
+  async replySearchComment(accessToken: string, openId: string, p: { secItemId: string; commentId: string; content: string }) {
+    const j = await this.request('/video/search/comment/reply/', {
+      query: { open_id: openId }, token: accessToken,
+      json: { sec_item_id: p.secItemId, comment_id: p.commentId, content: p.content },
+    })
+    return { commentId: j?.data?.comment_id as string | undefined }
   }
 }
 

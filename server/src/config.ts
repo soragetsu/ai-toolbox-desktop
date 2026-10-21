@@ -10,6 +10,8 @@ export interface DouyinConfig {
   apiBase: string
   /** 每个已授权账号每分钟最多发送多少条回复 / 私信 */
   sendPerMinute: number
+  /** 关键词获客：每个账号 24 小时内最多回复多少条他人视频评论 */
+  searchReplyPerDay: number
   /** 失败重试的退避间隔（毫秒），数组长度即重试次数 */
   retryDelaysMs: number[]
 }
@@ -102,6 +104,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
       scopes: env.DOUYIN_SCOPES ?? 'user_info,item.comment,im.direct_message',
       apiBase: env.DOUYIN_API_BASE ?? 'https://open.douyin.com',
       sendPerMinute: num(env.DOUYIN_SEND_PER_MINUTE, 20),
+      searchReplyPerDay: num(env.DOUYIN_SEARCH_REPLY_PER_DAY, 100),
       retryDelaysMs: [500, 1500, 4000],
     },
     tokenRefreshIntervalMs: num(env.DOUYIN_TOKEN_REFRESH_MS, 30 * 60 * 1000),

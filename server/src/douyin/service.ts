@@ -3,7 +3,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import type { DouyinConfig } from '../config'
 import type { DB } from '../db'
 import { httpError } from '../http'
-import { DouyinApiError, DouyinClient, RateLimiter, REFRESH_EXPIRED_CODES, withRetry, type TokenData } from './client'
+import { DouyinApiError, DouyinClient, RateLimiter, REFRESH_EXPIRED_CODES, withRetry, type SearchVideo, type TokenData } from './client'
 
 export interface AccountRow {
   id: number; user_id: number; open_id: string; nickname: string | null; avatar: string | null; scope: string | null
@@ -13,6 +13,11 @@ export interface EventRow {
   id: number; msg_id: string; user_id: number | null; account_open_id: string | null; event: string; kind: string; direction: string
   from_open_id: string | null; nickname: string | null; avatar: string | null; text: string | null; item_id: string | null
   comment_id: string | null; conversation_id: string | null; server_msg_id: string | null; event_time: number; reply_text: string | null; replied_at: number | null
+}
+
+export interface SearchCommentRow {
+  id: number; user_id: number; account_open_id: string; keyword: string | null; sec_item_id: string; item_title: string | null; item_url: string | null
+  comment_id: string; commenter_id: string | null; text: string; comment_time: number; reply_text: string | null; replied_at: number | null
 }
 
 const ACCESS_SKEW_MS = 5 * 60 * 1000
@@ -221,5 +226,65 @@ export class DouyinService {
     const now = Date.now()
     this.db.prepare('UPDATE douyin_events SET reply_text = ?, replied_at = ? WHERE id = ?').run(text, now, e.id)
     return { ok: true, kind: e.kind, repliedAt: now, ...result }
+  }
+
+  // ---------------- 关键词获客（官方关键词视频搜索） ----------------
+
+  /** 选一个可用的已授权账号：指定 openId 时必须属于本人 */
+  private activeAccount(userId: number, openId?: string) {
+    const rows = this.db.prepare('SELECT * FROM douyin_accounts WHERE user_id = ? ORDER BY id').all(userId) as unknown as AccountRow[]
+    const a = openId ? rows.find((r) => r.open_id === openId) : rows.find((r) => r.status === 'active') ?? rows[0]
+    if (!a) throw httpError(409, openId ? '该抖音账号未授权或已解绑' : '请先授权抖音企业号')
+    return a
+  }
+
+  async searchVideos(userId: number, p: { openId?: string; keyword: string; cursor: number; count: number }) {
+    const a = this.activeAccount(userId, p.openId)
+    const r = await this.call(a, (tk) => this.client.searchVideos(tk, a.open_id, p))
+    return {
+      openId: a.open_id, cursor: r.cursor, hasMore: r.hasMore,
+      videos: r.list.filter((v: SearchVideo) => v.sec_item_id).map((v: SearchVideo) => ({
+        secItemId: v.sec_item_id, title: v.title ?? '', cover: v.cover ?? null, url: v.share_url ?? null, author: v.nickname ?? null,
+        comments: v.statistics?.comment_count ?? 0, likes: v.statistics?.digg_count ?? 0, time: ms(v.create_time, 0),
+      })),
+    }
+  }
+
+  /** 拉取某个关键词视频的评论并入库（同一评论只存一次），返回带服务端 ID 的评论，回复时只传 ID */
+  async searchComments(userId: number, p: { openId?: string; secItemId: string; keyword?: string; itemTitle?: string; itemUrl?: string; cursor: number; count: number }) {
+    const a = this.activeAccount(userId, p.openId)
+    const r = await this.call(a, (tk) => this.client.searchComments(tk, a.open_id, p))
+    const now = Date.now()
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO douyin_search_comments (user_id, account_open_id, keyword, sec_item_id, item_title, item_url, comment_id, commenter_id, text, comment_time, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    const get = this.db.prepare('SELECT * FROM douyin_search_comments WHERE account_open_id = ? AND comment_id = ?')
+    const comments = []
+    for (const c of r.list) {
+      if (!c.comment_id || !c.content || c.comment_user_id === a.open_id) continue
+      ins.run(userId, a.open_id, p.keyword ?? null, p.secItemId, p.itemTitle ?? null, p.itemUrl ?? null, c.comment_id, c.comment_user_id ?? null, c.content, ms(c.create_time, now), now)
+      const row = get.get(a.open_id, c.comment_id) as unknown as SearchCommentRow
+      comments.push({ id: String(row.id), commenterId: row.commenter_id, text: row.text, time: row.comment_time, likes: c.digg_count ?? 0, replied: !!row.replied_at, replyText: row.reply_text })
+    }
+    return { openId: a.open_id, cursor: r.cursor, hasMore: r.hasMore, comments }
+  }
+
+  /** 以企业号身份公开回复他人视频下的评论：同一评论 / 同一用户只回复一次，按分钟和天双重限频 */
+  async searchReply(userId: number, id: number, text: string) {
+    const c = this.db.prepare('SELECT * FROM douyin_search_comments WHERE id = ? AND user_id = ?').get(id, userId) as unknown as SearchCommentRow | undefined
+    if (!c) throw httpError(404, '评论不存在')
+    if (c.replied_at) throw httpError(409, '该评论已回复过')
+    if (c.commenter_id && this.db.prepare('SELECT 1 FROM douyin_search_comments WHERE account_open_id = ? AND commenter_id = ? AND replied_at IS NOT NULL LIMIT 1').get(c.account_open_id, c.commenter_id)) {
+      throw httpError(409, '已回复过该用户的其他评论，不重复打扰')
+    }
+    const a = this.db.prepare('SELECT * FROM douyin_accounts WHERE open_id = ? AND user_id = ?').get(c.account_open_id, userId) as unknown as AccountRow | undefined
+    if (!a) throw httpError(409, '该评论所属的抖音账号已解绑')
+    const today = (this.db.prepare('SELECT COUNT(*) AS n FROM douyin_search_comments WHERE account_open_id = ? AND replied_at > ?').get(a.open_id, Date.now() - 86_400_000) as { n: number }).n
+    if (today >= this.cfg.searchReplyPerDay) throw httpError(429, `今日关键词评论回复已达上限 ${this.cfg.searchReplyPerDay} 条`)
+    if (!this.limiter.take(a.open_id)) throw httpError(429, '发送过于频繁，请稍后再试')
+
+    const result = await this.call(a, (tk) => this.client.replySearchComment(tk, a.open_id, { secItemId: c.sec_item_id, commentId: c.comment_id, content: text }))
+    const now = Date.now()
+    this.db.prepare('UPDATE douyin_search_comments SET reply_text = ?, replied_at = ? WHERE id = ?').run(text, now, c.id)
+    return { ok: true, repliedAt: now, ...result }
   }
 }
