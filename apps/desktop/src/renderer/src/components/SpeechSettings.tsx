@@ -1,48 +1,42 @@
 import { useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
-import { AudioLines, Check, Cloud, KeyRound, Loader2, PlugZap, X } from 'lucide-react'
+import { AudioLines, Check, Cloud, KeyRound, Loader2, PlugZap, ShieldAlert, X } from 'lucide-react'
 import { Button, Card, Label, Segmented, StatusDot, inputCls } from './ui'
 import { errMsg } from './media'
-import type { SpeechSettingsView } from '../../../preload'
+import type { SpeechSettingsInput, SpeechSettingsView } from '../../../preload'
 
 /** 设置页「剪辑 · 语音」分区：通过 #/settings?section=speech 定位 */
 export const SPEECH_SECTION_HASH = '#/settings?section=speech'
 
-export const DEFAULT_SPEECH_VIEW: SpeechSettingsView = {
-  mode: 'cloud',
-  vendor: 'volc',
-  volc: { appId: '', accessToken: '' },
-  openai: { baseUrl: 'https://api.openai.com/v1', apiKey: '' },
-  defaultSpeed: 1,
-}
-export const speechView = (s: any): SpeechSettingsView => {
-  const v = s?.['editor.speech'] ?? {}
-  return { ...DEFAULT_SPEECH_VIEW, ...v, volc: { ...DEFAULT_SPEECH_VIEW.volc, ...v.volc }, openai: { ...DEFAULT_SPEECH_VIEW.openai, ...v.openai } }
-}
 /** 自有 Key 模式下是否缺少必填项（云端模式要调用后才知道 server 是否开通） */
 export const speechMissing = (v: SpeechSettingsView) =>
-  v.mode === 'own' && (v.vendor === 'volc' ? !v.volc.appId || !v.volc.accessToken : !v.openai.baseUrl || !v.openai.apiKey)
+  v.mode === 'own' && (v.vendor === 'volc' ? !v.volc.appId || !v.volc.hasKey : !v.openai.baseUrl || !v.openai.hasKey)
 
-type Patch = { mode?: SpeechSettingsView['mode']; vendor?: SpeechSettingsView['vendor']; volc?: Partial<Record<keyof SpeechSettingsView['volc'], string | null>>; openai?: Partial<Record<keyof SpeechSettingsView['openai'], string | null>>; defaultVoice?: string; defaultSpeed?: number }
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 interface Voice { id: string; name: string; gender?: 'male' | 'female'; tags?: string[] }
+const merge = (a: SpeechSettingsInput, b: SpeechSettingsInput): SpeechSettingsInput => ({ ...a, ...b, volc: { ...a.volc, ...b.volc }, openai: { ...a.openai, ...b.openai } })
 
 const MODES = [
   { value: 'cloud' as const, icon: Cloud, title: '云端中转 · 扣积分', desc: '无需申请 Key，经云端调用火山引擎·豆包语音。识别约 2 积分/分钟，配音约 5 积分/千字。' },
   { value: 'own' as const, icon: KeyRound, title: '使用自己的 Key', desc: '填写自己的火山引擎或 OpenAI 兼容 Key，本机直连服务商，不扣积分。Key 加密保存在本机。' },
 ]
 
+/**
+ * 设置页「剪辑 · 语音」分区。写法同「模型」分区：配置与 Key 走独立 IPC speech:get / speech:save，
+ * Key 只写不读：输入框留空表示不修改，只显示主进程返回的掩码。
+ */
 export function SpeechSettingsCard() {
   const [v, setV] = useState<SpeechSettingsView | null>(null)
+  const [encryption, setEncryption] = useState(true)
   const [draft, setDraft] = useState({ volc: '', openai: '' })
   const [test, setTest] = useState<TestState>({ state: 'idle' })
   const [voices, setVoices] = useState<Voice[]>([])
   const [flash, setFlash] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const timer = useRef<ReturnType<typeof setTimeout>>()
-  const pending = useRef<Patch>({})
+  const pending = useRef<SpeechSettingsInput>({})
 
-  useEffect(() => { window.toolbox.settings.get().then((s) => setV(speechView(s))) }, [])
+  useEffect(() => { window.toolbox.speech.get().then((r) => { setV(r.settings); setEncryption(r.encryption) }) }, [])
   // 剪辑页「去设置」跳转：滚动到本分区并高亮
   useEffect(() => {
     if (!v || !/section=speech/.test(location.hash)) return
@@ -52,33 +46,31 @@ export function SpeechSettingsCard() {
     return () => clearTimeout(t)
   }, [!v])
   const loadVoices = () => window.toolbox.tools.invoke('editor.voices', {}).then((r) => setVoices(r.voices ?? [])).catch(() => setVoices([]))
-  useEffect(() => { if (v && !speechMissing(v)) void loadVoices() }, [v?.mode, v?.vendor])
+  useEffect(() => { if (v && !speechMissing(v)) void loadVoices() }, [v?.mode, v?.vendor, v?.volc.hasKey, v?.openai.hasKey])
 
-  const merge = (a: Patch, b: Patch): Patch => ({ ...a, ...b, volc: { ...a.volc, ...b.volc }, openai: { ...a.openai, ...b.openai } })
   const flush = async () => {
     clearTimeout(timer.current)
     const p = pending.current
     pending.current = {}
     if (!Object.keys(p).length) return
-    const s = await window.toolbox.settings.set({ 'editor.speech': p } as any)
-    setV(speechView(s))
+    setV(await window.toolbox.speech.save(p))
   }
   /** 修改即保存（输入框防抖 400ms） */
-  function patch(p: Patch, debounce = false) {
-    setV((x) => (x ? (speechView({ 'editor.speech': merge(x as Patch, p) }) as SpeechSettingsView) : x))
+  function patch(p: SpeechSettingsInput, debounce = false) {
+    setV((x) => (x ? ({ ...x, ...p, volc: { ...x.volc, ...p.volc }, openai: { ...x.openai, ...p.openai } } as SpeechSettingsView) : x))
     setTest({ state: 'idle' })
     pending.current = merge(pending.current, p)
     clearTimeout(timer.current)
     if (debounce) timer.current = setTimeout(flush, 400)
     else void flush()
   }
-  const saveKey = (k: 'volc' | 'openai', value: string | null) => {
-    if (value === '') return
-    // 不写入本地状态（避免明文出现在掩码位置），保存后用主进程返回的掩码回填
+  /** Key 不写入本地状态，保存后用主进程返回的掩码回填；空串 = 清除 */
+  const saveKey = (k: 'volc' | 'openai', value: string, clear = false) => {
+    if (!value && !clear) return
     pending.current = merge(pending.current, k === 'volc' ? { volc: { accessToken: value } } : { openai: { apiKey: value } })
     setTest({ state: 'idle' })
-    void flush()
     setDraft((d) => ({ ...d, [k]: '' }))
+    void flush()
   }
 
   async function runTest() {
@@ -95,7 +87,7 @@ export function SpeechSettingsCard() {
         void loadVoices()
       }
     } catch (e) {
-      setTest({ state: 'error', text: `连接失败：${errMsg(e)}` })
+      setTest({ state: 'error', text: `连接失败：${errMsg(e).replace(/^(?:\w*Error:\s*)+/, '')}` })
     }
   }
 
@@ -108,16 +100,16 @@ export function SpeechSettingsCard() {
     </div>
   )
   const keyField = (k: 'volc' | 'openai', label: string) => {
-    const masked = k === 'volc' ? v.volc.accessToken : v.openai.apiKey
+    const info = k === 'volc' ? v.volc : v.openai
     return (
       <div>
-        <Label hint={masked ? <span className="text-emerald-400">已保存 {masked}</span> : '未填写'}>{label}</Label>
+        <Label hint={<span className="inline-flex items-center gap-1"><KeyRound size={11} />{info.hasKey ? <span className="font-mono">{info.keyMasked}</span> : '未填写 Key'}</span>}>{label}</Label>
         <div className="flex gap-2">
           <input type="password" autoComplete="off" className={inputCls} value={draft[k]} spellCheck={false}
-            placeholder={masked ? '已加密保存，输入新值可替换' : '粘贴 Key，失焦后加密保存'}
+            placeholder={info.hasKey ? '留空表示不修改' : '粘贴 Key，失焦后加密保存'}
             onChange={(e) => setDraft((d) => ({ ...d, [k]: e.target.value }))} onBlur={() => saveKey(k, draft[k].trim())}
             onKeyDown={(e) => e.key === 'Enter' && saveKey(k, draft[k].trim())} />
-          {masked && <Button variant="ghost" className="shrink-0" onClick={() => saveKey(k, null)}><X size={14} />清除</Button>}
+          {info.hasKey && <Button variant="ghost" className="shrink-0" onClick={() => saveKey(k, '', true)}><X size={14} />清除</Button>}
         </div>
       </div>
     )
@@ -142,8 +134,13 @@ export function SpeechSettingsCard() {
           ))}
         </div>
 
+        {v.mode === 'own' && !encryption && (
+          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200">
+            <ShieldAlert size={13} className="mr-1 inline" />当前系统不支持安全加密存储，Key 只保存在内存中，重启应用后需要重新填写。
+          </div>
+        )}
         {v.mode === 'own' && (
-          <div className="space-y-4 rounded-xl border border-line bg-black/10 p-4">
+          <div className="space-y-4 rounded-xl border border-line bg-black/20 p-4">
             <div>
               <Label>服务商</Label>
               <Segmented value={v.vendor} onChange={(x) => patch({ vendor: x })} options={[{ value: 'volc', label: '火山引擎 · 豆包语音' }, { value: 'openai', label: 'OpenAI 兼容' }]} />
@@ -157,7 +154,7 @@ export function SpeechSettingsCard() {
                   {field('识别资源 ID', v.volc.asrResourceId, (x) => patch({ volc: { asrResourceId: x } }, true), 'volc.bigasr.auc_turbo', '可选')}
                   {field('合成集群', v.volc.ttsCluster, (x) => patch({ volc: { ttsCluster: x } }, true), 'volcano_tts', '可选')}
                 </div>
-                {field('接口地址', v.volc.apiBase, (x) => patch({ volc: { apiBase: x } }, true), 'https://openspeech.bytedance.com', '可选，联调 mock 时修改')}
+                {field('接口地址', v.volc.apiBase, (x) => patch({ volc: { apiBase: x } }, true), 'https://openspeech.bytedance.com', '可选，本地联调填 http://127.0.0.1:9704')}
               </>
             ) : (
               <div className="grid grid-cols-2 gap-3">

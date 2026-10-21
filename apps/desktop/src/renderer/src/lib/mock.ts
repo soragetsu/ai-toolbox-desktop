@@ -272,36 +272,36 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
 
 /**
  * 剪辑 · 语音（ASR 字幕 / TTS 配音）mock：editor.asr / editor.tts / editor.voices / editor.saveSrt / editor.readSrt
- * 与设置字段 editor.speech。URL 参数：?speech=off 模拟未配置（自有 Key 模式缺 Key），?speech=own 模拟已填写自有 Key。
+ * 与 speech:get / speech:save。URL 参数：?speech=off 模拟未配置（自有 Key 模式缺 Key），?speech=own 模拟已填写自有 Key。
  */
 function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   const flag = new URLSearchParams(location.search).get('speech')
   const off = flag === 'off'
+  const own = off || flag === 'own'
   let speech: any = {
-    mode: off || flag === 'own' ? 'own' : 'cloud',
+    mode: own ? 'own' : 'cloud',
     vendor: 'volc',
-    volc: { appId: flag === 'own' ? '8273641' : '', accessToken: flag === 'own' ? 'ak-****9f3c' : '' },
-    openai: { baseUrl: 'https://api.openai.com/v1', apiKey: '' },
+    volc: { appId: flag === 'own' ? '8273641' : '', hasKey: flag === 'own', keyMasked: flag === 'own' ? 'ak-****9f3c' : '' },
+    openai: { baseUrl: 'https://api.openai.com/v1', hasKey: false, keyMasked: '' },
     defaultVoice: 'zh_female_vv_uranus_bigtts',
     defaultSpeed: 1,
   }
-  const get = api.settings.get
-  const set = api.settings.set
-  const withSpeech = (s: any) => ({ ...s, 'editor.speech': speech })
-  api.settings.get = async () => withSpeech(await get())
-  api.settings.set = async (patch: any) => {
-    const { 'editor.speech': p, ...rest } = patch ?? {}
-    if (p) {
-      const mask = (k: unknown, cur: string) => (k === null ? '' : typeof k === 'string' && k ? `${k.slice(0, 3)}****${k.slice(-4)}` : cur)
+  const keyView = (k: unknown, cur: { hasKey: boolean; keyMasked: string }) =>
+    typeof k !== 'string' ? cur : k.trim() ? { hasKey: true, keyMasked: `${k.slice(0, 3)}****${k.trim().slice(-4)}` } : { hasKey: false, keyMasked: '' }
+  api.speech = {
+    get: async () => ({ settings: speech, encryption: true }),
+    save: async (p: any) => {
+      const { accessToken, ...volc } = p?.volc ?? {}
+      const { apiKey, ...openai } = p?.openai ?? {}
       speech = {
         ...speech, ...p,
-        volc: { ...speech.volc, ...p.volc, accessToken: mask(p.volc?.accessToken, speech.volc.accessToken) },
-        openai: { ...speech.openai, ...p.openai, apiKey: mask(p.openai?.apiKey, speech.openai.apiKey) },
+        volc: { ...speech.volc, ...volc, ...keyView(accessToken, speech.volc) },
+        openai: { ...speech.openai, ...openai, ...keyView(apiKey, speech.openai) },
       }
-    }
-    return withSpeech(await set(rest))
+      return speech
+    },
   }
-  const configured = () => !off && (speech.mode === 'cloud' || (speech.vendor === 'volc' ? speech.volc.appId && speech.volc.accessToken : speech.openai.apiKey))
+  const configured = () => speech.mode === 'cloud' ? !off : speech.vendor === 'volc' ? speech.volc.appId && speech.volc.hasKey : speech.openai.hasKey
   const guard = () => {
     if (!configured()) throw new Error('未配置语音服务：请到「设置 · 剪辑 · 语音」中配置')
   }
