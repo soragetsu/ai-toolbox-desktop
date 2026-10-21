@@ -26,8 +26,11 @@ export async function draftReply(lead: Lead, ctx: PluginContext): Promise<string
   return String(res.choices?.[0]?.message?.content ?? '').trim().replace(/^["“]|["”]$/g, '')
 }
 
+export const BROWSER_LEAD_NO_API = '浏览器互动线索不能经官方接口发送，请在 B 档内置浏览器里填入后手动发送'
+
 /** 经官方接口发送：自己账号的评论 / 私信按事件 ID，关键词评论按服务端评论 ID */
 export async function sendReply(lead: Lead, text: string, ctx: PluginContext): Promise<{ repliedAt?: number }> {
+  if (lead.kind === 'browser') throw new Error(BROWSER_LEAD_NO_API)
   return lead.kind === 'search'
     ? ctx.cloud('/v1/douyin/search/reply', { id: Number(lead.searchId), text })
     : ctx.cloud('/v1/douyin/reply', { eventId: Number(lead.id), text })

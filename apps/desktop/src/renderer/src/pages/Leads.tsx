@@ -276,7 +276,7 @@ function ReplyDialog({ lead, onClose, onUpdate }: { lead: Lead; onClose: () => v
         {err && <div className="mt-3 text-sm text-rose-400">{err}</div>}
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>取消</Button>
-          <Button onClick={send} disabled={!!busy || !text.trim()}><Send size={14} />{busy === 'send' ? '发送中…' : '确认发送'}</Button>
+          <Button onClick={send} disabled={!!busy || !text.trim() || lead.kind === 'browser'} title={lead.kind === 'browser' ? '浏览器互动线索请在 B 档内置浏览器里填入后手动发送' : undefined}><Send size={14} />{busy === 'send' ? '发送中…' : '确认发送'}</Button>
         </div>
       </div>
     </div>

@@ -14,5 +14,8 @@ test('浏览器识别规则需登录、带版本和完整选择器分组', async
   for (const key of ['page', 'video', 'comments', 'inbox', 'actions']) assert.equal(typeof rules[key], 'object')
   assert.ok(rules.comments.input.length)
   assert.ok(rules.actions.next.length)
+  assert.ok(rules.comments.replyButton.length && rules.comments.replyInput.length && rules.comments.replySubmit.length)
+  assert.ok(rules.search.videoLink.length)
+  assert.ok(rules.actions.dmConversation.length && rules.actions.dmActivePeer.length)
   await app.close()
 })

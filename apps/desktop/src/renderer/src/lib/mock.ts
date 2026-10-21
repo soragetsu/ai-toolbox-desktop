@@ -319,7 +319,7 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.unbindAccount': async () => ({ ok: true }),
     'leads.setStatus': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) l.status = i.status; return { lead: l } },
     'leads.draftReply': async (i) => (await sleep(400), { draft: '您好～感谢关注！已私信您详细价格和购买方式 😊', leadId: i.leadId }),
-    'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
+    'leads.sendReply': async (i) => { const l: any = leads.find((x) => x.id === i.leadId); if (l?.kind === 'browser') throw new Error('浏览器互动线索不能经官方接口发送，请在 B 档内置浏览器里填入后手动发送'); if (l) Object.assign(l, { status: 'replied', replyText: i.text, repliedAt: Date.now() }); return { lead: l } },
     'leads.exportCsv': async () => ({ csv: 'user,text,score\n小鹿,多少钱？怎么买？,92\n', path: 'leads.csv' }),
     'leads.keywords': async () => ({ keywords }),
     'leads.saveKeyword': async (i) => ({ task: upsertKw(i) }),

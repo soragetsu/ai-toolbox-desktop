@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify'
 
 /** 只包含选择器和版本号，不包含脚本；客户端会校验结构，拉取失败时使用内置规则。 */
 export const leadsBrowserRules = {
-  version: '2026-10-21.1',
+  version: '2026-10-22.1',
   page: {
     video: ['[data-e2e="video-detail"]', '[data-aweme-id]', '.video-detail'],
     notice: ['[data-e2e="notice-list"]', '.notice-list'],
@@ -29,6 +29,12 @@ export const leadsBrowserRules = {
     mine: ['[data-is-mine="true"]', '.is-mine'],
     input: ['[data-e2e="comment-input"]', 'textarea[placeholder*="评论"]', '[contenteditable="true"]'],
     submit: ['[data-e2e="comment-submit"]', 'button[type="submit"]'],
+    replyButton: ['[data-e2e="comment-reply-btn"]', '[data-comment-reply]', '.comment-reply-btn'],
+    replyInput: ['[data-e2e="comment-reply-input"]', 'textarea[placeholder*="回复"]', '[contenteditable="true"]'],
+    replySubmit: ['[data-e2e="comment-reply-submit"]', 'button[type="submit"]'],
+  },
+  search: {
+    videoLink: ['[data-e2e="search-result"] a[href*="/video/"]', '[data-e2e="scroll-list"] a[href*="/video/"]', 'a[href*="/video/"]'],
   },
   inbox: {
     root: ['[data-e2e="notice-item"]', '[data-inbox-item]', '.notice-item', '.message-item'],
@@ -42,6 +48,8 @@ export const leadsBrowserRules = {
     dmInput: ['[data-e2e="message-input"]', 'textarea[placeholder*="消息"]', '[contenteditable="true"]'],
     dmSubmit: ['[data-e2e="message-submit"]', 'button[type="submit"]'],
     next: ['[data-e2e="feed-next"]', 'button[aria-label*="下一个"]', '.feed-next'],
+    dmConversation: ['[data-e2e="conversation-item"]', '[data-conversation-user]', '.conversation-item'],
+    dmActivePeer: ['[data-e2e="chat-peer"]', '[data-chat-peer]', '.chat-peer'],
   },
 } as const
 

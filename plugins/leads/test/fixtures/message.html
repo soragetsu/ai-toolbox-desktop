@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+<body>
+  <header data-e2e="user-avatar">已登录</header>
+  <aside data-e2e="message-list">
+    <div data-e2e="conversation-item" data-user-id="user-1" onclick="document.querySelector('[data-e2e=chat-peer]').dataset.userId = 'user-1'; document.querySelector('[data-e2e=chat-peer]').textContent = '小满'">小满</div>
+    <div data-e2e="conversation-item" data-user-id="user-2" onclick="document.querySelector('[data-e2e=chat-peer]').dataset.userId = 'user-2'; document.querySelector('[data-e2e=chat-peer]').textContent = '阿林'">阿林</div>
+  </aside>
+  <section>
+    <b data-e2e="chat-peer" data-user-id="user-2">阿林</b>
+    <textarea data-e2e="message-input" placeholder="发送消息"></textarea>
+    <button data-e2e="message-submit">发送</button>
+  </section>
+</body>
+</html>

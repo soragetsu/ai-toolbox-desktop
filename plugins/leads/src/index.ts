@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sdk'
 import { LEAD_STATUSES, LeadStore, leadsToCsv, type KeywordTask, type Lead, type LeadStatus, type ScanResult } from './store'
 import { scoreIntent } from './intent'
-import { draftReply, runKeywordScan, sendReply } from './keyword'
+import { BROWSER_LEAD_NO_API, draftReply, runKeywordScan, sendReply } from './keyword'
 import { assistTools } from './browser/tools-assist'
 import { initDaily } from './browser/daily'
 import { refreshBrowserRules } from './browser/rules'
@@ -12,7 +12,7 @@ export { LeadStore, scoreIntent, leadsToCsv, runKeywordScan }
 export type { Lead, LeadStatus, KeywordTask, ScanResult }
 export { setBrowserHost } from './browser/host'
 export { getBrowserRules } from './browser/rules'
-export type { BrowserHost, DraftTarget, NavigateTo } from './browser/types'
+export type { ActionResult, BrowserHost, DraftTarget, NavigateTo } from './browser/types'
 
 export interface DouyinAccount { openId: string; nickname: string | null; avatar: string | null; status: 'active' | 'expired' | 'revoked'; scope: string | null; expiresAt: number; createdAt: number }
 
@@ -169,6 +169,7 @@ export default definePlugin({
       async run(i, ctx) {
         const lead = store.get(i.leadId)
         if (!lead) throw new Error('线索不存在')
+        if (lead.kind === 'browser') throw new Error(BROWSER_LEAD_NO_API)
         const text = i.text.trim()
         if (!text) throw new Error('回复内容不能为空')
         const r = await sendReply(lead, text, ctx)
