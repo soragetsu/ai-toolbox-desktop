@@ -173,6 +173,22 @@ await ok('provider=cloud：submit → status 轮询 → 下载', async () => {
   assert.equal(cloudCalls[0].body.ratio, '9:16')
   assert.ok(gen)
 })
+await ok('grsai 多图参考 / 文生模式：images 转 data URL，按模型上限截断；文生不带图', async () => {
+  const { generateViaCloud } = await import('../src/video.ts')
+  cloudCalls = []
+  const { meta } = await generateViaCloud({ prompt: '参考', mode: 'reference', images: Array(7).fill(img), seconds: 5, ratio: '9:16', model: 'agnes-video-2.5' }, ctx, () => {}, 10)
+  assert.equal(cloudCalls[0].body.mode, 'reference')
+  assert.equal(cloudCalls[0].body.image, undefined)
+  assert.equal(cloudCalls[0].body.images.length, 5)
+  assert.ok(cloudCalls[0].body.images.every((x) => /^data:image\/png;base64,/.test(x)))
+  assert.equal(meta.refMode, 'reference')
+  assert.equal(meta.images.length, 5)
+  cloudCalls = []
+  await generateViaCloud({ prompt: '文生', mode: 't2v', image: img, seconds: 5, ratio: '9:16' }, ctx, () => {}, 10)
+  assert.equal(cloudCalls[0].body.image, undefined)
+  assert.equal(cloudCalls[0].body.images, undefined)
+  await assert.rejects(tool.run({ prompt: 'x', mode: 'reference', images: [img], provider: 'comfy' }, ctx), /只支持文生视频/)
+})
 await ok('provider=auto：ComfyUI 不可用时自动走 grsai', async () => {
   cloudCalls = []
   const off = { ...ctx, settings: { ...ctx.settings, comfyUrl: 'http://127.0.0.1:9' } }

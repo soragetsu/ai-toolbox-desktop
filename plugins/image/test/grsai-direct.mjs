@@ -157,12 +157,19 @@ await ok('生图 / 生视频请求体与 server/src/grsai.ts 完全一致', asyn
     { prompt: 'a' }, { prompt: 'a', negative: 'n', model: 'agnes-video-2.5', ratio: '21:9', seconds: 30, resolution: '2k', image: imgs[0], images: imgs, seed: 3 },
     { prompt: 'a', model: 'agnes-video-2.5', ratio: '2:3', seconds: 1, resolution: '4k' }, { prompt: 'a', model: 'minimax-h3', ratio: '3:4', seconds: 15, resolution: '1080p' },
     { prompt: 'a', model: 'minimax-h3', ratio: '1:1', seconds: 15, resolution: '768p', seed: 1.5, images: Array(12).fill(imgs[1]) },
+    { prompt: 'a', mode: 't2v', image: imgs[0], images: imgs }, { prompt: 'a', mode: 'first', image: imgs[0], images: imgs },
+    { prompt: 'a', mode: 'first', images: [imgs[1]] }, { prompt: 'a', mode: 'reference', images: Array(7).fill(imgs[0]) },
+    { prompt: 'a', mode: 'reference', model: 'minimax-h3', image: imgs[1], images: Array(12).fill(imgs[0]) },
   ]
   for (const fmt of ['dataUrl', 'base64']) {
     for (const c of videoCases) assert.deepEqual(grsaiVideoBody(c, fmt), server.grsaiVideoBody(c, fmt), JSON.stringify(c))
   }
   assert.throws(() => grsaiImageBody({ prompt: 'a', model: 'sd-xl' }), /不支持的 grsai 生图模型/)
   assert.throws(() => grsaiVideoBody({ prompt: 'a', model: 'kling' }), /不支持的 grsai 视频模型/)
+  for (const mode of ['first', 'reference']) {
+    assert.throws(() => grsaiVideoBody({ prompt: 'a', mode }), /缺少参考图/)
+    assert.throws(() => server.grsaiVideoBody({ prompt: 'a', mode }, 'dataUrl'), /缺少参考图/)
+  }
 })
 
 mock.server.close()

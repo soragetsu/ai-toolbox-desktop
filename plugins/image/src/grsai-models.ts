@@ -26,6 +26,12 @@ export const GRSAI_IMAGE_MODELS: GrsaiImageModel[] = [
   { id: 'gpt-image-2.5-flare', name: 'GPT Image 2.5 Flare', desc: '按像素值出图（1K/2K/4K），支持质量档位', sizes: ['1K', '2K', '4K'], refImages: true },
 ]
 
+/**
+ * 生视频模式：t2v 文生；first 首帧；reference 多图参考。
+ * 官方文档里 agnes-video / minimax-h3 都只有 images（参考图）字段，没有首尾帧字段，所以不提供首尾帧
+ */
+export type GrsaiVideoMode = 't2v' | 'first' | 'reference'
+
 export interface GrsaiVideoModel {
   id: string
   name: string
@@ -37,16 +43,17 @@ export interface GrsaiVideoModel {
   seconds: number[]
   /** 首帧 / 参考图最多张数 */
   maxImages: number
+  modes: GrsaiVideoMode[]
 }
 
 export const GRSAI_VIDEO_MODELS: GrsaiVideoModel[] = [
   {
     id: 'agnes-video-2.5', name: 'Agnes Video 2.5', desc: '默认，文生 / 图生，竖屏 / 横屏 / 方形，720p~2k，4~12 秒',
-    ratios: ['9:16', '16:9', '1:1'], resolutions: ['720p', '1080p', '2k'], defaultResolution: '720p', seconds: [4, 6, 8, 10, 12], maxImages: 5,
+    ratios: ['9:16', '16:9', '1:1'], resolutions: ['720p', '1080p', '2k'], defaultResolution: '720p', seconds: [4, 6, 8, 10, 12], maxImages: 5, modes: ['t2v', 'first', 'reference'],
   },
   {
     id: 'minimax-h3', name: 'MiniMax H3', desc: '仅横屏 / 竖屏，480p~1080p，最长 15 秒（1080p 最长 10 秒），生成约 4~12 分钟',
-    ratios: ['9:16', '16:9'], resolutions: ['480p', '768p', '1080p'], defaultResolution: '768p', seconds: [3, 5, 10, 15], maxImages: 9,
+    ratios: ['9:16', '16:9'], resolutions: ['480p', '768p', '1080p'], defaultResolution: '768p', seconds: [3, 5, 10, 15], maxImages: 9, modes: ['t2v', 'first', 'reference'],
   },
 ]
 

@@ -161,11 +161,14 @@ export interface GrsaiVideoReq {
   image?: string
   /** 其余参考图 */
   images?: string[]
+  /** t2v 文生；first 首帧（只传第一张）；reference 多图参考 */
+  mode?: GrsaiVideoMode
   seconds?: number
   ratio?: string
   resolution?: string
   seed?: number
 }
+export type GrsaiVideoMode = 't2v' | 'first' | 'reference'
 
 interface VideoSpec { resolutions: string[]; defRes: string; minSec: number; maxSec: number; maxImages: number; maxSecAt?: Record<string, number>; ratio(r: string): string }
 const VIDEO_SPECS: { test: (m: string) => boolean; spec: VideoSpec }[] = [
@@ -183,6 +186,12 @@ const VIDEO_SPECS: { test: (m: string) => boolean; spec: VideoSpec }[] = [
   },
 ]
 
+/** grsai 生视频只有 images（参考图）一个字段，没有首尾帧字段或模式开关：模式只决定传哪些图。不传 mode = 旧客户端，image + images 全部传 */
+function videoRefs(req: GrsaiVideoReq) {
+  const all = [req.image, ...(req.images ?? [])].filter((x): x is string => !!x)
+  return req.mode === 't2v' ? [] : req.mode === 'first' ? all.slice(0, 1) : all
+}
+
 /** 生视频请求体，同时返回规整后的时长 / 分辨率（用于计费与回显） */
 export function grsaiVideoBody(req: GrsaiVideoReq, format: Config['grsaiImageFormat']) {
   const model = req.model || DEFAULT_VIDEO_MODEL
@@ -191,7 +200,8 @@ export function grsaiVideoBody(req: GrsaiVideoReq, format: Config['grsaiImageFor
   const resolution = req.resolution && spec.resolutions.includes(req.resolution) ? req.resolution : spec.defRes
   const max = spec.maxSecAt?.[resolution] ?? spec.maxSec
   const seconds = Math.min(max, Math.max(spec.minSec, Math.round(Number(req.seconds) || 5)))
-  const images = [req.image, ...(req.images ?? [])].filter((x): x is string => !!x).slice(0, spec.maxImages).map((x) => toGrsaiImage(x, format))
+  const images = videoRefs(req).slice(0, spec.maxImages).map((x) => toGrsaiImage(x, format))
+  if (req.mode && req.mode !== 't2v' && !images.length) throw httpError(400, '缺少参考图：首帧 / 多图参考模式至少需要一张图片')
   const body: Record<string, unknown> = {
     model, prompt: withNegative(req.prompt, req.negative), aspectRatio: spec.ratio(req.ratio || '16:9'), resolution, duration: seconds,
     ...(images.length ? { images } : {}),

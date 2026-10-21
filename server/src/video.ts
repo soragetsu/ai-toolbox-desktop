@@ -25,6 +25,8 @@ export interface VideoSubmit {
   image?: string
   /** 其余参考图 */
   images?: string[]
+  /** t2v / first / reference，见 grsai.ts 的 grsaiVideoBody；不传按旧客户端处理 */
+  mode?: 't2v' | 'first' | 'reference'
   seconds: number
   ratio: string
   model?: string
