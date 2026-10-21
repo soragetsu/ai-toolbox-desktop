@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { AlertTriangle, Combine, Loader2, Mic, Settings2, Trash2, Wand2 } from 'lucide-react'
+import { Combine, Loader2, Mic, Settings2, Trash2, Wand2 } from 'lucide-react'
 import type { Cue } from '@toolbox/plugin-editor/src/styles'
 import { estimateTtsCredits, splitSegments } from '@toolbox/plugin-editor/src/speech'
-import { Button, inputCls } from './ui'
+import { Button, IconButton, Notice, inputCls } from './ui'
 import { errMsg, Field, fmtDur, mediaUrl, Segmented, Toggle } from './media'
 import { SPEECH_SECTION_HASH, speechMissing } from './SpeechSettings'
 import type { SpeechSettingsView } from '../../../preload'
@@ -35,38 +35,40 @@ export type SpeechState = ReturnType<typeof useSpeech>
 
 export function SpeechNotice({ className }: { className?: string }) {
   return (
-    <div className={clsx('flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200', className)}>
-      <span className="flex items-center gap-2"><AlertTriangle size={14} className="shrink-0" />未配置语音服务：AI 识别字幕和 AI 配音需要先在设置中选择接入方式（云端中转或自己的 Key）</span>
-      <Button variant="ghost" className="shrink-0 !py-1.5" onClick={goSpeechSettings}><Settings2 size={13} />去设置</Button>
-    </div>
+    <Notice tone="warn" className={className}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">未配置语音服务：AI 识别字幕和 AI 配音需要先在设置中选择接入方式（云端中转或自己的 Key）</span>
+        <Button size="sm" className="shrink-0" onClick={goSpeechSettings}><Settings2 size={13} />去设置</Button>
+      </div>
+    </Notice>
   )
 }
 
-const num = 'w-[64px] rounded-lg border border-line bg-black/30 px-1.5 py-1 text-[11px] tabular-nums outline-none focus:border-brand/60'
+const num = 'field !w-[64px] !rounded-lg !px-1.5 !py-1 !text-[11px] tabular-nums'
 const r2 = (x: number) => Math.round(x * 100) / 100
 
 /** 可编辑字幕列表：改文字、起止时间、删除、与下一条合并 */
 export function CueList({ cues, onChange, className }: { cues: Cue[]; onChange: (c: Cue[]) => void; className?: string }) {
   const upd = (i: number, p: Partial<Cue>) => onChange(cues.map((c, k) => (k === i ? { ...c, ...p } : c)))
   const merge = (i: number) => onChange([...cues.slice(0, i), { start: cues[i].start, end: cues[i + 1].end, text: `${cues[i].text}${/[a-z0-9]$/i.test(cues[i].text) ? ' ' : ''}${cues[i + 1].text}` }, ...cues.slice(i + 2)])
-  if (!cues.length) return <p className="py-2 text-center text-[11px] text-zinc-500">没有字幕</p>
+  if (!cues.length) return <p className="rounded-xl bg-fill py-3 text-center text-[11px] text-sub">没有字幕</p>
   return (
-    <div className={clsx('max-h-72 space-y-1 overflow-y-auto pr-1', className)}>
+    <div className={clsx('max-h-72 space-y-1.5 overflow-y-auto pr-1', className)}>
       {cues.map((c, i) => {
         const bad = !(c.end > c.start)
         return (
-          <div key={i} className="rounded-lg bg-white/[0.02] p-1.5">
+          <div key={i} className={clsx('group rounded-xl p-2 transition-colors', bad ? 'bg-danger/[0.08]' : 'bg-fill hover:bg-fg/[0.07]')}>
             <div className="flex items-center gap-1.5">
-              <span className="w-5 shrink-0 text-right text-[10px] tabular-nums text-zinc-600">{i + 1}</span>
-              <input type="number" step={0.1} min={0} value={r2(c.start)} title="开始（秒）" onChange={(e) => upd(i, { start: Math.max(0, +e.target.value) })} className={clsx(num, bad && 'border-red-500/60')} />
-              <span className="text-[10px] text-zinc-600">→</span>
-              <input type="number" step={0.1} min={0} value={r2(c.end)} title="结束（秒）" onChange={(e) => upd(i, { end: Math.max(0, +e.target.value) })} className={clsx(num, bad && 'border-red-500/60')} />
-              <span className="ml-auto flex items-center gap-2">
-                <button title="与下一条合并" disabled={i === cues.length - 1} onClick={() => merge(i)} className="text-zinc-600 hover:text-zinc-200 disabled:invisible"><Combine size={13} /></button>
-                <button title="删除" onClick={() => onChange(cues.filter((_, k) => k !== i))} className="text-zinc-600 hover:text-red-400"><Trash2 size={13} /></button>
+              <span className="w-5 shrink-0 text-right text-[10px] font-semibold tabular-nums text-faint">{i + 1}</span>
+              <input type="number" step={0.1} min={0} value={r2(c.start)} title="开始（秒）" onChange={(e) => upd(i, { start: Math.max(0, +e.target.value) })} className={clsx(num, bad && '!text-danger')} />
+              <span className="text-[10px] text-faint">→</span>
+              <input type="number" step={0.1} min={0} value={r2(c.end)} title="结束（秒）" onChange={(e) => upd(i, { end: Math.max(0, +e.target.value) })} className={clsx(num, bad && '!text-danger')} />
+              <span className="ml-auto flex items-center gap-0.5">
+                <IconButton size={24} title="与下一条合并" disabled={i === cues.length - 1} onClick={() => merge(i)} className="disabled:invisible"><Combine size={13} /></IconButton>
+                <IconButton size={24} title="删除" onClick={() => onChange(cues.filter((_, k) => k !== i))} className="hover:!text-danger"><Trash2 size={13} /></IconButton>
               </span>
             </div>
-            <input value={c.text} onChange={(e) => upd(i, { text: e.target.value })} className="mt-1 w-full rounded-md border border-transparent bg-black/20 px-2 py-1 text-xs outline-none focus:border-brand/60" />
+            <input value={c.text} onChange={(e) => upd(i, { text: e.target.value })} className="field mt-1.5 !rounded-lg !px-2 !py-1.5 !text-xs" />
           </div>
         )
       })}
@@ -107,8 +109,8 @@ export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles }:
         <div>
           <textarea value={vo.text} onChange={(e) => set({ text: e.target.value })} maxLength={5000} rows={6}
             placeholder="输入配音文案，例如：今天给大家推荐一款好物，限时五折！点击左下角链接，马上抢购。"
-            className={clsx(inputCls, 'resize-none text-[13px] leading-6')} />
-          <div className="mt-1 flex justify-between text-[11px] text-zinc-500">
+            className={clsx(inputCls, '!h-auto resize-none !rounded-2xl leading-6')} />
+          <div className="mt-1.5 flex justify-between gap-2 px-1 text-[11px] text-sub">
             <span>{chars} / 5000 字{chars > 0 && ` · 约 ${fmtDur(chars / (4.2 * speed))}`}</span>
             {speech.cloud && chars > 0 && <span>预计消耗 {estimateTtsCredits(chars)} 积分</span>}
           </div>
@@ -116,32 +118,33 @@ export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles }:
         <div className="grid grid-cols-2 gap-3">
           <Field label="音色">
             {speech.voices.length ? (
-              <select className={clsx(inputCls, '!py-2 text-xs')} value={voice} onChange={(e) => set({ voice: e.target.value })}>
+              <select className={clsx(inputCls, '!py-2 !text-xs')} value={voice} onChange={(e) => set({ voice: e.target.value })}>
                 <option value="">默认音色</option>
                 {speech.voices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.gender ? `（${x.gender === 'female' ? '女' : '男'}）` : ''}</option>)}
               </select>
-            ) : <input className={clsx(inputCls, '!py-2 text-xs')} value={vo.voice} placeholder="默认音色" onChange={(e) => set({ voice: e.target.value })} />}
+            ) : <input className={clsx(inputCls, '!py-2 !text-xs')} value={vo.voice} placeholder="默认音色" onChange={(e) => set({ voice: e.target.value })} />}
           </Field>
           <Field label="语速" hint={`${speed.toFixed(1)}×`}>
-            <input type="range" min={0.5} max={2} step={0.1} value={speed} onChange={(e) => set({ speed: +e.target.value })} className="w-full accent-violet-500" />
+            <input type="range" min={0.5} max={2} step={0.1} value={speed} onChange={(e) => set({ speed: +e.target.value })} className="mt-2 w-full accent-[rgb(var(--c-accent))]" />
           </Field>
         </div>
-          <Button className="w-full" disabled={!chars || busy || speech.unconfigured} onClick={synth}>
-            {busy ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />}{busy ? '合成中…' : vo.result ? '重新生成配音' : '生成配音'}
-          </Button>
+        <Button className="w-full" variant={vo.result ? 'ghost' : 'primary'} disabled={!chars || busy || speech.unconfigured} onClick={synth}>
+          {busy ? <Loader2 size={15} className="animate-spin" /> : <Wand2 size={15} />}{busy ? '合成中…' : vo.result ? '重新生成配音' : '生成配音'}
+        </Button>
       </div>
-      {err && <p className="text-xs text-red-400">{err}</p>}
+      {err && <Notice tone="error"><span className="select-text break-all">{err}</span></Notice>}
       {vo.result && (
-        <div className="space-y-3 rounded-xl border border-line bg-black/10 p-3">
-          <div className="flex items-center gap-3">
-            <Mic size={14} className="shrink-0 text-brand-2" />
-            <audio controls src={mediaUrl(vo.result.path)} className="h-8 min-w-0 flex-1" />
-            <span className="shrink-0 text-[11px] tabular-nums text-zinc-400">{fmtDur(vo.result.duration)} · {vo.result.sentences.length} 句</span>
+        <div className="space-y-3 rounded-[18px] bg-fill p-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-accent/15 text-accent"><Mic size={14} /></span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-semibold text-ink">配音已生成</div>
+              <div className="text-[11px] tabular-nums text-sub">{fmtDur(vo.result.duration)} · {vo.result.sentences.length} 句</div>
+            </div>
           </div>
+          <audio controls src={mediaUrl(vo.result.path)} className="h-9 w-full" />
           {over && (
-            <p className="flex items-center gap-1.5 rounded-lg bg-amber-500/10 px-2 py-1.5 text-[11px] text-amber-200">
-              <AlertTriangle size={12} className="shrink-0" />配音 {fmtDur(vo.result.duration)} 超过成片可用时长 {fmtDur(available)}（片头之后），超出部分会被截断。可加快语速、精简文案或增加片段。
-            </p>
+            <Notice tone="warn" className="!text-[11px]">配音 {fmtDur(vo.result.duration)} 超过成片可用时长 {fmtDur(available)}（片头之后），超出部分会被截断。可加快语速、精简文案或增加片段。</Notice>
           )}
           <div className="space-y-3">
             <div className="space-y-3">
@@ -151,11 +154,11 @@ export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles }:
             <div className={clsx('space-y-3', !vo.enabled && 'pointer-events-none opacity-50')}>
               <Segmented value={vo.mode} onChange={(m) => set({ mode: m })} options={[{ value: 'replace', label: '替换原声' }, { value: 'mix', label: '与原声 / BGM 混音' }]} />
               <Field label="配音音量" hint={`${Math.round(vo.volume * 100)}%`}>
-                <input type="range" min={0.2} max={2} step={0.05} value={vo.volume} onChange={(e) => set({ volume: +e.target.value })} className="w-full accent-cyan-400" />
+                <input type="range" min={0.2} max={2} step={0.05} value={vo.volume} onChange={(e) => set({ volume: +e.target.value })} className="mt-2 w-full accent-[rgb(var(--c-accent))]" />
               </Field>
             </div>
           </div>
-          <p className="text-[11px] text-zinc-500">配音从片头结束处开始；{vo.mode === 'replace' ? '正片原声静音' : '正片原声降到约 30%'}；BGM 音量保持默认 35% 时自动降到 20%。</p>
+          <p className="px-0.5 text-[11px] leading-4 text-sub">配音从片头结束处开始；{vo.mode === 'replace' ? '正片原声静音' : '正片原声降到约 30%'}；BGM 音量保持默认 35% 时自动降到 20%。</p>
         </div>
       )}
     </div>
