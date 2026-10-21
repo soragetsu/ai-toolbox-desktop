@@ -2,6 +2,7 @@
   "main": "src/index.ts", "types": "src/index.ts",
   "scripts": {
     "typecheck": "tsc -p .",
+    "test": "node --import tsx --test test/*.test.ts",
     "test:dsh": "tsx scripts/dsh-smoke.ts",
     "dsh:prepare": "node scripts/prepare-dsh-runtime.mjs",
     "dsh:prepare:win": "node scripts/prepare-dsh-runtime.mjs --platform win32 --arch x64 --node"

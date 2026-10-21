@@ -30,6 +30,25 @@ export interface PluginContext {
    * 可选：旧宿主没有实现时插件应回退到 cloud()。
    */
   cloudFetch?(path: string, init?: RequestInit): Promise<Response>
+  /**
+   * 用某个功能（如 'service'）在设置页选择的模型做一次非流式对话：官方云端（经 server 扣积分）
+   * 或用户自带 Key 的提供方（直连，不扣积分）。可选：旧宿主没有实现时插件应回退到 cloud('/v1/llm/chat')。
+   */
+  llm?(feature: string, req: LlmCallRequest): Promise<LlmCallResult>
+}
+
+export interface LlmCallRequest {
+  messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
+  /** 仅官方云端使用；自定义提供方以设置页填写的参数为准（部分新模型不接受非默认 temperature） */
+  temperature?: number
+  maxTokens?: number
+}
+
+export interface LlmCallResult {
+  content: string
+  /** 提供方名称，如「官方云端」「DeepSeek」 */
+  provider: string
+  model: string
 }
 
 export interface ToolPlugin {

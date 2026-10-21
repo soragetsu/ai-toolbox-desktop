@@ -1,32 +1,44 @@
 import type { ToolDefinition, PluginContext } from '@toolbox/plugin-sdk'
 import type { AgentAdapter, AgentEvent, ChatMessage } from './core'
-import { readSSE } from './sse'
+import { CloudLlmProvider } from './llm/cloud'
+import type { LlmProvider, LlmToolSpec } from './llm/types'
 
-type ToolCall = NonNullable<ChatMessage['tool_calls']>[number]
+/** 一次对话使用的模型：提供方 + 模型名 + 可选参数 */
+export interface LlmTarget {
+  provider: LlmProvider
+  model: string
+  temperature?: number
+  maxTokens?: number
+}
+/** 每轮对话开始时解析，设置页切换模型后下一轮立即生效（无需重启） */
+export type LlmResolver = () => LlmTarget | Promise<LlmTarget>
 
 /**
- * 直连适配器：通过云端中转调用 DeepSeek（OpenAI 兼容）接口，带工具调用循环。
- * 作为 DeepSeek Harness 的兜底方案，保证 dsh 大版本变更时产品不停摆。
- *
- * 宿主提供 ctx.cloudFetch 时走 SSE 流式（stream: true），逐 token 推送 text 事件；
- * 否则回退为一次性请求。
+ * 直连适配器：经 LlmProvider 调用大模型，带工具调用循环。
+ * - 默认：官方云端（server 的 /v1/llm/chat 中转 DeepSeek，SSE 流式，扣积分）；
+ * - 传入 resolver 时：使用用户在设置页为 AI 助手选择的提供方（OpenAI 兼容 / Anthropic / Gemini，用户自带 Key，直连不扣积分）。
+ * 也是 DeepSeek Harness 的兜底方案，保证 dsh 大版本变更时产品不停摆。
  */
 export class DirectAdapter implements AgentAdapter {
   readonly id = 'direct'
-  constructor(private ctx: PluginContext, private model = 'deepseek-chat', private maxSteps = 8) {}
+  private resolve: LlmResolver
+
+  constructor(private ctx: PluginContext, target: string | LlmResolver = 'deepseek-chat', private maxSteps = 8) {
+    this.resolve = typeof target === 'string' ? () => ({ provider: new CloudLlmProvider(ctx), model: target }) : target
+  }
   async start() {}
   async stop() {}
 
   async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
     const history = [...messages]
-    const toolSpecs = tools.map((t) => ({
-      type: 'function',
-      function: { name: t.name.replace(/\./g, '__'), description: t.description, parameters: t.parameters },
-    }))
+    const toolSpecs: LlmToolSpec[] = tools.map((t) => ({ name: t.name.replace(/\./g, '__'), description: t.description, parameters: t.parameters as any }))
     try {
+      const target = await this.resolve()
       for (let step = 0; step < this.maxSteps; step++) {
-        const body = { model: this.model, messages: history, tools: toolSpecs.length ? toolSpecs : undefined }
-        const msg = this.ctx.cloudFetch ? await this.completeStream(body, onEvent) : await this.completeOnce(body, onEvent)
+        const { message: msg } = await target.provider.chat(
+          { model: target.model, messages: history, tools: toolSpecs.length ? toolSpecs : undefined, temperature: target.temperature, maxTokens: target.maxTokens },
+          (delta) => onEvent({ type: 'text', delta }),
+        )
         history.push(msg)
         if (!msg.tool_calls?.length) break
         for (const call of msg.tool_calls) {
@@ -59,57 +71,5 @@ export class DirectAdapter implements AgentAdapter {
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     }
     onEvent({ type: 'done' })
-  }
-
-  /** 非流式：一次拿到完整回复 */
-  private async completeOnce(body: object, onEvent: (e: AgentEvent) => void): Promise<ChatMessage> {
-    const res = await this.ctx.cloud('/v1/llm/chat', body)
-    const msg: ChatMessage = res.choices[0].message
-    if (msg.content) onEvent({ type: 'text', delta: msg.content })
-    return { role: 'assistant', content: msg.content ?? '', ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) }
-  }
-
-  /** 流式：解析 SSE，content 逐 token 推送，tool_calls 按 index 拼接 */
-  private async completeStream(body: object, onEvent: (e: AgentEvent) => void): Promise<ChatMessage> {
-    const r = await this.ctx.cloudFetch!('/v1/llm/chat', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'text/event-stream' },
-      body: JSON.stringify({ ...body, stream: true }),
-    })
-    if (!r.ok) throw new Error(`云端错误 ${r.status}: ${await r.text()}`)
-    // 服务端/上游不支持流式时直接返回 JSON
-    if (!(r.headers.get('content-type') ?? '').includes('text/event-stream')) {
-      const res: any = await r.json()
-      const msg: ChatMessage = res.choices[0].message
-      if (msg.content) onEvent({ type: 'text', delta: msg.content })
-      return { role: 'assistant', content: msg.content ?? '', ...(msg.tool_calls?.length ? { tool_calls: msg.tool_calls } : {}) }
-    }
-    if (!r.body) throw new Error('云端返回了空的流')
-    let content = ''
-    const calls: ToolCall[] = []
-    for await (const data of readSSE(r.body)) {
-      let chunk: any
-      try {
-        chunk = JSON.parse(data)
-      } catch {
-        continue
-      }
-      if (chunk.error) throw new Error(chunk.error.message ?? JSON.stringify(chunk.error))
-      const delta = chunk.choices?.[0]?.delta
-      if (!delta) continue
-      if (delta.content) {
-        content += delta.content
-        onEvent({ type: 'text', delta: delta.content })
-      }
-      for (const tc of delta.tool_calls ?? []) {
-        const i = tc.index ?? calls.length
-        const c = (calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } })
-        if (tc.id) c.id = tc.id
-        if (tc.function?.name) c.function.name += tc.function.name
-        if (tc.function?.arguments) c.function.arguments += tc.function.arguments
-      }
-    }
-    const tool_calls = calls.filter(Boolean).map((c, i) => ({ ...c, id: c.id || `call_${i}` }))
-    return { role: 'assistant', content, ...(tool_calls.length ? { tool_calls } : {}) }
   }
 }

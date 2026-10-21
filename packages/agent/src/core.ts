@@ -7,6 +7,11 @@ export interface ChatMessage {
   name?: string
   tool_call_id?: string
   tool_calls?: { id: string; type: 'function'; function: { name: string; arguments: string } }[]
+  /**
+   * 协议私有的原始内容（如 Anthropic 的 thinking 块签名、Gemini 的 thoughtSignature），
+   * 只在同一协议的下一轮请求中原样回传；发往 OpenAI 兼容接口 / 云端时会被去掉。
+   */
+  raw?: { protocol: string; content: unknown }
 }
 
 export type AgentEvent =
@@ -45,6 +50,11 @@ export interface AgentStatus {
 export interface AgentCoreOptions {
   /** 首选适配器启动失败或会话出错时自动切换到它（通常是 DirectAdapter） */
   fallback?: AgentAdapter
+  /**
+   * 返回 true 时本轮直接使用 fallback，不视为降级（例如用户为 AI 助手选择了自定义模型提供方，
+   * 而 DeepSeek Harness 只支持官方云端）。
+   */
+  preferFallback?: () => boolean
 }
 
 export const COMPAT_MODE_MESSAGE = '已切换到兼容模式'
@@ -54,6 +64,7 @@ export class AgentCore {
   private active: AgentAdapter
   private statusListeners = new Set<(s: AgentStatus) => void>()
   private _status: AgentStatus
+  private fallbackStarted = false
 
   constructor(private adapter: AgentAdapter, private ctx: PluginContext, private opts: AgentCoreOptions = {}) {
     this.active = adapter
@@ -113,15 +124,26 @@ export class AgentCore {
     if (!fb || this.active === fb) return
     this.ctx.log(`[agent] ${this.adapter.id} 不可用，切换到 ${fb.id}：${reason}`)
     this.active = fb
-    await fb.start(this.tools).catch((e) => this.ctx.log('[agent] 兜底适配器启动失败', e))
+    await this.startFallback()
     void this.adapter.stop().catch(() => {})
     this._status = { adapter: fb.id, mode: 'compat', reason, message: COMPAT_MODE_MESSAGE }
     for (const l of this.statusListeners) l(this._status)
     return { type: 'fallback', from: this.adapter.id, to: fb.id, reason, message: COMPAT_MODE_MESSAGE }
   }
 
+  private async startFallback() {
+    const fb = this.opts.fallback
+    if (!fb || this.fallbackStarted) return
+    this.fallbackStarted = true
+    await fb.start(this.tools).catch((e) => this.ctx.log('[agent] 兜底适配器启动失败', e))
+  }
+
   async chat(messages: ChatMessage[], onEvent: (e: AgentEvent) => void) {
     const fb = this.opts.fallback
+    if (fb && this.active === this.adapter && this.opts.preferFallback?.()) {
+      await this.startFallback()
+      return fb.chat(messages, this.tools, onEvent)
+    }
     if (this.active !== this.adapter || !fb) {
       if (this._status.mode === 'compat') onEvent({ type: 'fallback', from: this.adapter.id, to: this.active.id, reason: this._status.reason ?? '', message: COMPAT_MODE_MESSAGE })
       return this.active.chat(messages, this.tools, onEvent)

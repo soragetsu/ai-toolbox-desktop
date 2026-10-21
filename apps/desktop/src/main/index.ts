@@ -12,6 +12,7 @@ import { getToken, registerAuthIpc, trackResponse } from './auth'
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
+import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -21,6 +22,16 @@ let core: AgentCore
 let ctx: PluginContext
 let dataDir = ''
 let userSettings: UserSettings
+
+/** 写入设置：持久化 + 原地同步到插件 ctx.settings，并通知界面刷新内核状态 */
+function updateSettings(patch: Partial<UserSettings>) {
+  userSettings = { ...userSettings, ...patch }
+  saveSettings(userSettings)
+  if (ctx) Object.assign(ctx.settings, userSettings)
+  win?.webContents.send('agent:status', agentStatus())
+  return userSettings
+}
+const llmHost: LlmHost = { settings: () => userSettings, update: updateSettings, ctx: () => ctx }
 
 function createWindow() {
   win = new BrowserWindow({
@@ -69,18 +80,22 @@ async function initCore() {
       if (!r.ok) throw new Error(`云端错误 ${r.status}: ${await r.text()}`)
       return r.json()
     },
+    // 插件（客服）按功能调用设置页选择的模型：官方云端或用户自带 Key 的提供方
+    llm: (feature, req) => llmCall(llmHost, feature, req),
   }
   // Agent 内核：默认直连 DeepSeek（经云端中转）。
   // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
   // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
-  const direct = new DirectAdapter(ctx)
+  // AI 助手的模型每轮对话开始时按设置解析：官方云端（默认）或自定义提供方（直连，不扣积分）；
+  // dsh 只支持官方云端，选了自定义提供方时本轮直接走 DirectAdapter（preferFallback）。
+  const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
   core = useDsh
     ? new AgentCore(
         new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs }),
         ctx,
-        { fallback: direct },
+        { fallback: direct, preferFallback: () => assistantCustom() },
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
@@ -98,9 +113,22 @@ function dshRuntimeDirs() {
 function dshInstalled(dirs = dshRuntimeDirs()) {
   return dirs.some((d) => existsSync(join(d, 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')))
 }
+function assistantCustom() {
+  try {
+    return llmTarget(llmHost, 'assistant').custom
+  } catch {
+    return true
+  }
+}
 function agentStatus() {
   const s = core?.status ?? { adapter: 'direct', mode: 'native' as const }
-  return { ...s, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled() }
+  let model: { provider: string; model: string; custom: boolean } | undefined
+  try {
+    if (userSettings) { const t = llmTarget(llmHost, 'assistant'); model = { provider: t.label, model: t.model, custom: t.custom } }
+  } catch {}
+  // 选了自定义提供方时 dsh 不参与，界面显示为直连
+  const adapter = model?.custom && s.adapter === 'dsh' ? 'direct' : s.adapter
+  return { ...s, adapter, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled(), model }
 }
 
 registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787', () => win)
@@ -110,12 +138,8 @@ ipcMain.handle('win:close', () => win.close())
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
 ipcMain.handle('settings:get', () => userSettings)
-ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
-  userSettings = { ...userSettings, ...sanitizePatch(patch ?? {}) }
-  saveSettings(userSettings)
-  if (ctx) Object.assign(ctx.settings, userSettings)
-  return userSettings
-})
+ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => updateSettings(sanitizePatch(patch ?? {}, userSettings)))
+registerLlmIpc(llmHost)
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
 ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
   const base = (url || userSettings.cloudUrl).replace(/\/+$/, '')

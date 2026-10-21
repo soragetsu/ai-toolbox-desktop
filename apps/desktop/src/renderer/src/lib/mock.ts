@@ -2,12 +2,13 @@
  * 浏览器环境兜底：直接用浏览器打开 out/renderer（无 Electron preload）时 window.toolbox 不存在，
  * 这里注入一个 mock，保证页面能渲染、可截图、可点通主要交互，不会白屏。
  */
-import type { ToolboxApi, Settings, Asset } from '../../../preload'
+import type { ToolboxApi, Settings, Asset, LlmProviderInput, LlmProviderView } from '../../../preload'
 // 纯数据模块（无 node 依赖），与插件保持一致
 import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
 import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
+import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig } from '@toolbox/agent/src/llm/presets'
 
 const PALETTES = [
   ['#8b5cf6', '#22d3ee', '#0b0b12'],
@@ -49,8 +50,18 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
-  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false }
+  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' } }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
+  // 模型提供方：预览里放一个示例（Key 只保存在内存，只返回掩码，与桌面端一致）
+  const ds = LLM_PRESETS[0]
+  let providers: LlmProviderConfig[] = [{ id: 'p_demo', name: ds.name, protocol: ds.protocol, baseUrl: ds.baseUrl, models: ds.models, defaultModel: ds.models[0], preset: ds.id }]
+  const keys: Record<string, string> = { p_demo: 'sk-demo0000000000abcd' }
+  const view = (p: LlmProviderConfig): LlmProviderView => ({ ...p, hasKey: !!keys[p.id], keyMasked: maskKey(keys[p.id]) })
+  const persist = () => { try { localStorage.setItem('toolbox:settings', JSON.stringify(settings)) } catch {} }
+  const reselect = () => {
+    settings = { ...settings, llmAssistant: normalizeSelection(settings.llmAssistant, providers), llmService: normalizeSelection(settings.llmService, providers) }
+    persist()
+  }
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
   async function generate(input: any) {
@@ -137,11 +148,24 @@ export function installMock() {
       get: async () => settings,
       set: async (patch: Partial<Settings>) => {
         settings = { ...settings, ...patch }
-        localStorage.setItem('toolbox:settings', JSON.stringify(settings))
+        reselect()
         return settings
       },
       testComfy: async () => (await sleep(400), { ok: false, error: '浏览器预览模式，无法连接 ComfyUI' }),
       testCloud: async () => (await sleep(400), { ok: false, error: '浏览器预览模式，无法连接云端' }),
+    },
+    llm: {
+      list: async () => ({ providers: providers.map(view), encryption: true }),
+      save: async (input: LlmProviderInput) => {
+        const prev = providers.find((p) => p.id === input.id)
+        const cfg = normalizeProviderConfig(input, prev)
+        if (typeof input.apiKey === 'string') { if (input.apiKey.trim()) keys[cfg.id] = input.apiKey.trim(); else delete keys[cfg.id] }
+        providers = prev ? providers.map((p) => (p.id === cfg.id ? cfg : p)) : [...providers, cfg]
+        return view(cfg)
+      },
+      remove: async (id: string) => { providers = providers.filter((p) => p.id !== id); delete keys[id]; reselect(); return { ok: true } },
+      test: async () => (await sleep(500), { ok: false, error: '浏览器预览模式，无法连接模型服务' }),
+      models: async (input: LlmProviderInput) => (await sleep(400), { ok: true, models: LLM_PRESETS.find((p) => p.baseUrl === input.baseUrl)?.models ?? [] }),
     },
     assets: {
       list: async (opts?: { kind?: 'image' | 'video'; limit?: number }) => assets.filter((a) => !opts?.kind || a.kind === opts.kind).slice(0, opts?.limit ?? Infinity),
@@ -158,7 +182,11 @@ export function installMock() {
       mediaUrl: (p: string) => p,
     },
     agentStatus: {
-      get: async () => ({ adapter: 'direct', mode: 'native' as const, advancedAgent: false, dshInstalled: false }),
+      get: async () => {
+        const p = providers.find((x) => x.id === settings.llmAssistant.providerId)
+        const model = p ? { provider: p.name, model: settings.llmAssistant.model || p.defaultModel || '', custom: true } : { provider: '官方云端', model: 'deepseek-chat', custom: false }
+        return { adapter: 'direct', mode: 'native' as const, advancedAgent: settings.advancedAgent, dshInstalled: false, model }
+      },
       onChange: () => () => {},
       installDsh: async () => ({ ok: false, error: '高级模式组件下载暂未开放' }),
     },

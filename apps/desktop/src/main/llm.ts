@@ -1,0 +1,148 @@
+import { app, ipcMain, net, safeStorage } from 'electron'
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  CLOUD_DEFAULT_MODEL, CLOUD_PROVIDER_ID, CloudLlmProvider, createLlmProvider, maskKey, normalizeProviderConfig, testLlmProvider,
+  type FetchLike, type LlmFeature, type LlmProviderConfig, type LlmProviderInput, type LlmProviderView, type LlmTarget, type LlmTestResult,
+} from '@toolbox/agent'
+import type { LlmCallRequest, LlmCallResult, PluginContext } from '@toolbox/plugin-sdk'
+import type { UserSettings } from './settings'
+
+/**
+ * 模型提供方（用户自带 Key）：
+ * - 配置（名称、接口类型、Base URL、模型、参数）存 settings.json 的 llmProviders，不含 Key；
+ * - API Key 用 Electron safeStorage 加密后存 userData/llm-keys.bin（{ [providerId]: key } 的 JSON 整体加密）；
+ *   系统不支持加密时只保存在内存中（重启后需重新填写），不落盘明文；
+ * - 渲染进程只拿到掩码（sk-****abcd），所有请求都在主进程发起（net.fetch，走系统代理），日志不打印 Key。
+ */
+let keys: Record<string, string> = {}
+let keysLoaded = false
+const keyFile = () => join(app.getPath('userData'), 'llm-keys.bin')
+export const encryptionAvailable = () => app.isReady() && safeStorage.isEncryptionAvailable()
+
+function loadKeys() {
+  if (keysLoaded || !app.isReady()) return
+  keysLoaded = true
+  try {
+    if (existsSync(keyFile()) && safeStorage.isEncryptionAvailable()) keys = JSON.parse(safeStorage.decryptString(readFileSync(keyFile())))
+  } catch {
+    console.error('[llm] 读取已保存的 API Key 失败，需要重新填写')
+    keys = {}
+  }
+}
+
+function saveKeys() {
+  try {
+    if (!Object.keys(keys).length) rmSync(keyFile(), { force: true })
+    else if (safeStorage.isEncryptionAvailable()) writeFileSync(keyFile(), safeStorage.encryptString(JSON.stringify(keys)))
+  } catch (e: any) {
+    console.error('[llm] 保存 API Key 失败：', e?.code ?? e?.message)
+  }
+}
+
+const getKey = (id: string) => (loadKeys(), keys[id] ?? '')
+const fetchImpl: FetchLike = (url, init) => net.fetch(url, init)
+
+export function toView(p: LlmProviderConfig): LlmProviderView {
+  const k = getKey(p.id)
+  return { ...p, hasKey: Boolean(k), keyMasked: maskKey(k) }
+}
+
+const CLOUD_LABEL = '官方云端'
+
+export interface LlmHost {
+  settings(): UserSettings
+  /** 写入设置（持久化并同步到 ctx.settings） */
+  update(patch: Partial<UserSettings>): void
+  ctx(): PluginContext
+}
+
+/** 解析某个功能当前使用的模型；自定义提供方被删除时回到官方云端 */
+export function llmTarget(host: LlmHost, feature: LlmFeature): LlmTarget & { label: string; custom: boolean } {
+  const s = host.settings()
+  const sel = feature === 'assistant' ? s.llmAssistant : s.llmService
+  const p = sel?.providerId !== CLOUD_PROVIDER_ID ? s.llmProviders.find((x) => x.id === sel?.providerId) : undefined
+  if (!p) return { provider: new CloudLlmProvider(host.ctx()), model: CLOUD_DEFAULT_MODEL, label: CLOUD_LABEL, custom: false }
+  const model = sel.model || p.defaultModel || p.models[0] || ''
+  if (!model) throw new Error(`「${p.name}」还没有配置模型，请在 设置 → 模型 中填写`)
+  return {
+    provider: createLlmProvider({ id: p.id, protocol: p.protocol, baseUrl: p.baseUrl, apiKey: getKey(p.id) }, { fetch: fetchImpl }),
+    model,
+    temperature: p.temperature,
+    maxTokens: p.maxTokens,
+    label: p.name,
+    custom: true,
+  }
+}
+
+/** ctx.llm 的实现：插件（客服）按功能调用所选模型，非流式 */
+export async function llmCall(host: LlmHost, feature: string, req: LlmCallRequest): Promise<LlmCallResult> {
+  const t = llmTarget(host, feature === 'assistant' ? 'assistant' : 'service')
+  const r = await t.provider.chat({
+    model: t.model,
+    messages: req.messages,
+    // 插件给的 temperature 只用于官方云端；自定义提供方以用户填写的参数为准
+    temperature: t.custom ? t.temperature : (req.temperature ?? t.temperature),
+    maxTokens: req.maxTokens ?? t.maxTokens,
+    signal: AbortSignal.timeout(120_000),
+  })
+  return { content: r.message.content, provider: t.label, model: t.model }
+}
+
+/** 测试 / 拉取模型时：未保存的草稿也可以测，Key 未重新填写时沿用已保存的 */
+function draftProvider(host: LlmHost, input: LlmProviderInput) {
+  const prev = input.id ? host.settings().llmProviders.find((p) => p.id === input.id) : undefined
+  const cfg = normalizeProviderConfig({ ...input, id: undefined }, prev)
+  const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim() : prev ? getKey(prev.id) : ''
+  return { cfg, provider: createLlmProvider({ protocol: cfg.protocol, baseUrl: cfg.baseUrl, apiKey }, { fetch: fetchImpl }) }
+}
+
+const errMsg = (e: any) => String(e?.message ?? e)
+
+export function registerLlmIpc(host: LlmHost) {
+  ipcMain.handle('llm:list', () => ({ providers: host.settings().llmProviders.map(toView), encryption: encryptionAvailable() }))
+
+  ipcMain.handle('llm:save', (_e, input: LlmProviderInput) => {
+    const list = host.settings().llmProviders
+    const prev = input?.id ? list.find((p) => p.id === input.id) : undefined
+    const cfg = normalizeProviderConfig(input ?? {}, prev)
+    if (typeof input?.apiKey === 'string') {
+      loadKeys()
+      const k = input.apiKey.trim()
+      if (k) keys[cfg.id] = k
+      else delete keys[cfg.id]
+      saveKeys()
+    }
+    host.update({ llmProviders: prev ? list.map((p) => (p.id === cfg.id ? cfg : p)) : [...list, cfg] })
+    return toView(cfg)
+  })
+
+  ipcMain.handle('llm:remove', (_e, id: string) => {
+    const s = host.settings()
+    loadKeys()
+    delete keys[id]
+    saveKeys()
+    const reset = (sel: UserSettings['llmAssistant']) => (sel.providerId === id ? { providerId: CLOUD_PROVIDER_ID } : sel)
+    host.update({ llmProviders: s.llmProviders.filter((p) => p.id !== id), llmAssistant: reset(s.llmAssistant), llmService: reset(s.llmService) })
+    return { ok: true }
+  })
+
+  ipcMain.handle('llm:test', async (_e, input: LlmProviderInput & { model?: string }): Promise<LlmTestResult> => {
+    try {
+      const { cfg, provider } = draftProvider(host, input ?? {})
+      return await testLlmProvider(provider, String(input?.model ?? '').trim() || cfg.defaultModel || '')
+    } catch (e) {
+      return { ok: false, error: errMsg(e) }
+    }
+  })
+
+  ipcMain.handle('llm:models', async (_e, input: LlmProviderInput) => {
+    try {
+      const { provider } = draftProvider(host, input ?? {})
+      const models = (await provider.listModels?.(AbortSignal.timeout(20_000))) ?? []
+      return models.length ? { ok: true, models } : { ok: false, error: '服务商没有返回模型列表，请手动填写' }
+    } catch (e) {
+      return { ok: false, error: `${errMsg(e)}；可手动填写模型名` }
+    }
+  })
+}

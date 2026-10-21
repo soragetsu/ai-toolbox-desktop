@@ -169,6 +169,28 @@ await ok('云端 LLM：带资料与历史，识别【转人工】标记', async 
   assert.equal(b.answer, '这个需要同事确认')
   cloud = async () => { throw new Error('未登录') }
 })
+await ok('ctx.llm：使用设置页为客服选择的模型，失败时本地兜底', async () => {
+  const llmCalls = []
+  ctx.llm = async (feature, req) => {
+    llmCalls.push({ feature, req })
+    return { content: '专业版每月299元～', provider: 'DeepSeek', model: 'deepseek-chat' }
+  }
+  const n = calls.length
+  const a = await run('service.reply', { question: '专业版多少钱' })
+  assert.equal(a.mode, 'llm')
+  assert.equal(a.model, 'DeepSeek · deepseek-chat')
+  assert.equal(calls.length, n, '有 ctx.llm 时不应再走 ctx.cloud')
+  assert.equal(llmCalls[0].feature, 'service')
+  assert.equal(llmCalls[0].req.messages[0].role, 'system')
+  assert.match(llmCalls[0].req.messages[0].content, /价格表/)
+  assert.equal(llmCalls[0].req.messages.at(-1).content, '专业版多少钱')
+  ctx.llm = async () => { throw new Error('HTTP 401（API Key 无效或未填写）') }
+  const b = await run('service.reply', { question: '专业版多少钱一个月' })
+  assert.equal(b.mode, 'local')
+  assert.match(b.reason, /大模型不可用（HTTP 401/)
+  assert.match(b.answer, /专业版每月299元/)
+  delete ctx.llm
+})
 
 console.log('渠道与会话')
 await ok('渠道状态：本地运行，抖音/企微未配置', async () => {
