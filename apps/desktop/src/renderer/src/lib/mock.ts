@@ -343,6 +343,7 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'leads.browser.fill': async (i) => { browserStats.filled[i.target.kind as keyof typeof browserStats.filled]++; return { result: { ok: true }, stats: browserStats } },
     'leads.browser.inbox': async () => ({ added: 1, leads: [] }),
     'leads.browser.stats': async () => ({ stats: browserStats, profile: browserProfile }),
+    ...leadsAutoMock(sleep),
   }
 }
 
@@ -421,4 +422,81 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))
+}
+
+/** 获客 C 档浏览器托管 mock：leads.auto.*（风险确认、状态、待发队列、上限） */
+function leadsAutoMock(sleep: (ms: number) => Promise<unknown>): Record<string, (input: any) => Promise<any>> {
+  const now = Date.now()
+  const defaults = { comment: 30, dm: 20 }, hard = { comment: 50, dm: 30 }
+  let limits = { ...defaults }
+  let consentAt: number | undefined
+  const run = { running: false, browsing: false, paused: false, pauseReason: undefined as string | undefined, activity: '未开始', browsed: 0, phase: 'idle' }
+  const settings = { source: 'feed', dwellMs: 8000, gapMs: 60000, minScore: 60, replyMinScore: 70, sameCityOnly: false, maxVideos: 20, includeInbox: true } as any
+  const video = { awemeId: 'v1', title: '防盗窗怎么选材，不锈钢还是铝合金', author: '装修老王', ipLocation: '浙江', url: 'https://www.douyin.com/video/v1' }
+  const item = (id: string, kind: string, text: string, extra: any = {}) => ({ id, target: { kind, awemeId: 'v1' }, text, status: 'pending', createdAt: now - Number(id.slice(1)) * 60_000, similarity: 0.1, similar: false, ...extra })
+  const queue: any[] = [
+    item('q1', 'comment', '选不锈钢的话看壁厚，2 毫米以上更耐用；铝合金轻但要注意防锈涂层', { video, score: 86, sameCity: true, reason: '标题含防盗窗' }),
+    item('q2', 'reply', '价格主要看面积和材质，方便的话私信说下户型，帮你估一下', { video, comment: { cid: 'c1', user: '小鹿', text: '这个多少钱一平？' }, score: 90, reason: '明确询价' }),
+    item('q3', 'reply', '需要的话加我vx详聊', { video, comment: { cid: 'c2', user: '阿杰', text: '能上门量尺寸吗' }, score: 85, reason: '咨询服务', contact: '含微信 / 电话等联系方式' }),
+    item('q4', 'dm', '您好，看到您问能不能上门，我们周末可以安排，方便说下小区吗？', { target: { kind: 'dm', userId: 'u9' }, inbox: { type: 'reply', user: '张三', text: '你们能上门吗' }, reason: '回复了你' }),
+    item('q5', 'comment', '选不锈钢的话看壁厚，2 毫米以上更耐用', { video: { ...video, title: '隐形防盗窗安装实拍' }, score: 80, similarity: 0.72, similar: true }),
+    item('q6', 'comment', '儿童房建议做隐形网，钢丝间距不超过 5 厘米', { video, status: 'sent', sentAt: now - 3_600_000 }),
+  ]
+  const used = () => ({ comment: 6 + queue.filter((q) => q.status === 'sent' && q.target.kind !== 'dm').length, dm: 2 + queue.filter((q) => q.status === 'sent' && q.target.kind === 'dm').length })
+  const need = () => { if (!consentAt) throw new Error('请先阅读并确认浏览器托管的风险说明') }
+  const status = () => {
+    const u = used()
+    const score = Math.min(100, Math.round(35 * u.comment / 30 + 25 * u.dm / 20 + 10))
+    const counts: any = { pending: 0, confirmed: 0, sending: 0, sent: 0, failed: 0 }
+    for (const q of queue) counts[q.status]++
+    return {
+      consent: {
+        accepted: !!consentAt, at: consentAt, version: 'mock', title: '开启浏览器托管前，请先了解以下风险', checkbox: '我已了解上述风险，并自行承担使用托管模式的后果',
+        items: ['浏览器托管不是抖音官方接口，平台可能限流、限制评论或封号，风险由账号持有人承担。', '抖音网页改版期间功能可能暂时失效。', '不要在评论 / 私信里留微信号、电话，不要发重复内容。', '建议每天评论不超过 30 条、私信不超过 20 条；最多 50 / 30 条。'],
+      },
+      browserReady: false, ...run, lastError: undefined, settings, limits, defaults, hard, used: u, today: { failures: 0 },
+      risk: { score, level: score >= 70 ? 'red' : score >= 40 ? 'yellow' : 'green', tip: score >= 40 ? '内容相似度偏高，建议改写标红的内容，请留意' : '今日风险较低，继续保持内容差异化、别留联系方式' },
+      counts,
+    }
+  }
+  return {
+    'leads.auto.status': async () => status(),
+    'leads.auto.consent': async (i) => { consentAt = i.accept ? Date.now() : undefined; if (!i.accept) Object.assign(run, { paused: true, pauseReason: '已撤销风险确认' }); return status() },
+    'leads.auto.start': async (i) => {
+      need(); await sleep(300)
+      if (i.source === 'search' && !String(i.keyword ?? '').trim()) throw new Error('关键词搜索模式需要填写关键词')
+      Object.assign(settings, { source: i.source ?? settings.source, keyword: i.keyword, sameCityOnly: !!i.sameCityOnly, gapMs: (i.gapSeconds ?? 60) * 1000 })
+      Object.assign(run, { running: true, browsing: true, paused: false, pauseReason: undefined, phase: 'browsing', activity: '正在浏览第 1 个视频（预览模式）', browsed: 0 })
+      return status()
+    },
+    'leads.auto.pause': async () => (need(), Object.assign(run, { paused: true, pauseReason: '已手动暂停', activity: '已手动暂停' }), status()),
+    'leads.auto.resume': async () => (need(), Object.assign(run, { paused: false, pauseReason: undefined, activity: '继续运行' }), status()),
+    'leads.auto.queue': async (i) => (need(), { items: queue.filter((q) => !i.status || q.status === i.status) }),
+    'leads.auto.updateItem': async (i) => {
+      need()
+      const q = queue.find((x) => x.id === i.id)
+      if (!q) throw new Error('队列里没有这一条')
+      Object.assign(q, { text: String(i.text).trim(), status: 'pending', contact: /微信|vx|wx|\d{7,}/i.test(i.text) ? '含微信 / 电话等联系方式' : undefined, similar: false, similarity: 0.1 })
+      return { item: q }
+    },
+    'leads.auto.removeItem': async (i) => { need(); const k = queue.findIndex((x) => x.id === i.id); if (k >= 0) queue.splice(k, 1); return { ok: true } },
+    'leads.auto.confirm': async (i) => {
+      need()
+      const picked = queue.filter((q) => (i.all || i.ids?.includes(q.id)) && (q.status === 'pending' || q.status === 'failed'))
+      const ok = picked.filter((q) => !q.contact)
+      for (const q of ok) q.status = 'confirmed'
+      // 预览模式：模拟逐条发送
+      ok.forEach((q, k) => setTimeout(() => { q.status = 'sent'; q.sentAt = Date.now() }, 1500 * (k + 1)))
+      return { confirmed: ok.map((q) => q.id), skipped: picked.filter((q) => q.contact).map((q) => ({ id: q.id, reason: `${q.contact}，请修改后再确认` })) }
+    },
+    'leads.auto.limits': async (i) => {
+      need()
+      for (const k of ['comment', 'dm'] as const) {
+        if (i[k] === undefined) continue
+        if (i[k] > hard[k]) throw new Error(`${k === 'comment' ? '评论' : '私信'}每日上限不能超过 ${hard[k]} 条`)
+        limits = { ...limits, [k]: Number(i[k]) }
+      }
+      return { limits, defaults, hard }
+    },
+  }
 }
