@@ -25,9 +25,11 @@ let pluginCtx: PluginContext
 type History = { role: 'user' | 'assistant'; content: string }[]
 export interface ReplyOutput extends ReplyResult {
   hits: KbHit[]
-  /** 回答来源：llm 大模型 / local 本地摘录（云端不可用时）/ keyword 命中转人工关键词 / nohit 无资料 */
+  /** 回答来源：llm 大模型 / local 本地摘录（大模型不可用时）/ keyword 命中转人工关键词 / nohit 无资料 */
   mode: 'llm' | 'local' | 'keyword' | 'nohit'
   reason?: string
+  /** mode 为 llm 时实际使用的提供方与模型 */
+  model?: string
 }
 
 const HANDOFF_MARK = /[【\[]\s*转人工\s*[】\]]/
@@ -75,20 +77,28 @@ async function reply(question: string, ctx: PluginContext, opts: { persona?: str
 
 资料：
 ${context}`
+  const messages = [{ role: 'system' as const, content: system }, ...(opts.history ?? []).slice(-8), { role: 'user' as const, content: q }]
+  // 宿主提供 ctx.llm 时使用设置页为「智能客服」选择的模型（官方云端或自定义提供方），否则走云端中转
+  const label = ctx.llm ? '大模型' : '云端'
   try {
-    const res = await ctx.cloud('/v1/llm/chat', {
-      model: 'deepseek-chat',
-      temperature: 0.3,
-      messages: [{ role: 'system', content: system }, ...(opts.history ?? []).slice(-8), { role: 'user', content: q }],
-    })
-    let answer = String(res?.choices?.[0]?.message?.content ?? '').trim()
+    let answer: string
+    let model: string | undefined
+    if (ctx.llm) {
+      const r = await ctx.llm('service', { messages, temperature: 0.3 })
+      answer = r.content
+      model = `${r.provider} · ${r.model}`
+    } else {
+      const res = await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', temperature: 0.3, messages })
+      answer = String(res?.choices?.[0]?.message?.content ?? '')
+    }
+    answer = answer.trim()
     if (!answer) throw new Error('模型返回为空')
     const handoff = HANDOFF_MARK.test(answer)
     answer = answer.replace(HANDOFF_MARK, '').trim() || c.fallbackReply
-    return { answer, handoff, sources, hits, mode: 'llm' }
+    return { answer, handoff, sources, hits, mode: 'llm', ...(model ? { model } : {}) }
   } catch (e) {
-    ctx.log('[service] 云端回答失败，使用本地摘录：', (e as Error)?.message ?? e)
-    return { answer: localAnswer(q, hits, c.maxChars), handoff: false, sources, hits, mode: 'local', reason: `云端不可用（${(e as Error)?.message ?? e}），已用资料原文摘录回答` }
+    ctx.log(`[service] ${label}回答失败，使用本地摘录：`, (e as Error)?.message ?? e)
+    return { answer: localAnswer(q, hits, c.maxChars), handoff: false, sources, hits, mode: 'local', reason: `${label}不可用（${(e as Error)?.message ?? e}），已用资料原文摘录回答` }
   }
 }
 
