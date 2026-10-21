@@ -13,6 +13,8 @@ import { AutoStore } from '../src/browser/auto/store.ts'
 import { applyLimits, bucketOf, DEFAULT_LIMITS, emptyStats, HARD_LIMITS, localDate } from '../src/browser/auto/limits.ts'
 import { findContact, riskIndex, similarity } from '../src/browser/auto/risk.ts'
 import { CONSENT_VERSION } from '../src/browser/auto/consent.ts'
+import { setBrowserHost } from '../src/browser/host.ts'
+import { initDaily, saveMerchantProfile } from '../src/browser/daily.ts'
 
 const root = join(tmpdir(), `toolbox-leads-auto-test-${Date.now()}`)
 mkdirSync(root, { recursive: true })
@@ -336,6 +338,22 @@ await ok('工具层：注入依赖后 start / confirm / status 联动，风险�
   assert.deepEqual(host.calls[0], ['navigate', { kind: 'search', keyword: '防盗窗' }])
   setAutoDeps(undefined)
   await assert.rejects(call('leads.auto.resume', {}, c), /请先打开内置浏览器/)
+})
+
+await ok('接线：setBrowserHost 注入 / 置空同步到托管，计数读 B 的 daily', async () => {
+  const c = { ...ctx, dataDir: join(root, 'wire') }
+  await initDaily(c.dataDir)
+  await saveMerchantProfile({ industry: '', keywords: ['防盗窗'], city: '杭州' })
+  const host = fakeHost()
+  setBrowserHost(host)
+  let st = await call('leads.auto.status', {}, c)
+  assert.equal(st.browserReady, true)
+  assert.equal(st.today.date, localDate(Date.now()))
+  setBrowserHost(undefined)
+  st = await call('leads.auto.status', {}, c)
+  assert.equal(st.browserReady, false)
+  await call('leads.auto.consent', { accept: true }, c)
+  await assert.rejects(call('leads.auto.start', {}, c), /请先打开内置浏览器/)
 })
 
 rmSync(root, { recursive: true, force: true })

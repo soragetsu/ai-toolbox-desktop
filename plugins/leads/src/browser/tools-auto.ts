@@ -10,8 +10,7 @@ import { AutoStore, type AutoSettings, type AutoSource } from './auto/store'
 
 /**
  * C 档浏览器托管工具 leads.auto.*。
- * 接线点：B 合并后在其注入 host 的地方（browser/host.ts 的 setBrowserHost）同时调用
- * setAutoDeps({ host, scoreVideo, draftText, daily: { today, recordSent, recordFailure }, profile })。
+ * 接线：browser/host.ts 的 setBrowserHost 里调用 setAutoDeps（host 置空时传 undefined）。
  */
 type Deps = Omit<AutoDeps, 'profile'> & Partial<Pick<AutoDeps, 'profile'>>
 let deps: Deps | undefined
@@ -26,7 +25,13 @@ export function setAutoDeps(d: Deps | undefined) {
 function getDeps(): AutoDeps {
   if (!deps) throw new Error('请先打开内置浏览器')
   const ctx = lastCtx
-  return { ...deps, profile: deps.profile ?? (() => ({ industry: String(ctx?.settings.industry ?? ''), keywords: state?.store.settings.keyword ? [state.store.settings.keyword] : [] })) }
+  const d = deps
+  const industry = () => String(ctx?.settings.industry ?? '')
+  // B 的画像（leads-browser.json）行业留空时，按分工文档回落到设置里的 industry
+  const profile = d.profile
+    ? async () => { const p = await d.profile!(); return p.industry ? p : { ...p, industry: industry() } }
+    : () => ({ industry: industry(), keywords: state?.store.settings.keyword ? [state.store.settings.keyword] : [] })
+  return { ...d, profile }
 }
 
 async function ensure(ctx: PluginContext) {
