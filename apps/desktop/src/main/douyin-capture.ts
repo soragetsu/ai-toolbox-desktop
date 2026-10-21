@@ -117,10 +117,13 @@ function parseNotice(item: Json): InboxItem | undefined {
 }
 
 const MAX_FIELDS = 120
-/** 字段名骨架：嵌套用 a.b，数组取首个元素记作 a[].b；只收键名，不收值 */
+/** 字段名骨架：嵌套用 a.b，数组取前几个元素记作 a[].b（通知等条目结构随类型变化）；只收键名，不收值 */
 export function fieldNames(value: unknown, prefix = '', depth = 0, out = new Set<string>()) {
   if (out.size >= MAX_FIELDS || depth > 3 || !value || typeof value !== 'object') return out
-  if (Array.isArray(value)) return fieldNames(value[0], `${prefix}[]`, depth, out)
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 5)) fieldNames(item, `${prefix}[]`, depth, out)
+    return out
+  }
   for (const [key, child] of Object.entries(value)) {
     if (out.size >= MAX_FIELDS) break
     const name = prefix ? `${prefix}.${key}` : key
