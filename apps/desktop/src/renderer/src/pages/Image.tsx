@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type ButtonHTMLAttributes } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud } from 'lucide-react'
+import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud, ImagePlus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, Segmented, ProgressBar, inputCls } from '../components/ui'
 import { AssetPreview, assetUrl, type PreviewItem } from '../components/AssetPreview'
+import { DropZone, mediaUrl } from '../components/media'
 import type { Asset, Settings } from '../../../preload'
+// 纯数据模块（无 node 依赖），与插件 / server 的 grsai 映射保持一致
+import { DEFAULT_GRSAI_IMAGE_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, type GrsaiImageSize } from '@toolbox/plugin-image/src/grsai-models'
 
-const RATIOS = [
+/** ComfyUI（高级）工作流的比例 / 尺寸 */
+const COMFY_RATIOS = [
   { l: '1:1', w: 1024, h: 1024 },
   { l: '3:4', w: 896, h: 1152 },
   { l: '9:16', w: 768, h: 1344 },
   { l: '16:9', w: 1344, h: 768 },
 ] as const
-type Ratio = (typeof RATIOS)[number]['l']
+type Ratio = string
 
 /** 常用中文风格预设：一键追加到提示词 */
 const STYLES = [
@@ -44,6 +48,9 @@ export function ImagePage() {
   const [fresh, setFresh] = useState<Set<string>>(new Set())
   const [preview, setPreview] = useState<number | null>(null)
   const [settings, setSettings] = useState<Settings | null>(null)
+  const [model, setModel] = useState(DEFAULT_GRSAI_IMAGE_MODEL)
+  const [size, setSize] = useState<GrsaiImageSize>('1K')
+  const [refImage, setRefImage] = useState<string>()
 
   const refresh = useCallback(async () => {
     try { setAssets(await window.toolbox.assets.list({ kind: 'image' })) } catch {}
@@ -59,7 +66,11 @@ export function ImagePage() {
     })
   }, [refresh])
 
-  const r = RATIOS.find((x) => x.l === ratio)!
+  // 设置未加载前按默认的 grsai 渲染
+  const grsai = !settings || settings.imageMode === 'grsai' || !settings.imageMode
+  const RATIOS: readonly { l: string; w: number; h: number }[] = grsai ? GRSAI_RATIOS : COMFY_RATIOS
+  const r = RATIOS.find((x) => x.l === ratio) ?? RATIOS[0]
+  const cur = GRSAI_IMAGE_MODELS.find((m) => m.id === model) ?? GRSAI_IMAGE_MODELS[0]
   const activeStyles = useMemo(() => new Set(STYLES.filter((s) => prompt.includes(s.text)).map((s) => s.name)), [prompt])
 
   function toggleStyle(s: (typeof STYLES)[number]) {
@@ -73,7 +84,10 @@ export function ImagePage() {
     setBusy(true); setErr(''); setProgress({ value: 0, note: '提交任务' })
     const useSeed = seed
     try {
-      const res = await window.toolbox.tools.invoke('image.generate', { prompt, negative: negative.trim() || undefined, width: r.w, height: r.h, count, seed: useSeed })
+      const res = await window.toolbox.tools.invoke('image.generate', {
+        prompt, negative: negative.trim() || undefined, width: r.w, height: r.h, count, seed: useSeed,
+        ...(grsai ? { model: cur.id, ratio: r.l, size: cur.sizes.includes(size) ? size : undefined, images: refImage ? [refImage] : undefined } : {}),
+      })
       setFresh(new Set(res.images as string[]))
       await refresh()
       if (!seedLocked) setSeed(randomSeed())
@@ -87,19 +101,22 @@ export function ImagePage() {
     if (m.prompt) setPrompt(m.prompt)
     if (m.negative) { setNegative(m.negative); setNegOpen(true) }
     if (m.seed != null) { setSeed(m.seed); setSeedLocked(true) }
-    const match = RATIOS.find((x) => x.w === m.width && x.h === m.height)
+    const match = RATIOS.find((x) => x.l === m.ratio) ?? RATIOS.find((x) => x.w === m.width && x.h === m.height)
     if (match) setRatio(match.l)
+    if (typeof m.model === 'string' && GRSAI_IMAGE_MODELS.some((x) => x.id === m.model)) setModel(m.model)
+    if (m.size === '1K' || m.size === '2K' || m.size === '4K') setSize(m.size)
   }
 
-  const ModeIcon = settings?.imageMode === 'cloud' ? Cloud : Cpu
+  const ModeIcon = grsai ? Wand2 : settings?.imageMode === 'cloud' ? Cloud : Cpu
+  const modeLabel = grsai ? 'grsai 云端模型' : settings?.imageMode === 'cloud' ? '云端 ComfyUI' : '本地 ComfyUI'
 
   return (
     <div>
       <div className="flex items-start justify-between gap-4">
-        <PageHeader title="AI 生图" desc="基于 ComfyUI 工作流，支持本地显卡或云端算力" />
+        <PageHeader title="AI 生图" desc={grsai ? 'grsai 云端模型（Nano Banana / GPT Image），无需显卡，按张扣积分' : '基于 ComfyUI 工作流（高级模式，可在设置中切回 grsai）'} />
         {settings && (
           <span className="mt-1 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line px-3 py-1 text-xs text-zinc-400">
-            <ModeIcon size={12} className="text-brand-2" />{settings.imageMode === 'cloud' ? '云端算力' : '本地 ComfyUI'}
+            <ModeIcon size={12} className="text-brand-2" />{modeLabel}
           </span>
         )}
       </div>
@@ -120,16 +137,46 @@ export function ImagePage() {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-5">
+        {grsai && (
+          <div className="grid grid-cols-[minmax(0,1fr)_200px] gap-5">
+            <div>
+              <Label hint={cur.desc}>模型</Label>
+              <select className={clsx(inputCls, 'py-2')} value={model} onChange={(e) => setModel(e.target.value)}>
+                {GRSAI_IMAGE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+              {cur.sizes.length > 0 && (
+                <div className="mt-3">
+                  <Label>分辨率</Label>
+                  <Segmented value={cur.sizes.includes(size) ? size : cur.sizes[0]} onChange={setSize} options={cur.sizes.map((x) => ({ value: x, label: x }))} />
+                </div>
+              )}
+            </div>
+            <div>
+              <Label hint="可选">参考图</Label>
+              {refImage ? (
+                <div className="relative h-[104px] overflow-hidden rounded-xl border border-line bg-black/40">
+                  <img src={mediaUrl(refImage)} className="h-full w-full object-contain" />
+                  <button onClick={() => setRefImage(undefined)} className="absolute right-1.5 top-1.5 rounded-full bg-black/60 p-1 text-zinc-300 hover:text-red-400"><X size={12} /></button>
+                </div>
+              ) : (
+                <DropZone kind="image" multiple={false} onFiles={(p) => setRefImage(p[0])} className="grid h-[104px] place-items-center">
+                  <div className="text-center"><ImagePlus className="mx-auto text-zinc-500" size={18} /><p className="mt-1.5 text-[11px] text-zinc-400">图生图 / 改图</p></div>
+                </DropZone>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className={clsx('grid gap-5', grsai ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)]' : 'grid-cols-3')}>
           <div>
-            <Label hint={`${r.w}×${r.h}`}>比例</Label>
-            <Segmented value={ratio} onChange={setRatio} options={RATIOS.map((x) => ({ value: x.l, label: x.l }))} />
+            <Label hint={grsai ? r.l : `${r.w}×${r.h}`}>比例</Label>
+            <Segmented value={r.l} onChange={setRatio} options={RATIOS.map((x) => ({ value: x.l, label: x.l }))} />
           </div>
           <div>
             <Label hint={`${count} 张`}>数量</Label>
             <input type="range" min={1} max={8} value={count} onChange={(e) => setCount(+e.target.value)} className="mt-2 w-full accent-violet-500" />
           </div>
-          <div>
+          {!grsai && <div>
             <Label hint={seedLocked ? '已锁定' : '每次随机'}>种子</Label>
             <div className="flex gap-1.5">
               <input className={clsx(inputCls, 'py-1.5 font-mono text-xs')} value={seed} inputMode="numeric"
@@ -139,7 +186,7 @@ export function ImagePage() {
                 {seedLocked ? <Lock size={14} /> : <Unlock size={14} />}
               </IconBtn>
             </div>
-          </div>
+          </div>}
         </div>
 
         <div className="rounded-xl border border-line">

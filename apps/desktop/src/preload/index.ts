@@ -2,7 +2,8 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { authApi } from './auth'
 
 export interface Settings {
-  imageMode: 'local' | 'cloud'
+  /** grsai：云端模型（默认）；local / cloud：本地 / 云端 ComfyUI（高级） */
+  imageMode: 'grsai' | 'local' | 'cloud'
   comfyUrl: string
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */

@@ -5,6 +5,7 @@
 import type { ToolboxApi, Settings, Asset } from '../../../preload'
 // 纯数据模块（无 node 依赖），与插件保持一致
 import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
+import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
 
@@ -46,9 +47,9 @@ export function installMock() {
     kind: 'image',
     size: 1_200_000,
     mtime: now - (i + 1) * 3_600_000,
-    meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024 },
+    meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
-  let settings: Settings = { imageMode: 'local', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false }
+  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -60,7 +61,9 @@ export function installMock() {
     }
     const seed = input?.seed ?? Math.floor(Math.random() * 2 ** 32)
     const images = Array.from({ length: n }, (_, i) => mockImage(assets.length + i, String(input?.prompt ?? '').slice(0, 8), input?.width ?? 768, input?.height ?? 768))
-    images.forEach((p, i) => assets.unshift({ path: p, name: `mock_${Date.now()}_${i}.png`, kind: 'image', size: 0, mtime: Date.now(), meta: { ...input, seed } }))
+    const grsai = settings.imageMode === 'grsai'
+    const meta = { ...input, seed, ...(grsai ? { model: input?.model ?? DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' } : {}) }
+    images.forEach((p, i) => assets.unshift({ path: p, name: `mock_${Date.now()}_${i}.png`, kind: 'image', size: 0, mtime: Date.now(), meta }))
     return { images, seed }
   }
 
@@ -99,9 +102,10 @@ export function installMock() {
     },
     win: { minimize: async () => {}, maximize: async () => {}, close: async () => {} },
     tools: {
-      list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }],
+      list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }, { name: 'image.models', description: 'grsai 生图模型' }],
       invoke: async (name: string, input: any) => {
         if (name === 'image.generate') return generate(input)
+        if (name === 'image.models') return { models: GRSAI_IMAGE_MODELS, ratios: GRSAI_RATIOS }
         if (name === 'image.history') return { images: assets.map((a) => ({ path: a.path, prompt: a.meta?.prompt, time: a.mtime })) }
         if (name in extraTools) return extraTools[name](input ?? {})
         throw new Error(`浏览器预览模式不支持 ${name}`)
@@ -186,10 +190,11 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     { id: 'l3', kind: 'comment', user: 'Momo', text: '已下单，期待！', score: 40, reason: '已成交客户', status: 'replied', time: now - 7_200_000, replyText: '感谢支持～' },
   ]
   return {
-    'video.models': async () => ({ models: Object.values(VIDEO_MODELS) }),
+    'video.models': async () => ({ models: Object.values(VIDEO_MODELS), grsai: GRSAI_VIDEO_MODELS }),
     'video.generate': async (i) => {
       const r = await generate({ prompt: i.prompt, count: 1, width: i.ratio === '9:16' ? 720 : 1280, height: i.ratio === '9:16' ? 1280 : 720 })
-      return { videos: r.images, provider: 'comfy', model: i.model ?? 'wan2.2-5b' }
+      if (i.provider === 'comfy') return { videos: r.images, provider: 'comfy', model: i.model ?? 'wan2.2-5b' }
+      return { videos: r.images, provider: 'grsai', model: i.model ?? DEFAULT_GRSAI_VIDEO_MODEL, seconds: i.seconds, resolution: i.resolution }
     },
     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
     'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
