@@ -1,0 +1,56 @@
+# AI 工具箱（桌面版）协作规则
+
+多个智能体 / 开发者会同时开发本仓库。开工前读完本文件，再读 README.md 和 docs/ARCHITECTURE.md。
+
+## 分工（谁负责哪块）
+
+每项任务一个分支，只改自己负责的目录；要改别人的目录，先在 PR 描述里说明，或请对方改。
+
+| 分支 | 负责范围 | 状态 |
+| --- | --- | --- |
+| `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
+| `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 进行中 |
+| `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 进行中 |
+
+开始新任务或做完时，更新这张表（单独一个小提交即可）。
+
+## 公共文件（多人都会改，最容易冲突）
+
+`apps/desktop/src/renderer/src/pages/Settings.tsx`、主进程 settings 结构、`apps/desktop/src/renderer/src/lib/mock.ts` / `mock-data.ts`、`server/src/` 的路由注册、`.env.example`、README.md、`pnpm-lock.yaml`。
+
+- 只追加，不重排、不重命名、不格式化别人的代码。
+- 设置页每个功能单独一个分区；settings 字段按功能加前缀或嵌套（如 `editor.tts`），不改已有字段。
+- 新增 server 路由放在独立文件里，在入口只加一行注册。
+- README 只改自己功能对应的小节；路线图只勾自己那几项。
+- 能不加依赖就不加。`pnpm-lock.yaml` 冲突时不要手工合并：取 main 的版本后重新 `pnpm install`。
+
+## Git 流程
+
+- 不直接提交到 `main`，不 force push 到 `main` 或别人的分支。
+- 开工前、开 PR 前：`git fetch && git rebase origin/main`。
+- 一个功能做完就开 PR，不攒大改动；后合并的一方负责解决冲突。
+- 提交信息用中文，格式 `类型(范围): 说明`，如 `feat(editor): ...`、`fix(server): ...`、`docs: ...`、`test(image): ...`。
+- 同一台机器上并行开发时，每个智能体用自己的 git worktree，不要在别人的工作目录里切分支：
+  ```bash
+  git worktree add ../ai-toolbox-<任务名> -b feat/<任务名> origin/main
+  ```
+
+## 合并前必须通过
+
+```bash
+pnpm -r --no-bail typecheck && pnpm build
+pnpm --filter @toolbox/server test           # 改了 server 时
+pnpm --filter @toolbox/plugin-image test     # 改了生图 / 生视频时
+pnpm --filter @toolbox/plugin-editor test    # 改了剪辑时（需 ffmpeg/ffprobe 在 PATH 或 FFMPEG_PATH）
+pnpm --filter @toolbox/plugin-service test   # 改了客服时（需 python3 + python-docx + reportlab）
+```
+
+测试失败要在 PR 里如实写出，不要跳过或删测试。
+
+## 开发约定
+
+- 环境：Node 22、pnpm 9.12.0（`corepack enable`）。只需类型检查 / 构建时用 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 pnpm install`。
+- 付费 API 的 Key 放在 server 环境变量里，桌面端经 server 中转并扣积分（参考 `/v1/llm/chat` 的预扣与结算）；exe 里不放任何 Key。用户自己填的 Key 例外：主进程用 safeStorage 加密保存，渲染进程只拿到掩码。
+- 渲染进程不直接访问 `process` / Node API，一律走 preload 暴露的 `window.toolbox`；新增 IPC 时同步更新 `lib/mock.ts`，否则浏览器预览会白屏。
+- 新功能要有可离线运行的测试：外部服务用本地 mock（参考 `pnpm --filter @toolbox/server mock`）。
+- 代码风格跟随周围代码：TypeScript，注释少而准，界面文案用中文。
