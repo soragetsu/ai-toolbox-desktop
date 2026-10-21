@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { X, FolderOpen, Copy, Check, ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { Button } from './ui'
+import { popIn } from '../lib/motion'
 
 export interface PreviewItem {
   path: string
@@ -46,17 +47,17 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
   return createPortal(
     <AnimatePresence>
       {item && (
-        <motion.div className="fixed inset-0 z-50 flex bg-black/70 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+        <motion.div className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-xl" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <div className="relative flex min-w-0 flex-1 items-center justify-center p-10">
-            <motion.img key={item.path} src={assetUrl(item.path)} initial={{ scale: 0.96 }} animate={{ scale: 1 }}
-              className="max-h-full max-w-full rounded-xl2 object-contain shadow-2xl" onClick={(e) => e.stopPropagation()} />
+            <motion.img key={item.path} src={assetUrl(item.path)} initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              className="max-h-full max-w-full rounded-[22px] object-contain shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
             {index! > 0 && <NavBtn side="left" onClick={() => onIndex(index! - 1)} />}
             {index! < items.length - 1 && <NavBtn side="right" onClick={() => onIndex(index! + 1)} />}
           </div>
-          <aside className="glass m-3 flex w-80 shrink-0 flex-col gap-4 rounded-xl2 bg-bg/80 p-5" onClick={(e) => e.stopPropagation()}>
+          <motion.aside {...popIn} className="glass-pop m-3 flex w-80 shrink-0 flex-col gap-4 rounded-[22px] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <span className="text-sm font-medium">图片详情</span>
-              <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white"><X size={16} /></button>
+              <button onClick={onClose} className="grid h-8 w-8 place-items-center rounded-full text-sub hover:bg-fill hover:text-ink"><X size={16} /></button>
             </div>
             {item.meta?.prompt && <Info label="提示词">{item.meta.prompt}</Info>}
             {item.meta?.negative && <Info label="负面提示词">{item.meta.negative}</Info>}
@@ -72,7 +73,7 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
               <Button variant="ghost" className="w-full" onClick={() => window.toolbox.assets.reveal(item.path)}><FolderOpen size={15} />在文件夹中显示</Button>
               {onReuse && item.meta?.prompt && <Button variant="ghost" className="w-full" onClick={() => (onReuse(item), onClose())}><RotateCcw size={15} />复用参数</Button>}
             </div>
-          </aside>
+          </motion.aside>
         </motion.div>
       )}
     </AnimatePresence>,
@@ -93,7 +94,7 @@ function NavBtn({ side, onClick }: { side: 'left' | 'right'; onClick: () => void
   const Icon = side === 'left' ? ChevronLeft : ChevronRight
   return (
     <button onClick={(e) => (e.stopPropagation(), onClick())}
-      className={`absolute top-1/2 -translate-y-1/2 ${side === 'left' ? 'left-4' : 'right-4'} glass grid h-10 w-10 place-items-center rounded-full text-zinc-300 hover:text-white`}>
+      className={`absolute top-1/2 -translate-y-1/2 ${side === 'left' ? 'left-4' : 'right-4'} grid h-11 w-11 place-items-center rounded-full bg-white/15 text-[#fff] backdrop-blur-xl transition hover:bg-white/25 active:scale-95`}>
       <Icon size={18} />
     </button>
   )

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
@@ -8,12 +8,13 @@ import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
 import { setupUpdater } from './updater'
-import { getToken, registerAuthIpc, trackResponse } from './auth'
+import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
 import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
+import { applyWindowMaterial, initialWindowOptions } from './appearance'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -33,6 +34,9 @@ function updateSettings(patch: Partial<UserSettings>) {
   return userSettings
 }
 const llmHost: LlmHost = { settings: () => userSettings, update: updateSettings, ctx: () => ctx }
+function winState() {
+  return { focused: win?.isFocused() ?? true, maximized: Boolean(win?.isMaximized() || win?.isFullScreen()), platform: process.platform }
+}
 
 function createWindow() {
   win = new BrowserWindow({
@@ -40,20 +44,31 @@ function createWindow() {
     height: 860,
     minWidth: 1100,
     minHeight: 700,
-    frame: false, // 无边框，自绘标题栏
-    backgroundColor: '#0b0b12',
+    // 隐藏原生标题栏但保留 DWM 边框：Win11 上获得系统圆角、阴影与边缘缩放，acrylic 也只在有边框窗口上可靠生效。
+    // 不用 frame:false / transparent:true（会失去 acrylic、圆角和阴影）；窗口按钮由渲染层的红绿灯绘制，不使用 titleBarOverlay。
     titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 18, y: 18 } } : {}),
+    // 底色 / 原生材质：开启原生毛玻璃时以 acrylic + 全透明底色创建，否则用主题底色避免首屏闪烁
+    ...initialWindowOptions(userSettings),
     show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), sandbox: false, contextIsolation: true },
   })
-  win.once('ready-to-show', () => win.show())
+  win.once('ready-to-show', () => {
+    win.show()
+    applyWindowMaterial(win, userSettings)
+  })
+  // 窗口状态同步给渲染层：红绿灯失焦变灰、最大化时去掉内容区圆角
+  const sendState = () => !win.isDestroyed() && win.webContents.send('win:state', winState())
+  for (const ev of ['focus', 'blur', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) win.on(ev as any, sendState)
   win.webContents.setWindowOpenHandler(({ url }) => (shell.openExternal(url), { action: 'deny' }))
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
 async function initCore() {
-  const cloudFetch = (path: string, init: RequestInit = {}) => {
+  const cloudFetch = async (path: string, init: RequestInit = {}) => {
+    // 离线体验模式：不发起任何云端请求，直接给出明确提示（插件 / 页面会把它显示为错误信息）
+    if (isOffline()) throw new Error(OFFLINE_ERROR)
     const headers = new Headers(init.headers)
     const t = getToken()
     if (t) headers.set('authorization', `Bearer ${t}`)
@@ -138,10 +153,18 @@ registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?
 ipcMain.handle('win:minimize', () => win.minimize())
 ipcMain.handle('win:maximize', () => (win.isMaximized() ? win.unmaximize() : win.maximize()))
 ipcMain.handle('win:close', () => win.close())
+ipcMain.handle('win:material', () => applyWindowMaterial(win, userSettings))
+ipcMain.handle('win:state', () => winState())
+ipcMain.handle('win:relaunch', () => { app.relaunch(); app.exit(0) })
 ipcMain.handle('tools:list', () => core.tools.map((t) => ({ name: t.name, description: t.description })))
 ipcMain.handle('tools:invoke', (_e, name: string, input: unknown) => core.invoke(name, input))
 ipcMain.handle('settings:get', () => userSettings)
-ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => updateSettings(sanitizePatch(patch ?? {}, userSettings)))
+ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
+  const next = updateSettings(sanitizePatch(patch ?? {}, userSettings))
+  // 外观相关设置变化：重新应用原生材质 / 窗口底色（石墨主题始终不透明）
+  if (patch && ['theme', 'nativeGlass', 'reduceTransparency'].some((k) => k in patch)) applyWindowMaterial(win, userSettings, { repaint: true })
+  return next
+})
 registerLlmIpc(llmHost)
 registerSpeechIpc(llmHost)
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
@@ -161,6 +184,13 @@ ipcMain.handle('agent:status', () => agentStatus())
 // TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
 ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
 ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
+  // AI 助手的模型调用经云端 /v1/llm/chat 中转：离线时直接回复提示，不走 Agent 内核
+  if (isOffline()) {
+    const send = (ev: unknown) => e.sender.send(`agent:event:${id}`, ev)
+    send({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务（DeepSeek 中转）才能对话。\n\n本地功能仍可直接使用：**AI 生图（本地 ComfyUI）**、**信息流剪辑（FFmpeg）**、**客服知识库**。\n\n如需使用助手：退出离线体验并登录，或在「设置 → 云端服务」填写服务器地址。' })
+    send({ type: 'done' })
+    return
+  }
   await core.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev))
 })
 
@@ -171,6 +201,8 @@ app.whenReady().then(async () => {
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()
+  // 跟随系统主题时，系统深浅色切换后同步窗口底色
+  nativeTheme.on('updated', () => userSettings.theme === 'system' && applyWindowMaterial(win, userSettings))
   setupUpdater(() => win)
   await initCore()
 })

@@ -19,8 +19,8 @@ const PALETTES = [
   ['#6366f1', '#a855f7', '#0f0b1f'],
 ]
 
-/** 生成一张带渐变和简单构图的 SVG 占位图 */
-export function mockImage(i: number, label: string, w = 768, h = 768) {
+/** 生成一张带渐变和简单构图的 SVG 占位图（不含文字：名称由界面在图片下方展示） */
+export function mockImage(i: number, _label: string, w = 768, h = 768) {
   const [a, b, bg] = PALETTES[i % PALETTES.length]
   const r = Math.min(w, h)
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
@@ -30,7 +30,6 @@ export function mockImage(i: number, label: string, w = 768, h = 768) {
 <circle cx="${w * 0.62}" cy="${h * 0.42}" r="${r * 0.3}" fill="url(#g)"/>
 <rect x="${w * 0.14}" y="${h * 0.58}" width="${w * 0.5}" height="${h * 0.22}" rx="${r * 0.04}" fill="url(#g)" opacity=".55"/>
 <rect width="100%" height="100%" fill="url(#r)"/>
-<text x="${w * 0.08}" y="${h * 0.92}" font-family="PingFang SC, Microsoft YaHei, sans-serif" font-size="${r * 0.05}" fill="#fff" opacity=".85">${label}</text>
 </svg>`
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }
@@ -50,8 +49,10 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
-  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' } }
+  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false }
   try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
+  const q = new URLSearchParams(location.search)
+  if (q.has('native')) settings.nativeGlass = true
   // 模型提供方：预览里放一个示例（Key 只保存在内存，只返回掩码，与桌面端一致）
   const ds = LLM_PRESETS[0]
   let providers: LlmProviderConfig[] = [{ id: 'p_demo', name: ds.name, protocol: ds.protocol, baseUrl: ds.baseUrl, models: ds.models, defaultModel: ds.models[0], preset: ds.id }]
@@ -78,12 +79,15 @@ export function installMock() {
     return { images, seed }
   }
 
-  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页
-  const authSubs = new Set<(s: { loggedIn: boolean; user: any }) => void>()
+  // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页，带 ?offline 时直接进入离线体验模式
+  const authSubs = new Set<(s: { loggedIn: boolean; user: any; localMode?: boolean }) => void>()
   const creditSubs = new Set<(c: number) => void>()
   const mockUser = { id: 1, phone: '13800138000', email: null, credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
   let user: typeof mockUser | null = new URLSearchParams(location.search).has('login') ? null : { ...mockUser }
-  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f({ loggedIn: !!u, user: u })) }
+  const offlineUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+  let localMode = new URLSearchParams(location.search).has('offline')
+  const authState = () => (localMode ? { loggedIn: true, user: offlineUser, localMode: true } : { loggedIn: !!user, user, localMode: false })
+  const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f(authState())) }
   const ledger = [
     { id: 3, delta: -2, balance: 1000, kind: 'charge', sku: 'llm.chat', note: '预扣 ≈1200 tokens', created_at: now - 600_000 },
     { id: 2, delta: 1002, balance: 1002, kind: 'redeem', sku: null, note: '积分卡', created_at: now - 3_600_000 },
@@ -94,12 +98,13 @@ export function installMock() {
   const api: ToolboxApi & { __mock: true } = {
     __mock: true,
     auth: {
-      state: async () => ({ loggedIn: !!user, user }),
+      state: async () => authState(),
+      enterOffline: async () => { localMode = true; setUser(null); return authState() },
       login: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
       register: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
-      logout: async () => setUser(null),
+      logout: async () => { localMode = false; setUser(null) },
       redeem: async () => { await sleep(300); throw new Error('浏览器预览模式不支持兑换卡密') },
-      me: async () => user,
+      me: async () => (localMode ? offlineUser : user),
       ledger: async () => ({ balance: user?.credits ?? 0, items: ledger }),
       onChange: (cb: any) => unsub(authSubs, cb),
       onCredits: (cb: any) => unsub(creditSubs, cb),
@@ -111,7 +116,19 @@ export function installMock() {
       install: async () => {},
       onStatus: () => () => {},
     },
-    win: { minimize: async () => {}, maximize: async () => {}, close: async () => {} },
+    // 浏览器预览：?blur 模拟窗口失焦，?maximized 模拟最大化，?native 模拟原生毛玻璃生效（截图 / 调试用）
+    win: {
+      minimize: async () => {}, maximize: async () => {}, close: async () => {}, relaunch: async () => location.reload(),
+      material: async () => (q.has('native')
+        ? { supported: true, active: settings.nativeGlass && !settings.reduceTransparency, kind: 'acrylic' as const }
+        : { supported: false, active: false, kind: 'none' as const, reason: '浏览器预览无原生材质（需 Windows 11 22H2 及以上）' }),
+      state: async () => ({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' }),
+      onState: (cb: (s: { focused: boolean; maximized: boolean; platform: string }) => void) => {
+        const emit = () => cb({ focused: !q.has('blur') && document.hasFocus(), maximized: q.has('maximized'), platform: 'win32' })
+        window.addEventListener('focus', emit); window.addEventListener('blur', emit)
+        return () => { window.removeEventListener('focus', emit); window.removeEventListener('blur', emit) }
+      },
+    },
     tools: {
       list: async () => [{ name: 'image.generate', description: '根据提示词生成图片（浏览器预览 mock）' }, { name: 'image.models', description: 'grsai 生图模型' }],
       invoke: async (name: string, input: any) => {
@@ -124,6 +141,10 @@ export function installMock() {
     },
     agent: {
       async chat(messages: any[], onEvent: (e: any) => void) {
+        if (localMode) {
+          onEvent({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务才能对话。' })
+          return onEvent({ type: 'done' })
+        }
         const last = String(messages[messages.length - 1]?.content ?? '')
         const stream = async (text: string) => {
           for (const ch of text.match(/.{1,3}/gsu) ?? []) {

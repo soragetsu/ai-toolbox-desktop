@@ -1,22 +1,57 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { LayoutGrid, Image, Clapperboard, Scissors, Headset, Magnet, Settings } from 'lucide-react'
+import { House, Image, Video, Scissors, MessageCircle, Magnet, Bot, Settings, Zap, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { AccountBadge } from './AccountBadge'
+import { TrafficLights } from './TrafficLights'
+import { SPRING } from '../lib/motion'
+import { useAccount } from '../lib/account'
 
 export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings'
-const ITEMS: { id: PageId; label: string; icon: any }[] = [
-  { id: 'home', label: '工作台', icon: LayoutGrid },
-  { id: 'image', label: 'AI 生图', icon: Image },
-  { id: 'video', label: 'AI 生视频', icon: Clapperboard },
-  { id: 'editor', label: '信息流剪辑', icon: Scissors },
-  { id: 'service', label: '自动客服', icon: Headset },
-  { id: 'leads', label: '抖音获客', icon: Magnet },
+type Item = { id: PageId; label: string; icon: LucideIcon }
+const GROUPS: { cap?: string; items: Item[] }[] = [
+  { items: [{ id: 'home', label: '工作台', icon: House }] },
+  { cap: '创作', items: [{ id: 'image', label: 'AI 生图', icon: Image }, { id: 'video', label: 'AI 生视频', icon: Video }, { id: 'editor', label: '信息流剪辑', icon: Scissors }] },
+  { cap: '运营', items: [{ id: 'service', label: '自动客服', icon: MessageCircle }, { id: 'leads', label: '抖音获客', icon: Magnet }] },
 ]
 
-export function Sidebar({ current, onChange }: { current: PageId; onChange: (p: PageId) => void }) {
+/** 新线索数（侧边栏绿色徽章）：离线 / 未授权时接口会报错，静默忽略 */
+function useNewLeads() {
+  const { localMode } = useAccount()
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (localMode) return setN(0)
+    const load = () => window.toolbox.tools.invoke('leads.list', {}).then((r: any) => setN((r?.leads ?? []).filter((l: any) => l.status === 'new').length)).catch(() => setN(0))
+    void load()
+    const t = setInterval(load, 120_000)
+    return () => clearInterval(t)
+  }, [localMode])
+  return n
+}
+
+export function Sidebar({ current, onChange, assistantOpen, onAssistant }: { current: PageId; onChange: (p: PageId) => void; assistantOpen: boolean; onAssistant: () => void }) {
+  const leads = useNewLeads()
+  const badge: Partial<Record<PageId, { n: number; tone: 'v' | 'g' }>> = leads ? { leads: { n: leads, tone: 'g' } } : {}
   return (
-    <nav className="glass flex w-52 shrink-0 flex-col gap-1 rounded-xl2 p-3">
-      {ITEMS.map((item) => <NavItem key={item.id} {...item} active={current === item.id} onClick={() => onChange(item.id)} />)}
+    // 侧边栏贴满窗口左侧（不画外圆角），左上角为红绿灯；顶部空白处可拖动窗口
+    <nav className="glass-side side-flush relative flex w-[224px] shrink-0 flex-col gap-0.5 px-3 pb-3 pt-3">
+      <div className="drag flex h-9 shrink-0 items-center px-1.5">
+        <TrafficLights />
+      </div>
+      <div className="drag mb-3 mt-1 flex items-center gap-2.5 px-1.5">
+        <span className="logo-tile grid h-[38px] w-[38px] place-items-center rounded-[11px]"><Zap size={18} fill="currentColor" strokeWidth={0} /></span>
+        <div className="leading-tight">
+          <div className="text-[14px] font-bold tracking-[-0.01em] text-ink">AI 工具箱</div>
+          <div className="text-[11px] text-sub">营销工作台</div>
+        </div>
+      </div>
+      {GROUPS.map((g, gi) => (
+        <div key={gi} className="flex flex-col gap-0.5">
+          {g.cap && <div className="px-2.5 pb-1.5 pt-3.5 text-[11px] text-sub">{g.cap}</div>}
+          {g.items.map((it) => <NavItem key={it.id} {...it} active={current === it.id} badge={badge[it.id]} onClick={() => onChange(it.id)} />)}
+        </div>
+      ))}
+      <NavItem id="home" label="AI 助手" icon={Bot} active={false} toggled={assistantOpen} onClick={onAssistant} testId="nav-assistant" />
       <div className="mt-auto" />
       <NavItem id="settings" label="设置" icon={Settings} active={current === 'settings'} onClick={() => onChange('settings')} />
       <AccountBadge />
@@ -24,13 +59,21 @@ export function Sidebar({ current, onChange }: { current: PageId; onChange: (p: 
   )
 }
 
-function NavItem({ label, icon: Icon, active, onClick }: { id: PageId; label: string; icon: any; active: boolean; onClick: () => void }) {
+function NavItem({ label, icon: Icon, active, toggled, badge, onClick, testId }: Item & { active: boolean; toggled?: boolean; badge?: { n: number; tone: 'v' | 'g' }; onClick: () => void; testId?: string }) {
   return (
-    <button onClick={onClick}
-      className={clsx('relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition', active ? 'text-white' : 'text-zinc-400 hover:bg-white/5 hover:text-zinc-200')}>
-      {active && <motion.div layoutId="nav" className="absolute inset-0 rounded-xl bg-gradient-to-r from-brand/30 to-brand-2/10 shadow-glow" transition={{ type: 'spring', duration: 0.4 }} />}
-      <Icon size={18} className="relative" />
+    <button onClick={onClick} data-testid={testId} aria-current={active ? 'page' : undefined}
+      className={clsx('group relative flex h-9 shrink-0 items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] transition-colors',
+        active ? 'font-semibold text-ink' : 'text-ink-2 hover:bg-fg/[0.04]', toggled && 'bg-fg/[0.05]')}>
+      {/* 选中高亮块：layoutId 弹簧滑动 */}
+      {active && <motion.span layoutId="nav-indicator" transition={SPRING} className="absolute inset-0 rounded-[10px]" style={{ background: 'var(--ind-bg)', boxShadow: 'var(--ind-shadow)' }} />}
+      <Icon size={17} strokeWidth={1.7} className={clsx('relative transition-colors', active ? 'text-ink' : 'text-sub-2 group-hover:text-ink-2')} />
       <span className="relative">{label}</span>
+      {toggled && <span className="relative ml-auto h-1.5 w-1.5 rounded-full bg-success" title="已打开" />}
+      {badge && (
+        <span className={clsx('relative ml-auto grid h-5 min-w-[20px] place-items-center rounded-md px-1 text-[11px] font-semibold tabular-nums', badge.tone === 'g' ? 'badge-g' : 'badge-v')}>
+          {badge.n > 99 ? '99+' : badge.n}
+        </span>
+      )}
     </button>
   )
 }

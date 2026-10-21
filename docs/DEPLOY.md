@@ -35,7 +35,8 @@ docker run --rm -v server_toolbox-data:/data -v $PWD:/backup alpine cp /data/too
 
 ## 3. 桌面端指向
 
-打包或运行桌面端时设置 `TOOLBOX_SERVER_URL=https://<域名>`。
+打包或运行桌面端时设置 `TOOLBOX_SERVER_URL=https://<域名>`，也可以在登录页「修改地址」或「设置 → 云端服务」中直接填写并测试连接。
+未部署服务时可用离线体验模式（登录页按钮，或 `TOOLBOX_OFFLINE=1` / `--offline`），见 README「离线体验模式」。
 
 ## 4. 管理员操作（ADMIN_TOKEN）
 
