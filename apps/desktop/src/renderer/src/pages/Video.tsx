@@ -110,7 +110,7 @@ export function VideoPage() {
 
           <div className="rounded-2xl bg-fill">
             <button onClick={() => setProvider(grsai ? 'comfy' : 'grsai')} className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-xs text-sub-2 transition hover:text-ink">
-              <span className="flex min-w-0 items-center gap-1.5"><Cpu size={13} className="shrink-0" /><span className="truncate">高级：本地 ComfyUI（Wan2.1 / 2.2）</span>{!grsai && <Chip tone="ok">使用中</Chip>}</span>
+              <span className="flex min-w-0 items-center gap-1.5"><Cpu size={13} className="shrink-0" /><span className="truncate">高级：本地 ComfyUI</span>{!grsai && <Chip tone="ok">使用中</Chip>}</span>
               <ChevronDown size={14} className={clsx('shrink-0 transition duration-300', !grsai && 'rotate-180')} />
             </button>
             <AnimatePresence initial={false}>
@@ -118,8 +118,8 @@ export function VideoPage() {
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
                   <div className="space-y-2 px-2 pb-2">
                     <div className="flex items-center justify-between gap-2 px-1.5 text-[11px] text-sub">
-                      <span>工作流模型 · 需本机显卡</span>
-                      {size && <span className="tabular-nums">{size[0]}×{size[1]} · {frames} 帧 · {cur?.fps}fps</span>}
+                      <span className="shrink-0">Wan 工作流 · 需本机显卡</span>
+                      {size && <span className="truncate tabular-nums">{size[0]}×{size[1]} · {frames} 帧 · {cur?.fps}fps</span>}
                     </div>
                     {usable.length === 0 && <p className="px-1.5 pb-1 text-xs text-sub">暂无可用的 Wan 工作流</p>}
                     {usable.map((m) => (
