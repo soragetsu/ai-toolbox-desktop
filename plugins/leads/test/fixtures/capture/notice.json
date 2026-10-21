@@ -1,0 +1,8 @@
+{ "status_code": 0, "notice_list_v2": [
+  { "nid": "n1", "type": 31, "create_time": 1761200000,
+    "comment": { "comment": { "cid": "c9", "aweme_id": "7300000000000000001", "text": "多少钱一平", "user": { "uid": "2000004", "sec_uid": "MS4wUSER4", "nickname": "王姐" } },
+                 "aweme": { "aweme_id": "7300000000000000001" } } },
+  { "nid": "n2", "type": 41, "create_time": 1761200100,
+    "digg": { "from_user": [{ "uid": "2000005", "sec_uid": "MS4wUSER5", "nickname": "路人甲" }], "aweme": { "aweme_id": "7300000000000000002" } } },
+  { "nid": "n3", "type": 33, "create_time": 1761200200, "follow": { "from_user": [{ "uid": "2000006", "sec_uid": "MS4wUSER6", "nickname": "新粉丝" }] } },
+  { "nid": "n4", "type": 99, "create_time": 1761200300 } ] }

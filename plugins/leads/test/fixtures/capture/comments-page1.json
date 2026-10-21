@@ -1,0 +1,6 @@
+{ "status_code": 0, "cursor": 20, "has_more": 1, "comments": [
+  { "cid": "c1", "aweme_id": "7300000000000000001", "text": "杭州可以上门安装吗？", "create_time": 1761100000, "ip_label": "浙江",
+    "user": { "uid": "2000001", "sec_uid": "MS4wUSER1", "nickname": "小满" } },
+  { "cid": "c2", "aweme_id": "7300000000000000001", "text": "这种影响采光吗", "create_time": 1761100100, "ip_label": "江苏",
+    "user": { "uid": "2000002", "sec_uid": "MS4wUSER2", "nickname": "阿林" } },
+  { "cid": "c-empty", "aweme_id": "7300000000000000001", "text": "", "user": { "uid": "2000003" } } ] }
