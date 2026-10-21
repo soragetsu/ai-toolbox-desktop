@@ -1,5 +1,8 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { authApi } from './auth'
+import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
+
+export type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 
 export interface Settings {
   /** grsai：云端模型（默认）；local / cloud：本地 / 云端 ComfyUI（高级） */
@@ -8,6 +11,9 @@ export interface Settings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
   advancedAgent: boolean
+  /** AI 助手 / 智能客服使用的模型（providerId 为 cloud 表示官方云端） */
+  llmAssistant: LlmSelection
+  llmService: LlmSelection
 }
 
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
@@ -20,6 +26,8 @@ export interface AgentStatusInfo {
   advancedAgent: boolean
   /** dsh 组件是否已安装 */
   dshInstalled: boolean
+  /** AI 助手当前使用的模型；custom = 用户自带 Key 的提供方（此时不走 dsh） */
+  model?: { provider: string; model: string; custom: boolean }
 }
 
 export interface Asset {
@@ -81,6 +89,16 @@ const api = {
     testComfy: (url?: string): Promise<{ ok: boolean; device?: string; vramTotal?: number; version?: string; error?: string }> =>
       ipcRenderer.invoke('settings:testComfy', url),
     testCloud: (url?: string): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('settings:testCloud', url),
+  },
+  /** 模型提供方：Key 只写不读，渲染进程只能拿到掩码；请求都在主进程发起 */
+  llm: {
+    list: (): Promise<{ providers: LlmProviderView[]; encryption: boolean }> => ipcRenderer.invoke('llm:list'),
+    /** apiKey 不传 = 不修改，传空串 = 清除 */
+    save: (input: LlmProviderInput): Promise<LlmProviderView> => ipcRenderer.invoke('llm:save', input),
+    remove: (id: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('llm:remove', id),
+    /** 测试连接（可传未保存的草稿；带 id 且未填 Key 时用已保存的 Key） */
+    test: (input: LlmProviderInput & { model?: string }): Promise<LlmTestResult> => ipcRenderer.invoke('llm:test', input),
+    models: (input: LlmProviderInput): Promise<{ ok: boolean; models?: string[]; error?: string }> => ipcRenderer.invoke('llm:models', input),
   },
   assets: {
     list: (opts?: { kind?: 'image' | 'video'; limit?: number }): Promise<Asset[]> => ipcRenderer.invoke('assets:list', opts),
