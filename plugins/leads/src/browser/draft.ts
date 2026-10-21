@@ -21,7 +21,7 @@ export const draftText: DraftText = async (input, ctx) => {
     { role: 'user' as const, content: `行业：${input.profile.industry}\n关键词：${input.profile.keywords.join('、')}\n城市：${input.profile.city ?? '未设置'}\n视频：${input.video?.title ?? '无'}\n对方内容：${source || '无'}` },
   ]
   let text: string
-  if (ctx.llm) text = (await ctx.llm('leads', { messages, temperature: 0.7, maxTokens: 180 })).content
+  if (ctx.llm) text = (await ctx.llm('leads', { messages, temperature: 0.7, maxTokens: 1024 })).content
   else {
     const response = await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', messages })
     text = response.choices[0].message.content

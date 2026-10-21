@@ -83,10 +83,16 @@ export async function llmCall(host: LlmHost, feature: string, req: LlmCallReques
     messages: req.messages,
     // 插件给的 temperature 只用于官方云端；自定义提供方以用户填写的参数为准
     temperature: t.custom ? t.temperature : (req.temperature ?? t.temperature),
-    maxTokens: req.maxTokens ?? t.maxTokens,
+    // 自定义提供方填了最大输出长度时以它为准：推理模型的思考也计入长度，插件给的上限可能不够
+    maxTokens: t.custom ? (t.maxTokens ?? req.maxTokens) : (req.maxTokens ?? t.maxTokens),
     signal: AbortSignal.timeout(120_000),
   })
-  return { content: r.message.content, provider: t.label, model: t.model }
+  const content = r.message.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
+  if (!content) {
+    if (/length|max_tokens/i.test(r.finishReason ?? '')) throw new Error(`「${t.label}」还没输出正文就到了长度上限，多半是推理模型的思考占满了输出长度：请换非推理模型，或在 设置 → 模型 调大该提供方的最大输出长度`)
+    throw new Error(`「${t.label}」返回了空内容${r.finishReason ? `（${r.finishReason}）` : ''}`)
+  }
+  return { content, provider: t.label, model: t.model }
 }
 
 /** 测试 / 拉取模型时：未保存的草稿也可以测，Key 未重新填写时沿用已保存的 */
