@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCheck, Pause, Play, ShieldAlert, Trash2, X } from 'lucide-react'
+import { CheckCheck, Globe, Pause, Play, ShieldAlert, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, CardTitle, Chip, Notice, ProgressBar, Segmented, StatusDot, Switch, inputCls } from '../../components/ui'
 import { errMsg } from '../../lib/account'
@@ -128,6 +128,8 @@ export function AutoMode() {
         </div>
       )}
 
+      <BrowserPane onChange={refresh} onError={fail} />
+
       <Card className="flex min-h-0 flex-1 flex-col p-4">
         <div className="mb-3 flex flex-wrap items-center gap-3">
           <span className="text-sm font-medium">待发队列</span>
@@ -187,6 +189,48 @@ function ConsentDialog({ consent, onClose, onAccept }: { consent: Status['consen
         </div>
       </div>
     </div>
+  )
+}
+
+/** 内置抖音窗口（B 的 WebContentsView）嵌在这里；托管的所有动作都在这个可见窗口里执行，离开本页即关闭（托管随之暂停） */
+function BrowserPane({ onChange, onError }: { onChange: () => unknown; onError: (e: unknown) => void }) {
+  const slot = useRef<HTMLDivElement>(null)
+  const [opened, setOpened] = useState(false)
+  const shown = opened
+  const sync = useCallback(() => {
+    const el = slot.current
+    if (!el || !shown) return
+    const r = el.getBoundingClientRect()
+    const onScreen = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth
+    void window.toolbox.douyinView.setBounds(onScreen ? { x: r.left, y: r.top, width: r.width, height: r.height } : { x: 0, y: 0, width: 0, height: 0 })
+  }, [shown])
+  useEffect(() => {
+    if (!shown) return
+    sync()
+    const ob = new ResizeObserver(sync)
+    if (slot.current) ob.observe(slot.current)
+    window.addEventListener('resize', sync)
+    window.addEventListener('scroll', sync, true)
+    return () => { ob.disconnect(); window.removeEventListener('resize', sync); window.removeEventListener('scroll', sync, true) }
+  }, [shown, sync])
+  useEffect(() => () => {
+    void window.toolbox.douyinView.setBounds({ x: 0, y: 0, width: 0, height: 0 })
+    void invoke('leads.browser.close').catch(() => {})
+  }, [])
+  async function toggle() {
+    try {
+      if (shown) { await invoke('leads.browser.close'); setOpened(false) }
+      else { await invoke('leads.browser.open'); setOpened(true) }
+      await onChange()
+    } catch (e) { onError(e) }
+  }
+  return (
+    <Card className="p-4">
+      <CardTitle extra={<Button size="sm" variant="ghost" onClick={toggle}><Globe size={13} />{shown ? '收起内置浏览器' : '打开内置浏览器'}</Button>}>内置抖音浏览器</CardTitle>
+      {shown
+        ? <div ref={slot} className="mt-3 h-[420px] overflow-hidden rounded-[16px] border border-line bg-[#111]" />
+        : <p className="mt-2 text-xs text-zinc-500">托管只在这个可见窗口里操作。首次使用请打开后扫码登录抖音。</p>}
+    </Card>
   )
 }
 

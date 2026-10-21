@@ -4,6 +4,7 @@ import clsx from 'clsx'
 import { Button, Card, CardTitle, Chip, Notice, Segmented, Switch, inputCls } from '../components/ui'
 import { errMsg } from '../lib/account'
 import { AssistMode } from './leads/AssistMode'
+import { AutoMode } from './leads/AutoMode'
 
 type LeadStatus = 'new' | 'replied' | 'won' | 'lost'
 type Lead = {
@@ -49,9 +50,7 @@ export function LeadsPage() {
           { value: 'auto', label: '浏览器托管' },
         ]} />
       </div>
-      {mode === 'official' ? <OfficialMode /> : mode === 'assist' ? <AssistMode /> : (
-        <Card hover={false}><Notice tone="info">浏览器托管模式由独立开发分支实现；当前可先使用浏览器助手逐条起草和填入。</Notice></Card>
-      )}
+      {mode === 'official' ? <OfficialMode /> : mode === 'assist' ? <AssistMode /> : <AutoMode />}
     </div>
   )
 }
