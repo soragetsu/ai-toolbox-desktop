@@ -61,7 +61,8 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse }: {
             {item.meta?.prompt && <Info label="提示词">{item.meta.prompt}</Info>}
             {item.meta?.negative && <Info label="负面提示词">{item.meta.negative}</Info>}
             <div className="grid grid-cols-2 gap-3">
-              {item.meta?.seed != null && <Info label="种子"><span className="font-mono">{item.meta.seed}</span></Info>}
+              {typeof item.meta?.model === 'string' && <Info label="模型">{item.meta.model}</Info>}
+              {item.meta?.seed != null && item.meta?.provider !== 'grsai' && <Info label="种子"><span className="font-mono">{item.meta.seed}</span></Info>}
               {item.meta?.width && <Info label="尺寸">{item.meta.width}×{item.meta.height}</Info>}
               {item.mtime && <Info label="时间">{new Date(item.mtime).toLocaleString('zh-CN', { hour12: false })}</Info>}
               <Info label="序号">{index! + 1} / {items.length}</Info>

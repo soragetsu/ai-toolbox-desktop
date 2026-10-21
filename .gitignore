@@ -10,3 +10,4 @@ release/
 apps/desktop/resources/bin/*
 !apps/desktop/resources/bin/.gitkeep
 apps/desktop/resources/bin/dsh/
+.claude/

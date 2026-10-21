@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download } from 'lucide-react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download, ChevronDown, Wand2 } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
 import type { Settings, AgentStatusInfo } from '../../../preload'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
-const MODES = [
+/** 高级选项：ComfyUI 工作流（本地显卡 / 云端集群），默认不使用 */
+const COMFY_MODES = [
   { value: 'local' as const, icon: Cpu, title: '本地 ComfyUI', desc: '使用本机显卡生成，免费、数据不出本机。需要先启动 ComfyUI。' },
-  { value: 'cloud' as const, icon: Cloud, title: '云端算力', desc: '无需显卡，由云端 ComfyUI 集群生成，按张扣除积分。' },
+  { value: 'cloud' as const, icon: Cloud, title: '云端 ComfyUI', desc: '无需显卡，由云端 ComfyUI 集群生成，按张扣除积分。' },
 ]
 
 export function SettingsPage() {
@@ -16,12 +17,13 @@ export function SettingsPage() {
   const [saved, setSaved] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [comfyTest, setComfyTest] = useState<TestState>({ state: 'idle' })
   const [cloudTest, setCloudTest] = useState<TestState>({ state: 'idle' })
+  const [advanced, setAdvanced] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout>>()
 
   const [agent, setAgent] = useState<AgentStatusInfo | null>(null)
   const [installMsg, setInstallMsg] = useState<string>()
 
-  useEffect(() => { window.toolbox.settings.get().then(setS) }, [])
+  useEffect(() => { window.toolbox.settings.get().then((x) => { setS(x); if (x.imageMode !== 'grsai') setAdvanced(true) }) }, [])
   useEffect(() => { window.toolbox.agentStatus.get().then(setAgent); return window.toolbox.agentStatus.onChange(setAgent) }, [])
 
   /** 修改即保存（输入框防抖 400ms），主进程写入 userData/settings.json 并同步到插件 ctx.settings */
@@ -62,36 +64,53 @@ export function SettingsPage() {
 
       <Card className="space-y-6">
         <div>
-          <div className="text-sm font-medium">生图模式</div>
-          <p className="mt-1 text-xs text-zinc-500">AI 生图页与 AI 助手调用生图时使用的算力来源</p>
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            {MODES.map(({ value, icon: Icon, title, desc }) => (
-              <button key={value} onClick={() => patch({ imageMode: value })}
-                className={clsx('relative rounded-xl border p-4 text-left transition', s.imageMode === value ? 'border-brand/60 bg-gradient-to-br from-brand/20 to-brand-2/5 shadow-glow' : 'border-line hover:bg-white/[0.03]')}>
-                <div className="flex items-center gap-2 text-sm font-medium"><Icon size={16} className={s.imageMode === value ? 'text-brand-2' : 'text-zinc-400'} />{title}</div>
-                <p className="mt-2 text-xs leading-relaxed text-zinc-400">{desc}</p>
-                {s.imageMode === value && <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-r from-brand to-brand-2"><Check size={12} /></span>}
-              </button>
-            ))}
-          </div>
+          <div className="text-sm font-medium">生图 / 生视频引擎</div>
+          <p className="mt-1 text-xs text-zinc-500">AI 生图、AI 生视频页与 AI 助手调用时使用的生成方式</p>
+          <button onClick={() => patch({ imageMode: 'grsai' })}
+            className={clsx('relative mt-4 w-full rounded-xl border p-4 text-left transition', s.imageMode === 'grsai' ? 'border-brand/60 bg-gradient-to-br from-brand/20 to-brand-2/5 shadow-glow' : 'border-line hover:bg-white/[0.03]')}>
+            <div className="flex items-center gap-2 text-sm font-medium"><Wand2 size={16} className={s.imageMode === 'grsai' ? 'text-brand-2' : 'text-zinc-400'} />grsai 云端模型<span className="rounded bg-brand/20 px-1.5 text-[10px] text-violet-200">推荐</span></div>
+            <p className="mt-2 text-xs leading-relaxed text-zinc-400">无需显卡。生图：Nano Banana / GPT Image；生视频：Agnes Video / MiniMax H3（支持首帧图生视频）。经云端服务中转，按张 / 按条扣除积分。</p>
+            {s.imageMode === 'grsai' && <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-r from-brand to-brand-2"><Check size={12} /></span>}
+          </button>
         </div>
 
-        <div className={clsx('transition', s.imageMode !== 'local' && 'opacity-60')}>
-          <Label hint="默认 http://127.0.0.1:8188">ComfyUI 地址</Label>
-          <div className="flex gap-2">
-            <input className={inputCls} value={s.comfyUrl} spellCheck={false} onChange={(e) => (patch({ comfyUrl: e.target.value }, true), setComfyTest({ state: 'idle' }))} onBlur={normalize} />
-            <Button variant="ghost" className="w-32 shrink-0" disabled={comfyTest.state === 'busy'} onClick={testComfy}>
-              {comfyTest.state === 'busy' ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />}测试连接
-            </Button>
-          </div>
-          <TestResult t={comfyTest} />
+        <div className="rounded-xl border border-line">
+          <button onClick={() => setAdvanced((v) => !v)} className="flex w-full items-center justify-between px-4 py-3 text-xs text-zinc-400 hover:text-zinc-200">
+            <span>高级：ComfyUI 工作流 <span className="text-zinc-600">· 本地显卡或自建集群，一般无需设置</span></span>
+            <ChevronDown size={14} className={clsx('transition', advanced && 'rotate-180')} />
+          </button>
+          {advanced && (
+            <div className="space-y-5 px-4 pb-4">
+              <div className="grid grid-cols-2 gap-3">
+                {COMFY_MODES.map(({ value, icon: Icon, title, desc }) => (
+                  <button key={value} onClick={() => patch({ imageMode: value })}
+                    className={clsx('relative rounded-xl border p-4 text-left transition', s.imageMode === value ? 'border-brand/60 bg-gradient-to-br from-brand/20 to-brand-2/5 shadow-glow' : 'border-line hover:bg-white/[0.03]')}>
+                    <div className="flex items-center gap-2 text-sm font-medium"><Icon size={16} className={s.imageMode === value ? 'text-brand-2' : 'text-zinc-400'} />{title}</div>
+                    <p className="mt-2 text-xs leading-relaxed text-zinc-400">{desc}</p>
+                    {s.imageMode === value && <span className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-gradient-to-r from-brand to-brand-2"><Check size={12} /></span>}
+                  </button>
+                ))}
+              </div>
+
+              <div className={clsx('transition', s.imageMode !== 'local' && 'opacity-60')}>
+                <Label hint="默认 http://127.0.0.1:8188">ComfyUI 地址</Label>
+                <div className="flex gap-2">
+                  <input className={inputCls} value={s.comfyUrl} spellCheck={false} onChange={(e) => (patch({ comfyUrl: e.target.value }, true), setComfyTest({ state: 'idle' }))} onBlur={normalize} />
+                  <Button variant="ghost" className="w-32 shrink-0" disabled={comfyTest.state === 'busy'} onClick={testComfy}>
+                    {comfyTest.state === 'busy' ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />}测试连接
+                  </Button>
+                </div>
+                <TestResult t={comfyTest} />
+              </div>
+            </div>
+          )}
         </div>
       </Card>
 
       <Card className="mt-6 space-y-6">
         <div>
           <div className="text-sm font-medium">云端服务</div>
-          <p className="mt-1 text-xs text-zinc-500">账号积分、AI 助手（DeepSeek 中转）与云端生图都通过该地址访问</p>
+          <p className="mt-1 text-xs text-zinc-500">账号积分、AI 助手（DeepSeek 中转）、grsai 生图 / 生视频都通过该地址访问</p>
         </div>
         <div>
           <Label hint="默认 http://127.0.0.1:8787">云端服务地址</Label>

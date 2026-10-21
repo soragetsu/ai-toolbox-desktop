@@ -10,7 +10,7 @@
 ```bash
 git clone https://github.com/soragetsu/ai-toolbox-desktop.git && cd ai-toolbox-desktop
 cp server/.env.example server/.env
-# 编辑 server/.env：至少填 JWT_SECRET（openssl rand -hex 32）、ADMIN_TOKEN、DEEPSEEK_API_KEY、DOMAIN
+# 编辑 server/.env：至少填 JWT_SECRET（openssl rand -hex 32）、ADMIN_TOKEN、DEEPSEEK_API_KEY、GRSAI_API_KEY（AI 生图 / 生视频）、DOMAIN
 ```
 
 ## 2. 启动
