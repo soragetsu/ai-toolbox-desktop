@@ -4,9 +4,15 @@ import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sd
 import { LEAD_STATUSES, LeadStore, leadsToCsv, type KeywordTask, type Lead, type LeadStatus, type ScanResult } from './store'
 import { scoreIntent } from './intent'
 import { draftReply, runKeywordScan, sendReply } from './keyword'
+import { assistTools } from './browser/tools-assist'
+import { initDaily } from './browser/daily'
+import { refreshBrowserRules } from './browser/rules'
 
 export { LeadStore, scoreIntent, leadsToCsv, runKeywordScan }
 export type { Lead, LeadStatus, KeywordTask, ScanResult }
+export { setBrowserHost } from './browser/host'
+export { getBrowserRules } from './browser/rules'
+export type { BrowserHost, DraftTarget, NavigateTo } from './browser/types'
 
 export interface DouyinAccount { openId: string; nickname: string | null; avatar: string | null; status: 'active' | 'expired' | 'revoked'; scope: string | null; expiresAt: number; createdAt: number }
 
@@ -71,6 +77,8 @@ export default definePlugin({
   async setup(ctx) {
     store = new LeadStore(`${ctx.dataDir}/leads.json`)
     await store.load()
+    await initDaily(ctx.dataDir)
+    void refreshBrowserRules(ctx)
     // 定时巡检：应用打开期间，开启巡检的关键词每隔 leads.patrolMinutes（默认 60）分钟自动搜索一次
     patrolTimer = setInterval(() => {
       const every = Math.max(10, Number(ctx.settings['leads.patrolMinutes']) || 60) * 60_000
@@ -221,5 +229,6 @@ export default definePlugin({
         return { path, count: leads.length, csv }
       },
     }),
+    ...assistTools(() => store),
   ],
 })

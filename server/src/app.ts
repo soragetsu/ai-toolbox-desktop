@@ -13,6 +13,7 @@ import { proxyRoutes } from './routes/proxy'
 import { grsaiRoutes } from './grsai'
 import { videoRoutes } from './video'
 import { speechRoutes } from './speech'
+import { leadsBrowserRulesRoutes } from './routes/leads-browser-rules'
 
 /**
  * 云端服务：
@@ -62,6 +63,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     douyinRoutes(authed, ctx)
     speechRoutes(authed, ctx)
     douyinSearchRoutes(authed, ctx)
+    leadsBrowserRulesRoutes(authed)
   })
 
   app.register(async (admin) => adminRoutes(admin, ctx))

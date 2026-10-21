@@ -139,6 +139,7 @@ export function installMock() {
         throw new Error(`浏览器预览模式不支持 ${name}`)
       },
     },
+    douyinView: { setBounds: async () => {} },
     agent: {
       async chat(messages: any[], onEvent: (e: any) => void) {
         if (localMode) {
@@ -260,6 +261,17 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     for (const f of ['autoReply', 'minScore', 'patrol'] as const) if (i[f] !== undefined) t[f] = i[f]
     return t
   }
+  let browserProfile = { industry: '门窗安装', keywords: ['防盗窗', '儿童防坠'], city: '杭州' }
+  const browserStats = { date: new Date().toISOString().slice(0, 10), filled: { comment: 1, reply: 0, dm: 0 }, sent: { comment: 0, reply: 0, dm: 0 }, failures: 0 }
+  const browserSnapshot = {
+    kind: 'video', url: 'https://www.douyin.com/video/123456', loggedIn: true, captcha: false, rulesVersion: 'mock-1', at: now,
+    video: { awemeId: '123456', title: '家里有孩子，封阳台和防坠网应该怎么选？', author: '杭州装修老王', ipLocation: '浙江', hashtags: ['装修', '儿童安全'], url: 'https://www.douyin.com/video/123456' },
+    comments: [
+      { cid: 'c1', user: '小满', userId: 'u1', text: '杭州上门做吗？大概多少钱', ipLocation: '浙江' },
+      { cid: 'c2', user: '小林', userId: 'u2', text: '这种会影响采光吗', ipLocation: '江苏' },
+    ],
+    inbox: [{ type: 'reply', user: '小满', userId: 'u1', text: '想了解一下儿童防坠', awemeId: '123456' }],
+  }
   return {
     'video.models': async () => ({ models: Object.values(VIDEO_MODELS), grsai: GRSAI_VIDEO_MODELS }),
     'video.generate': async (i) => {
@@ -319,6 +331,18 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
       Object.assign(task, { lastRunAt: Date.now(), lastResult: result })
       return { task, result, leads }
     },
+    'leads.browser.open': async () => ({ ok: true }),
+    'leads.browser.close': async () => ({ ok: true }),
+    'leads.browser.extract': async () => ({ snapshot: browserSnapshot }),
+    'leads.browser.profile': async (i) => ({ profile: i.profile ? (browserProfile = i.profile) : browserProfile }),
+    'leads.browser.score': async () => ({ result: { score: 88, sameCity: true, reason: '命中防盗窗、儿童防坠，同城' } }),
+    'leads.browser.draft': async (i) => {
+      await sleep(350)
+      return { draft: i.target.kind === 'reply' ? '如果重视采光，可以优先比较细框和网片间距，儿童家庭还要重点看锁具与承重。' : '有孩子的家庭除了材质，还要重点看网片间距、锁具和安装承重，现场尺寸比单看报价更重要。' }
+    },
+    'leads.browser.fill': async (i) => { browserStats.filled[i.target.kind as keyof typeof browserStats.filled]++; return { result: { ok: true }, stats: browserStats } },
+    'leads.browser.inbox': async () => ({ added: 1, leads: [] }),
+    'leads.browser.stats': async () => ({ stats: browserStats, profile: browserProfile }),
   }
 }
 

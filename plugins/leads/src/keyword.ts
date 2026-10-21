@@ -6,8 +6,9 @@ const REPLY_RULE: Record<Lead['kind'], string> = {
   comment: '这是公开评论区回复：40 字以内，不留电话微信等联系方式，引导对方私信咨询。',
   message: '这是私信回复：60 字以内，直接回应问题，可询问需求细节，不承诺无法确认的价格和效果。',
   search: '这是在别人视频评论区的公开回复：40 字以内，像真人一样自然回应对方的问题，不贬低视频作者和其他品牌，不留电话微信等联系方式，引导对方私信我们咨询。',
+  browser: '这是浏览器识别到的互动：只起草，不通过官方接口发送；不要留电话微信等联系方式。',
 }
-const SOURCE: Record<Lead['kind'], string> = { comment: '评论', message: '私信', search: '在同类视频下的评论' }
+const SOURCE: Record<Lead['kind'], string> = { comment: '评论', message: '私信', search: '在同类视频下的评论', browser: '浏览器互动' }
 
 /** AI 起草回复（只起草，不发送） */
 export async function draftReply(lead: Lead, ctx: PluginContext): Promise<string> {

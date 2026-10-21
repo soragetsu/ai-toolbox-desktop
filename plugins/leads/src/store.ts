@@ -7,8 +7,8 @@ export const LEAD_STATUSES: LeadStatus[] = ['new', 'replied', 'won', 'lost']
 export interface Lead {
   /** 云端事件 ID（回复时由服务端据此取出官方接口所需参数） */
   id: string
-  /** comment / message：自己账号收到的互动；search：关键词搜到的他人视频评论 */
-  kind: 'comment' | 'message' | 'search'
+  /** comment / message：自己账号收到的互动；search：关键词评论；browser：浏览器识别的互动 */
+  kind: 'comment' | 'message' | 'search' | 'browser'
   user: string
   avatar?: string | null
   openId: string
@@ -31,6 +31,10 @@ export interface Lead {
   videoUrl?: string | null
   /** 自动回复跳过的原因（如已回复过该用户） */
   skipReason?: string
+  /** 浏览器互动线索（只追加，供 B / C 档复用） */
+  userId?: string
+  awemeId?: string
+  interaction?: 'like' | 'reply' | 'message' | 'follow'
 }
 
 /** 关键词获客任务 */
@@ -98,7 +102,7 @@ export class LeadStore {
   }
 }
 
-const KIND_LABEL: Record<Lead['kind'], string> = { comment: '评论', message: '私信', search: '关键词评论' }
+const KIND_LABEL: Record<Lead['kind'], string> = { comment: '评论', message: '私信', search: '关键词评论', browser: '浏览器互动' }
 const STATUS_LABEL: Record<LeadStatus, string> = { new: '新线索', replied: '已回复', won: '成交', lost: '无效' }
 
 /** 导出 CSV（带 BOM，Excel 直接打开不乱码） */

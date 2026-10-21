@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Link2, MessageCircle, MessageSquareText, Play, RefreshCw, Search, Send, Sparkles, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, CardTitle, Chip, Notice, PageHeader, Segmented, Switch, inputCls } from '../components/ui'
+import { Button, Card, CardTitle, Chip, Notice, Segmented, Switch, inputCls } from '../components/ui'
 import { errMsg } from '../lib/account'
+import { AssistMode } from './leads/AssistMode'
 
 type LeadStatus = 'new' | 'replied' | 'won' | 'lost'
 type Lead = {
-  id: string; kind: 'comment' | 'message' | 'search'; user: string; avatar?: string | null; text: string
+  id: string; kind: 'comment' | 'message' | 'search' | 'browser'; user: string; avatar?: string | null; text: string
   score: number; reason: string; status: LeadStatus; time: number; draft?: string; replyText?: string; repliedAt?: number
   keyword?: string; videoTitle?: string; videoUrl?: string | null; skipReason?: string
 }
@@ -27,12 +28,35 @@ const COLUMNS: { key: LeadStatus; title: string; tone: string }[] = [
 const ACCOUNT_STATUS: Record<Account['status'], string> = { active: '正常', expired: '已过期，请重新授权', revoked: '已失效' }
 
 const invoke = (name: string, input: unknown = {}) => window.toolbox.tools.invoke(name, input) as Promise<any>
-const KIND_LABEL: Record<Lead['kind'], string> = { comment: '视频评论', message: '私信', search: '同类视频评论' }
+const KIND_LABEL: Record<Lead['kind'], string> = { comment: '视频评论', message: '私信', search: '同类视频评论', browser: '浏览器互动' }
 const SCORE_OPTIONS = [50, 60, 70, 80, 90]
 const scanText = (r: ScanResult) => `搜到 ${r.videos} 个视频、${r.comments} 条评论，新增 ${r.added} 条线索${r.replied ? `，自动回复 ${r.replied} 条` : ''}${r.replyError ? `（自动回复已暂停：${r.replyError}）` : ''}`
 const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export function LeadsPage() {
+  const [mode, setMode] = useState<'official' | 'assist' | 'auto'>(() => (localStorage.getItem('leads:mode') as any) || 'official')
+  const changeMode = (next: 'official' | 'assist' | 'auto') => { setMode(next); localStorage.setItem('leads:mode', next) }
+  return (
+    <div className="flex h-full min-h-[680px] flex-col">
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <div>
+          <h1 className="text-[22px] font-bold text-ink">抖音获客</h1>
+          <p className="mt-0.5 text-xs text-sub">企业号官方接口与浏览器辅助模式共享线索看板</p>
+        </div>
+        <Segmented value={mode} onChange={changeMode} inline options={[
+          { value: 'official', label: '官方企业号' },
+          { value: 'assist', label: '浏览器助手' },
+          { value: 'auto', label: '浏览器托管' },
+        ]} />
+      </div>
+      {mode === 'official' ? <OfficialMode /> : mode === 'assist' ? <AssistMode /> : (
+        <Card hover={false}><Notice tone="info">浏览器托管模式由独立开发分支实现；当前可先使用浏览器助手逐条起草和填入。</Notice></Card>
+      )}
+    </div>
+  )
+}
+
+function OfficialMode() {
   const [leads, setLeads] = useState<Lead[]>([])
   const [accounts, setAccounts] = useState<Account[]>([])
   const [minScore, setMinScore] = useState(0)
@@ -101,8 +125,6 @@ export function LeadsPage() {
 
   return (
     <div className="flex h-full flex-col">
-      <PageHeader title="抖音获客" desc="输入你的产品关键词，自动搜索同类视频，从评论区找出想买的人并回复引导私信；自己账号的评论私信也会汇总到这里" />
-
       <Card className="mb-4 p-4">
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-sm font-medium">已授权账号</span>

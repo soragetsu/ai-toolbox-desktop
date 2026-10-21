@@ -101,6 +101,9 @@ const api = {
     list: () => ipcRenderer.invoke('tools:list'),
     invoke: (name: string, input: unknown) => ipcRenderer.invoke('tools:invoke', name, input),
   },
+  douyinView: {
+    setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke('douyin-browser:bounds', bounds),
+  },
   agent: {
     chat(messages: unknown[], onEvent: (e: any) => void) {
       const id = Math.random().toString(36).slice(2)

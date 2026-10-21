@@ -7,6 +7,7 @@ import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
@@ -201,6 +202,7 @@ app.whenReady().then(async () => {
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()
+  registerDouyinBrowser(win)
   // 跟随系统主题时，系统深浅色切换后同步窗口底色
   nativeTheme.on('updated', () => userSettings.theme === 'system' && applyWindowMaterial(win, userSettings))
   setupUpdater(() => win)
