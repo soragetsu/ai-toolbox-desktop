@@ -83,3 +83,50 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (patch.llmService !== undefined) out.llmService = normalizeSelection(patch.llmService, current.llmProviders)
   return out
 }
+
+/** 剪辑 · 语音（ASR 字幕 / TTS 配音）：settings['editor.speech']，不含 Key（Key 见 speech.ts，走 speech:save） */
+export interface SpeechPrefs {
+  /** cloud=经云端中转扣积分；own=使用自己的 Key 直连服务商 */
+  mode: 'cloud' | 'own'
+  vendor: 'volc' | 'openai'
+  volc: { appId: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string }
+  openai: { baseUrl: string; asrModel?: string; ttsModel?: string }
+  defaultVoice?: string
+  defaultSpeed: number
+}
+
+export const DEFAULT_SPEECH: SpeechPrefs = {
+  mode: 'cloud',
+  vendor: 'volc',
+  volc: { appId: '' },
+  openai: { baseUrl: 'https://api.openai.com/v1' },
+  defaultSpeed: 1,
+}
+
+export function speechOf(s: Record<string, unknown>): SpeechPrefs {
+  const v = (s['editor.speech'] ?? {}) as Partial<SpeechPrefs>
+  return { ...DEFAULT_SPEECH, ...v, volc: { ...DEFAULT_SPEECH.volc, ...v.volc }, openai: { ...DEFAULT_SPEECH.openai, ...v.openai } }
+}
+
+/** 规整 editor.speech 输入（与当前值合并；丢弃 Key 等敏感字段） */
+export function sanitizeSpeech(patch: unknown, current: Record<string, unknown>): SpeechPrefs {
+  const cur = speechOf(current)
+  const out: SpeechPrefs = { ...cur, volc: { ...cur.volc }, openai: { ...cur.openai } }
+  if (!patch || typeof patch !== 'object') return out
+  const p = patch as Record<string, any>
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : undefined)
+  if (p.mode === 'cloud' || p.mode === 'own') out.mode = p.mode
+  if (p.vendor === 'volc' || p.vendor === 'openai') out.vendor = p.vendor
+  if (p.volc && typeof p.volc === 'object') {
+    if (typeof p.volc.appId === 'string') out.volc.appId = str(p.volc.appId) ?? ''
+    for (const k of ['asrResourceId', 'ttsCluster'] as const) if (typeof p.volc[k] === 'string') out.volc[k] = str(p.volc[k]) || undefined
+    if (typeof p.volc.apiBase === 'string') out.volc.apiBase = trimUrl(p.volc.apiBase) || undefined
+  }
+  if (p.openai && typeof p.openai === 'object') {
+    if (typeof p.openai.baseUrl === 'string') out.openai.baseUrl = trimUrl(p.openai.baseUrl) || DEFAULT_SPEECH.openai.baseUrl
+    for (const k of ['asrModel', 'ttsModel'] as const) if (typeof p.openai[k] === 'string') out.openai[k] = str(p.openai[k]) || undefined
+  }
+  if (typeof p.defaultVoice === 'string') out.defaultVoice = p.defaultVoice.trim() || undefined
+  if (typeof p.defaultSpeed === 'number' && Number.isFinite(p.defaultSpeed)) out.defaultSpeed = Math.max(0.5, Math.min(2, p.defaultSpeed))
+  return out
+}
