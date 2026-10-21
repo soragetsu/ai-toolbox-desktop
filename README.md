@@ -9,10 +9,10 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 | --- | --- |
 | 桌面外壳 | Electron + electron-vite，无边框窗口 |
 | 前端 | React 18 + Tailwind + Framer Motion + Lucide |
-| Agent 内核 | `AgentCore` 封装：默认直连 DeepSeek API；可选「高级 Agent 模式」用 DeepSeek Harness（失败自动降级） |
+| Agent 内核 | `AgentCore` 封装：默认直连 DeepSeek API（经云端）；可在设置里改用自己的模型（OpenAI 兼容 / Anthropic / Gemini）；可选「高级 Agent 模式」用 DeepSeek Harness（失败自动降级） |
 | 生图 / 生视频 | 默认 grsai 云端模型（经 server 中转、按次扣积分）；高级可选 ComfyUI（本地显卡或云端集群） |
 | 剪辑 | FFmpeg（内置）+ 模板 |
-| 客服 | 本地知识库（BM25，后续可换向量库）+ DeepSeek |
+| 客服 | 本地知识库（BM25，后续可换向量库）+ 所选大模型（默认官方云端 DeepSeek） |
 | 获客 | 抖音开放平台（评论 / 私信 Webhook）+ AI 意向打分 |
 | 云端 | Fastify：账号积分、API Key 中转、Webhook |
 
@@ -20,7 +20,7 @@ Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。
 
 ```
 apps/desktop      桌面端（main / preload / renderer）
-packages/agent    AgentCore + DshAdapter + DirectAdapter
+packages/agent    AgentCore + DshAdapter + DirectAdapter + LlmProvider（OpenAI 兼容 / Anthropic / Gemini / 官方云端）
 packages/plugin-sdk  插件接口
 plugins/image     生图 / 生视频（默认 grsai，高级 ComfyUI）
 plugins/editor    FFmpeg 批量混剪
@@ -52,15 +52,39 @@ Agent 内核默认直连；设置页开启「高级 Agent 模式」且已安装 
 | --- | --- |
 | 生图 / 生视频引擎 | 默认 **grsai 云端模型**（经 server `/v1/grsai/*`、`/v1/video/*` 中转，图片按张、视频按条扣积分） |
 | 高级：ComfyUI 工作流 | 折叠在「高级」里：**本地 ComfyUI**（本机显卡）或 **云端 ComfyUI**（经 server `/v1/comfy/*` 中转到 `COMFY_CLOUD_URL`，按张扣积分）；ComfyUI 地址默认 `http://127.0.0.1:8188`，「测试连接」调用 `/system_stats` 并显示显卡与显存 |
-| 云端服务地址 | 默认 `http://127.0.0.1:8787`（或 `TOOLBOX_SERVER_URL`），登录、AI 助手、积分、grsai 生图 / 生视频都走这里 |
+| 云端服务地址 | 默认 `http://127.0.0.1:8787`（或 `TOOLBOX_SERVER_URL`），登录、AI 助手（官方云端模型）、积分、grsai 生图 / 生视频都走这里 |
+| 模型 | AI 助手、智能客服各选一个模型：默认「官方云端（DeepSeek，扣积分）」，也可选自己添加的提供方（见下） |
+| 高级 Agent 模式 | DeepSeek Harness，重启生效；只在 AI 助手使用官方云端时生效 |
 
 设置修改后自动保存到 `userData/settings.json`（主进程读写，IPC：`settings:get / settings:set`），并原地同步到插件的 `ctx.settings`，**无需重启即生效**。
 旧版本保存的生图模式 `local`（当时的默认值）首次启动会迁移为 `grsai`（`settingsVersion: 2`），需要 ComfyUI 时在「高级」里切回即可。
 
+#### 模型提供方（自带 API Key）
+
+设置页「模型」分区可添加多个提供方，每个包含：名称、接口类型、Base URL、API Key、模型列表 / 默认模型、可选的 temperature 与 max_tokens。
+
+| 接口类型 | 请求 | 适用 |
+| --- | --- | --- |
+| OpenAI 兼容 | `POST {Base URL}/chat/completions`（SSE 流式 + `tools` / `tool_calls`），模型列表 `GET {Base URL}/models` | OpenAI、DeepSeek、通义千问、Kimi、智谱、SiliconFlow、OpenRouter、Ollama / LM Studio 本地服务等 |
+| Anthropic | `POST {Base URL}/v1/messages`（SSE 流式 + `tool_use`，`anthropic-version: 2023-06-01`），模型列表 `GET /v1/models` | Claude，以及提供 Anthropic 兼容接口的服务 |
+| Google Gemini | `POST {Base URL}/models/{模型}:streamGenerateContent?alt=sse`（`functionCall` / `functionResponse`），模型列表 `GET {Base URL}/models` | Gemini（Base URL 默认 `https://generativelanguage.googleapis.com/v1beta`） |
+
+- 「添加提供方」可从常用服务商模板新建（预填 Base URL 和常见模型名，只需填 Key）；「拉取模型列表」失败时可手动填写模型名。
+- 「测试连接」发一条最短请求（`max_tokens` 32），显示延迟或服务商返回的错误。
+- **安全**：API Key 只在主进程用 Electron `safeStorage` 加密保存（`userData/llm-keys.bin`），渲染进程只能拿到掩码（如 `sk-****abcd`）；输入框留空表示不修改。系统不支持加密时 Key 只保存在内存中。请求全部由主进程（`net.fetch`，走系统代理）直接发给服务商，**不经云端、不扣积分**；错误信息中出现的 Key 会被替换成掩码。
+- 选择自定义提供方后，temperature 等参数以提供方里填写的为准（留空则不发送，部分新模型不接受非默认 temperature）。
+
 ### AI 助手
 
-- `DirectAdapter` 以 SSE 流式（`stream: true`）调用 `/v1/llm/chat`，server 原样透传 DeepSeek 的 `data:` 帧（同样先预扣积分，结束后按最后的 `usage` 帧多退少补，没有 usage 时按输出估算；客户端断开会中止上游）；逐 token 推送 `text` 事件，分片的 `tool_calls` 按 index 拼接。
+- 使用设置页「模型 → AI 助手」所选模型：默认官方云端；选自定义提供方时由 `DirectAdapter` 经对应协议适配器直连服务商（流式文本与工具调用卡片完全一致）。每轮对话开始时读取设置，切换后下一条消息即生效。
+- 高级 Agent 模式（dsh）只支持官方云端：选了自定义提供方时本轮直接走直连（`AgentCore` 的 `preferFallback`），不视为降级。
+- 官方云端：`DirectAdapter` 以 SSE 流式（`stream: true`）调用 `/v1/llm/chat`，server 原样透传 DeepSeek 的 `data:` 帧（同样先预扣积分，结束后按最后的 `usage` 帧多退少补，没有 usage 时按输出估算；客户端断开会中止上游）；逐 token 推送 `text` 事件，分片的 `tool_calls` 按 index 拼接。
 - 助手面板把同一轮回复增量拼接到一条消息里，支持基础 Markdown（标题、列表、粗斜体、代码、链接、引用），工具调用以卡片展示：工具名、参数、结果摘要、执行进度和生成图片的缩略图（点击放大）。
+
+### AI 客服
+
+- 本地知识库（BM25）检索命中资料后，用设置页「模型 → 智能客服」所选模型生成回答（插件经 `ctx.llm('service', …)` 调用，默认官方云端）；资料不足时按话术转人工。
+- 大模型不可用（未登录、Key 无效、网络异常）时自动用资料原文摘录兜底，回答来源标记为「资料摘录」。
 
 ### AI 生图 / 生视频（grsai）
 
@@ -121,7 +145,8 @@ pnpm --filter @toolbox/server test          # 云端：账号 / 卡密 / 计费�
 pnpm --filter @toolbox/server e2e           # 端到端：注册登录 → 流式助手 → 工具调用 → 生图（grsai / 本地 / 云端 ComfyUI）→ grsai 生视频
 pnpm --filter @toolbox/plugin-editor test   # 剪辑：需 ffmpeg/ffprobe 在 PATH（或 FFMPEG_PATH）
 pnpm --filter @toolbox/plugin-image test    # grsai 生图 / 生视频（模拟中转）+ Wan 工作流（模拟 ComfyUI；转码用例需 ffmpeg，缺失时跳过）
-pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx + reportlab 生成样本
+pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx + reportlab 生成样本（无 Droid 字体时用 CJK_TTF 指定一个中文 .ttf）
+pnpm --filter @toolbox/agent test           # 模型适配器：本地 mock 服务模拟三种协议的流式响应与工具调用
 ```
 
 ## 路线图
@@ -133,6 +158,7 @@ pnpm --filter @toolbox/plugin-service test  # 客服：需 python3 + python-docx
 - [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
 - [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；商用 API 已接 grsai（server/src/video.ts）；待办：HunyuanVideo
 - [ ] 剪辑：已完成 拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面；待办：ASR 字幕、TTS 配音
+- [x] 自带模型：OpenAI 兼容 / Anthropic / Gemini 三种协议，助手与客服可分别选择
 - [ ] 客服：已完成 文档导入（txt/md/docx/pdf）、BM25 检索与命中来源、话术配置、会话与转人工、渠道抽象；待办：向量检索、抖音/企微渠道（server 侧 Webhook 中转）
 - [x] 获客：开放平台授权流程、线索看板、回复发送
 - [x] 登录 / 卡密 / 积分计费
