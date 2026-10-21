@@ -176,7 +176,7 @@ export function registerDouyinBrowser(win: BrowserWindow) {
     async diagnose() {
       const dump = await request('diagnose', {}, 15_000)
       const file = join(app.getPath('downloads'), `douyin-diagnose-${Date.now()}.json`)
-      await writeFile(file, JSON.stringify(dump, null, 2))
+      await writeFile(file, JSON.stringify({ dom: dump, network: capture?.summary() }, null, 2))
       shell.showItemInFolder(file)
       return { file }
     },

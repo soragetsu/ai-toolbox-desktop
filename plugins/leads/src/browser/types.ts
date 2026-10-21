@@ -73,6 +73,8 @@ export interface DraftTarget {
   awemeId?: string
   cid?: string
   userId?: string
+  /** reply 定位兜底：网络读到的 cid 页面元素上不一定有，页面端按昵称 + 正文匹配评论 */
+  hint?: { user?: string; text?: string }
 }
 
 export type ActionFailure = 'not-found' | 'not-logged-in' | 'captcha' | 'blocked' | 'error'

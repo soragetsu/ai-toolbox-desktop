@@ -49,3 +49,9 @@ git worktree add ../ai-toolbox-leads-capture -b feat/leads-capture origin/feat/l
 | `plugins/leads/test/`、`server/test/` | 用脱敏后的接口响应 / 诊断样本做 fixture 单测 |
 
 R 需要用户在自己机器上登录后点「导出页面结构」（W 合并前可先用基线的 `leads.browser.diagnose` 工具或临时按钮），把文件交给 R 校准。
+
+## 契约补充（2026-10-22，R 提出后拍板）
+
+- **回复定位**：`DraftTarget.hint?: { user?, text? }`。产生 reply 目标的一方（W 的 `FloatPanel`、C 的 `runner`）从 `PageComment` 填入昵称和正文；页面端先按 `cid` 找，找不到再按昵称 + 正文前缀匹配，匹配到多条时返回 `not-found`，不猜。`douyin-browser.ts` 原样转发 target，无需改动。
+- **私信正文**：不解析 IM 长连接。私信只识别会话和对方昵称；若会话已打开，页面端可从已渲染的消息气泡读最近一条对方消息作为起草上下文（可选）。
+- **诊断摘要**：`DouyinCapture.summary(): CaptureSummary`（接口路径、命中次数、字段名，不含值）；`diagnose()` 导出 `{ dom, network }`。

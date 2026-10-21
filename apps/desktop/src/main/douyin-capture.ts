@@ -7,11 +7,17 @@ import type { CapturedData, PageSnapshot } from '@toolbox/plugin-leads'
  */
 export interface DouyinCapture {
   snapshot(): CapturedData
+  /** 诊断用：本次见到的接口及字段，不含字段值 */
+  summary(): CaptureSummary
   dispose(): void
 }
 
+export interface CaptureSummary {
+  endpoints: { path: string; count: number; fields: string[] }[]
+}
+
 export function attachCapture(_contents: WebContents): DouyinCapture {
-  return { snapshot: () => ({ comments: [], inbox: [], at: Date.now() }), dispose() {} }
+  return { snapshot: () => ({ comments: [], inbox: [], at: Date.now() }), summary: () => ({ endpoints: [] }), dispose() {} }
 }
 
 /** 网络数据优先，DOM 快照补缺 */
