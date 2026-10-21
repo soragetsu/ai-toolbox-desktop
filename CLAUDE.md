@@ -21,6 +21,7 @@
 | `feat/asset-library` | 生图 / 生视频共用素材库（全部 / 图片 / 视频）、生视频从素材库选图、文生 / 首帧 / 多图参考模式：`components/AssetLibrary.tsx`、`AssetPreview.tsx`、`pages/Image.tsx`、`pages/Video.tsx`、`plugins/image`（`video.ts`、`grsai-direct.ts`、`grsai-models.ts`）、`server/src/grsai.ts` 的生视频映射 | 进行中 |
 | `feat/assistant-experts-core` | AI 助手「专家团」内核：`packages/agent`（`experts.ts`、`experts-runner.ts`、`AgentEvent` 的 speaker / handoff、按轮工具集）、主进程 `agent:chat` / `agent:experts`、preload 的 `agent`、`lib/mock.ts` 的 agent 预览 | 进行中 |
 | `feat/assistant-experts-ui` | AI 助手「专家团」界面：`components/assistant/`、`App.tsx` 挂载、替换 `AssistantPanel` | 进行中 |
+| `feat/assistant-experts-custom` | AI 助手「专家团」自建角色 + core / ui 联调（含 #20、#21）：`packages/agent/src/experts.ts` 的自建角色校验、主进程 `agent:saveExpert` / `agent:deleteExpert` 与 `settings['assistant.experts']`、`components/assistant/ExpertEditor.tsx`、大厅里的新角色入口与卡片操作 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
