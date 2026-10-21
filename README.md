@@ -121,6 +121,7 @@ Agent 内核默认直连；设置页开启「高级 Agent 模式」且已安装 
 - server 接口：`POST /v1/grsai/image/submit|status`（生图）、`POST /v1/video/submit|status`（生视频，`VIDEO_VENDOR` 留空且配置了 `GRSAI_API_KEY` 时即 grsai）。字段映射集中在 `server/src/grsai.ts`。
 - 计价（积分）：`grsai.image` 每张 4、`grsai.video` 每条 60，可用 `PRICING_JSON` 覆盖，也可按模型单独定价：`{"grsai.image:nano-banana-pro":{"perCall":12},"grsai.video:minimax-h3":{"perCall":120}}`。
 - 负面提示词 grsai 没有独立字段，按文档示例拼到提示词末尾（`负面提示词：…`）；种子只对 ComfyUI 生图生效。
+- 使用自己的 grsai Key：设置「生图 / 生视频 · grsai」选「使用自己的 grsai Key」，填 API Key（safeStorage 加密存 `userData/grsai-key.bin`，界面只显示掩码）并选节点（全球 `grsaiapi.com` / 国内 `grsai.dakka.com.cn` / 自定义 Base URL）。此时插件在主进程直连 grsai（`plugins/image/src/grsai-direct.ts`），模型、参数、下载与素材库同上，不扣积分，离线体验模式也可用。字段映射与 `server/src/grsai.ts` 各一份（server 镜像只打包 `server/`），由 `plugins/image/test/grsai-direct.mjs` 的对照用例保证一致。
 
 ### AI 生图
 
