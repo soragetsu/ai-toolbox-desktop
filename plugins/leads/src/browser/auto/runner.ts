@@ -2,7 +2,7 @@ import type { PluginContext } from '@toolbox/plugin-sdk'
 import { scoreIntent } from '../../intent'
 import type { ActionResult, BrowserHost, DraftInput, DraftText, MerchantProfile, NavigateTo, PageSnapshot, ScoreVideo } from '../types'
 import { BUCKET_LABEL, bucketOf, remainingOf, usedOf, type DailyCounter } from './limits'
-import { AutoQueue, MAX_TEXT, type QueueItem } from './queue'
+import { AutoQueue, DM_SEND_READY, MAX_TEXT, type QueueItem } from './queue'
 import { findContact } from './risk'
 import type { AutoSettings, AutoStore } from './store'
 
@@ -23,6 +23,8 @@ export interface RunnerOptions {
   now?: () => number
   /** 评论意向打分，默认用 A 档的 scoreIntent */
   scoreIntent?: (text: string, industry: string, ctx?: PluginContext) => Promise<{ score: number; reason: string }>
+  /** 私信能否发送，默认 DM_SEND_READY（测试可注入） */
+  dmSendReady?: boolean | (() => boolean)
 }
 
 export type RunnerPhase = 'idle' | 'inbox' | 'browsing' | 'sending'
@@ -66,7 +68,8 @@ export class AutoRunner {
   private get deps() { return typeof this.o.deps === 'function' ? this.o.deps() : this.o.deps }
   private get ctx() { return typeof this.o.ctx === 'function' ? this.o.ctx() : this.o.ctx }
   private get store() { return this.o.store }
-  get queue() { return new AutoQueue(this.store.queue, () => this.store.sentToday(this.now()), this.now) }
+  get dmSendReady() { const v = this.o.dmSendReady ?? DM_SEND_READY; return typeof v === 'function' ? v() : v }
+  get queue() { return new AutoQueue(this.store.queue, () => this.store.sentToday(this.now()), this.now, this.dmSendReady) }
   get running() { return !!this.worker }
 
   /** 开始自动浏览（只起草进队列，不发送）；已确认的条目会先发 */
@@ -105,7 +108,8 @@ export class AutoRunner {
 
   private async work() {
     while (!this.paused) {
-      const item = this.queue.confirmed()[0]
+      // 私信未就绪时，之前已确认的私信留在队列里不发
+      const item = this.queue.confirmed().find((i) => this.canSend(i))
       if (item) { await this.sendOne(item); continue }
       if (this.browsing) {
         if (!(await this.browseStep())) this.browsing = false
@@ -139,7 +143,10 @@ export class AutoRunner {
     else if (this.failStreak >= MAX_FAIL_STREAK) this.pause(PAUSE.failures)
   }
 
+  private canSend(item: QueueItem) { return item.target.kind !== 'dm' || this.dmSendReady }
+
   private async sendOne(item: QueueItem) {
+    if (!this.canSend(item)) return
     const { host, daily } = this.deps
     const { limits, settings } = this.store
     if (!host.isOpen()) return this.pause(PAUSE.closed)

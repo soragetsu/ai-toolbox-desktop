@@ -3,7 +3,7 @@ import { defineTool, type PluginContext, type ToolDefinition } from '@toolbox/pl
 import type { DailyStats } from './types'
 import { assertConsent, consentText, CONSENT_VERSION, hasConsent } from './auto/consent'
 import { applyLimits, DEFAULT_LIMITS, emptyStats, HARD_LIMITS, localDate, usedOf, type AutoLimits } from './auto/limits'
-import type { QueueItem, QueueStatus } from './auto/queue'
+import { DM_SEND_READY, type QueueItem, type QueueStatus } from './auto/queue'
 import { averageSimilarity, riskIndex, type RiskIndex } from './auto/risk'
 import { AutoRunner, type AutoDeps, type RunnerPhase } from './auto/runner'
 import { AutoStore, type AutoSettings, type AutoSource } from './auto/store'
@@ -16,6 +16,10 @@ type Deps = Omit<AutoDeps, 'profile'> & Partial<Pick<AutoDeps, 'profile'>>
 let deps: Deps | undefined
 let state: { dir: string; store: AutoStore; runner: AutoRunner } | undefined
 let lastCtx: PluginContext | undefined
+let dmSendReady: boolean | undefined
+
+/** 测试用：覆盖私信发送开关，undefined 恢复默认 */
+export function setDmSendReady(v: boolean | undefined) { dmSendReady = v }
 
 export function setAutoDeps(d: Deps | undefined) {
   deps = d
@@ -41,7 +45,7 @@ async function ensure(ctx: PluginContext) {
     await store.load()
     store.prune()
     state?.runner.pause('数据目录已切换')
-    state = { dir: ctx.dataDir, store, runner: new AutoRunner({ store, deps: getDeps, ctx: () => lastCtx! }) }
+    state = { dir: ctx.dataDir, store, runner: new AutoRunner({ store, deps: getDeps, ctx: () => lastCtx!, dmSendReady: () => dmSendReady ?? DM_SEND_READY }) }
   }
   return state
 }
@@ -56,6 +60,8 @@ async function guarded(ctx: PluginContext) {
 export interface AutoStatus {
   consent: ReturnType<typeof consentText> & { accepted: boolean; at?: number }
   browserReady: boolean
+  /** 私信能否发送；false 时私信只起草不能确认 */
+  dmSendReady: boolean
   running: boolean
   browsing: boolean
   phase: RunnerPhase
@@ -92,6 +98,7 @@ async function status(ctx: PluginContext): Promise<AutoStatus> {
   return {
     consent: { ...consentText(), accepted: hasConsent(store.consent), at: store.consent?.at },
     browserReady,
+    dmSendReady: runner.dmSendReady,
     running: runner.running, browsing: runner.browsing, phase: runner.phase, paused: runner.paused, pauseReason: runner.pauseReason, pausedAt: runner.pausedAt,
     activity: runner.activity, browsed: runner.browsed, failStreak: runner.failStreak, lastError: runner.lastError,
     settings: store.settings, limits: store.limits, defaults: DEFAULT_LIMITS, hard: HARD_LIMITS,

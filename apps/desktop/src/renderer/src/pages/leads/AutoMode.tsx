@@ -16,7 +16,7 @@ type QueueItem = {
 }
 type Status = {
   consent: { accepted: boolean; at?: number; version: string; title: string; items: string[]; checkbox: string }
-  browserReady: boolean; running: boolean; browsing: boolean; phase: 'idle' | 'inbox' | 'browsing' | 'sending'
+  browserReady: boolean; dmSendReady: boolean; running: boolean; browsing: boolean; phase: 'idle' | 'inbox' | 'browsing' | 'sending'
   paused: boolean; pauseReason?: string; activity: string; browsed: number; lastError?: string
   settings: { source: 'feed' | 'search'; keyword?: string; dwellMs: number; gapMs: number; minScore: number; sameCityOnly: boolean; maxVideos: number; includeInbox: boolean }
   limits: Bucket; defaults: Bucket; hard: Bucket; used: Bucket; today: { failures: number }
@@ -34,7 +34,9 @@ const RISK: Record<Status['risk']['level'], { label: string; tone: 'ok' | 'warn'
   yellow: { label: '中', tone: 'warn', color: 'text-amber-400' },
   red: { label: '高', tone: 'bad', color: 'text-rose-400' },
 }
-const canConfirm = (i: QueueItem) => (i.status === 'pending' || i.status === 'failed') && !i.contact
+const DM_NOT_READY = '私信定位待完善，暂不能发送'
+const dmBlocked = (i: QueueItem, dmReady: boolean) => i.target.kind === 'dm' && !dmReady
+const canConfirm = (i: QueueItem, dmReady: boolean) => (i.status === 'pending' || i.status === 'failed') && !i.contact && !dmBlocked(i, dmReady)
 
 /** 获客 C 档：浏览器托管（风险确认 → 自动浏览起草 → 审核待发队列 → 确认后逐条发送） */
 export function AutoMode() {
@@ -67,7 +69,8 @@ export function AutoMode() {
   }
 
   const visible = useMemo(() => items.filter((i) => filter === 'all' || i.status === filter || (filter === 'confirmed' && i.status === 'sending')), [items, filter])
-  const selectable = visible.filter(canConfirm)
+  const dmReady = !!status?.dmSendReady
+  const selectable = visible.filter((i) => canConfirm(i, dmReady))
   const picked = selectable.filter((i) => selected.has(i.id))
   const allPicked = selectable.length > 0 && picked.length === selectable.length
 
@@ -148,7 +151,7 @@ export function AutoMode() {
         </div>
         <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-1">
           {visible.map((i) => (
-            <QueueRow key={i.id} item={i} checked={selected.has(i.id)}
+            <QueueRow key={i.id} item={i} dmReady={dmReady} checked={selected.has(i.id)}
               onCheck={(v) => setSelected((s) => { const n = new Set(s); if (v) n.add(i.id); else n.delete(i.id); return n })}
               onSave={(text) => run(() => invoke('leads.auto.updateItem', { id: i.id, text }))}
               onRemove={() => run(() => invoke('leads.auto.removeItem', { id: i.id }))} />
@@ -295,8 +298,8 @@ function LimitsCard({ status, run }: { status: Status; run: (fn: () => Promise<u
   )
 }
 
-function QueueRow({ item: i, checked, onCheck, onSave, onRemove }: {
-  item: QueueItem; checked: boolean; onCheck: (v: boolean) => void; onSave: (text: string) => Promise<void>; onRemove: () => void
+function QueueRow({ item: i, dmReady, checked, onCheck, onSave, onRemove }: {
+  item: QueueItem; dmReady: boolean; checked: boolean; onCheck: (v: boolean) => void; onSave: (text: string) => Promise<void>; onRemove: () => void
 }) {
   const [text, setText] = useState(i.text)
   const last = useRef(i.text)
@@ -309,7 +312,7 @@ function QueueRow({ item: i, checked, onCheck, onSave, onRemove }: {
   return (
     <div className={clsx('rounded-xl border bg-fill p-3', i.contact || i.similar ? 'border-rose-500/50' : 'border-line')}>
       <div className="flex items-center gap-2 text-xs">
-        <input type="checkbox" checked={checked} disabled={!canConfirm(i)} onChange={(e) => onCheck(e.target.checked)} />
+        <input type="checkbox" checked={checked} disabled={!canConfirm(i, dmReady)} onChange={(e) => onCheck(e.target.checked)} />
         <Chip round tone={i.target.kind === 'dm' ? 'accent' : 'mid'}>{KIND_LABEL[i.target.kind]}</Chip>
         <span className="min-w-0 flex-1 truncate text-zinc-400" title={source}>{source}</span>
         {i.video?.ipLocation && <span className="shrink-0 text-zinc-500">{i.video.ipLocation}{i.sameCity ? ' · 同城' : ''}</span>}
@@ -322,6 +325,7 @@ function QueueRow({ item: i, checked, onCheck, onSave, onRemove }: {
         onBlur={() => { const t = text.trim(); if (t && t !== i.text) { last.current = t; void onSave(t) } else setText(i.text) }}
         className={clsx(inputCls, 'mt-2 resize-none text-sm')} />
       <div className="mt-1 flex flex-wrap gap-2 text-xs">
+        {dmBlocked(i, dmReady) && <Chip tone="warn">{DM_NOT_READY}</Chip>}
         {i.contact && <Chip tone="bad">{i.contact}，不能确认</Chip>}
         {i.similar && <Chip tone="bad">相似度 {Math.round(i.similarity * 100)}%，建议改写</Chip>}
         {i.status === 'confirmed' && <span className="text-zinc-500">修改后需重新确认</span>}

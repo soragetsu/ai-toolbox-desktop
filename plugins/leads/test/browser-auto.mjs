@@ -7,11 +7,12 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { autoTools, setAutoDeps } from '../src/browser/tools-auto.ts'
+import { autoTools, setAutoDeps, setDmSendReady } from '../src/browser/tools-auto.ts'
 import { createAutoRunner, PAUSE } from '../src/browser/auto/runner.ts'
 import { AutoStore } from '../src/browser/auto/store.ts'
 import { applyLimits, bucketOf, DEFAULT_LIMITS, emptyStats, HARD_LIMITS, localDate } from '../src/browser/auto/limits.ts'
 import { findContact, riskIndex, similarity } from '../src/browser/auto/risk.ts'
+import { DM_NOT_READY, DM_SEND_READY } from '../src/browser/auto/queue.ts'
 import { CONSENT_VERSION } from '../src/browser/auto/consent.ts'
 import { setBrowserHost } from '../src/browser/host.ts'
 import { initDaily, saveMerchantProfile } from '../src/browser/daily.ts'
@@ -74,7 +75,7 @@ function fakeHost(opt = {}) {
 }
 
 let seq = 0
-function setup({ host = fakeHost(), draft, onSleep, limits } = {}) {
+function setup({ host = fakeHost(), draft, onSleep, limits, dmSendReady } = {}) {
   const store = new AutoStore(join(root, `runner-${seq++}.json`))
   if (limits) store.limits = limits
   const daily = memDaily()
@@ -88,7 +89,7 @@ function setup({ host = fakeHost(), draft, onSleep, limits } = {}) {
     draftText: async (input) => draft?.(input) ?? ({ comment: `观点${++n}：${input.video?.title}选材要看壁厚和防锈工艺${n}`, reply: `回复${++n}：价格要看面积和材质，可以私信我们问问${n}`, dm: `私信${++n}：您好，看到您的留言，具体是什么户型${n}` })[input.target.kind],
   }
   const runner = createAutoRunner({
-    store, deps, ctx, now: () => clock,
+    store, deps, ctx, now: () => clock, dmSendReady,
     sleep: async (ms) => { sleeps.push(ms); clock += ms; await onSleep?.(runner, sleeps.length) },
     scoreIntent: async (t) => ({ score: /多少钱|能上门/.test(t) ? 90 : 10, reason: '询价' }),
   })
@@ -234,6 +235,43 @@ await ok('只发送已确认的条目；全选确认后按顺序 navigate → fi
   assert.deepEqual(sleeps, [60_000, 60_000, 60_000])
 })
 
+await ok('私信发送开关关闭：confirm 跳过私信，runner 不对私信调用 host', async () => {
+  assert.equal(DM_SEND_READY, false)
+  const { runner, host, daily } = setup()
+  assert.equal(runner.dmSendReady, false)
+  const dm = runner.queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
+  const a = addComment(runner, 'v1', '选材看壁厚和焊点')
+  assert.deepEqual(runner.queue.confirm([dm.id]), { confirmed: [], skipped: [{ id: dm.id, reason: DM_NOT_READY }] })
+  const all = runner.queue.confirm('all')
+  assert.deepEqual(all.confirmed, [a.id])
+  assert.deepEqual(all.skipped, [{ id: dm.id, reason: DM_NOT_READY }])
+  // 开关打开前已确认的私信（如旧数据）：不发送、不计失败、保持原状态
+  dm.status = 'confirmed'
+  runner.kick(); await runner.settle()
+  assert.equal(a.status, 'sent')
+  assert.equal(dm.status, 'confirmed')
+  assert.ok(host.calls.every((c) => !(c[1]?.kind === 'message' || c[1]?.kind === 'dm')))
+  assert.equal(host.calls.filter((c) => c[0] === 'submit').length, 1)
+  assert.equal(daily.stats.failures, 0)
+  assert.equal(runner.paused, false)
+  // 只剩私信时同样不碰 host
+  host.calls.length = 0
+  runner.kick(); await runner.settle()
+  assert.deepEqual(host.calls, [])
+})
+
+await ok('私信发送开关打开（注入）：私信按 message 会话 → fill → submit 发送', async () => {
+  const { runner, host, daily } = setup({ dmSendReady: true })
+  const dm = runner.queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
+  assert.deepEqual(runner.queue.confirm('all').confirmed, [dm.id])
+  runner.kick(); await runner.settle()
+  assert.equal(dm.status, 'sent')
+  assert.deepEqual(host.calls.map((c) => c[0]), ['navigate', 'extract', 'fill', 'submit'])
+  assert.deepEqual(host.calls[0], ['navigate', { kind: 'message' }])
+  assert.deepEqual(sends(host)[0][1], dm.target)
+  assert.equal(daily.stats.sent.dm, 1)
+})
+
 await ok('出现验证码自动暂停（浏览时 / 发送时）', async () => {
   const browse = setup({ host: fakeHost({ extract: (p) => (p.kind === 'feed' ? { captcha: true } : {}) }) })
   browse.runner.start({ includeInbox: false })
@@ -338,6 +376,32 @@ await ok('工具层：注入依赖后 start / confirm / status 联动，风险�
   assert.deepEqual(host.calls[0], ['navigate', { kind: 'search', keyword: '防盗窗' }])
   setAutoDeps(undefined)
   await assert.rejects(call('leads.auto.resume', {}, c), /请先打开内置浏览器/)
+})
+
+await ok('工具层：私信开关关闭时 status 暴露 dmSendReady=false，confirm 跳过私信；测试 setter 可打开', async () => {
+  const c = { ...ctx, dataDir: join(root, 'tools-dm') }
+  const host = fakeHost()
+  setAutoDeps({ host, daily: memDaily(), scoreVideo: async () => ({ score: 0, sameCity: false, reason: '' }), draftText: async (i) => `您好${i.inbox?.user}，具体是什么户型` })
+  // 预置一条收件箱私信草稿（起草进队列已在 runner 用例里覆盖）
+  const seed = new AutoStore(join(c.dataDir, 'leads-auto.json'))
+  seed.consent = { version: CONSENT_VERSION, at: Date.now() }
+  createAutoRunner({ store: seed, deps: {}, ctx }).queue.add({ target: { kind: 'dm', userId: 'u9' }, text: '您好，具体是什么户型？', inbox: INBOX[0] })
+  await seed.save()
+  assert.equal((await call('leads.auto.status', {}, c)).dmSendReady, false)
+  const { items } = await call('leads.auto.queue', {}, c)
+  const dm = items.find((i) => i.target.kind === 'dm')
+  assert.ok(dm)
+  const r = await call('leads.auto.confirm', { all: true }, c)
+  assert.ok(!r.confirmed.includes(dm.id))
+  assert.deepEqual(r.skipped.find((s) => s.id === dm.id), { id: dm.id, reason: DM_NOT_READY })
+  assert.deepEqual(host.calls, [])
+
+  // 置空依赖后托管暂停，打开开关只验证可确认、不触发发送
+  setAutoDeps(undefined)
+  setDmSendReady(true)
+  assert.equal((await call('leads.auto.status', {}, c)).dmSendReady, true)
+  assert.deepEqual((await call('leads.auto.confirm', { ids: [dm.id] }, c)).confirmed, [dm.id])
+  setDmSendReady(undefined)
 })
 
 await ok('接线：setBrowserHost 注入 / 置空同步到托管，计数读 B 的 daily', async () => {

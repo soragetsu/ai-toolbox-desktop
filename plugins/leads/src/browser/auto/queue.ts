@@ -45,9 +45,13 @@ export interface NewItem {
 const ACTIVE: QueueStatus[] = ['pending', 'confirmed', 'failed']
 export const MAX_TEXT = { comment: 100, reply: 100, dm: 300 }
 
+/** 私信能否发送：B 支持按 userId 定位会话后改为 true */
+export const DM_SEND_READY = false
+export const DM_NOT_READY = '私信定位待完善，暂不能发送'
+
 /** 待发队列（数据由 AutoStore 持久化，这里只做规则） */
 export class AutoQueue {
-  constructor(public items: QueueItem[], private sentToday: () => SentRecord[], private now: () => number = Date.now) {}
+  constructor(public items: QueueItem[], private sentToday: () => SentRecord[], private now: () => number = Date.now, private dmSendReady = DM_SEND_READY) {}
 
   get(id: string) { return this.items.find((i) => i.id === id) }
   active() { return this.items.filter((i) => ACTIVE.includes(i.status)) }
@@ -93,7 +97,7 @@ export class AutoQueue {
     this.refresh()
   }
 
-  /** 用户确认（单条或全选）。含联系方式的拒绝；已发 / 发送中的跳过 */
+  /** 用户确认（单条或全选）。含联系方式的拒绝；已发 / 发送中的跳过；私信未就绪时私信一律跳过 */
   confirm(ids: string[] | 'all') {
     this.refresh()
     const picked = ids === 'all' ? this.items.filter((i) => i.status === 'pending' || i.status === 'failed') : ids.map((id) => this.mustGet(id))
@@ -101,6 +105,7 @@ export class AutoQueue {
     const skipped: { id: string; reason: string }[] = []
     for (const item of picked) {
       if (item.status !== 'pending' && item.status !== 'failed') { skipped.push({ id: item.id, reason: item.status === 'confirmed' ? '已确认' : '已发送或正在发送' }); continue }
+      if (item.target.kind === 'dm' && !this.dmSendReady) { skipped.push({ id: item.id, reason: DM_NOT_READY }); continue }
       if (item.contact) { skipped.push({ id: item.id, reason: `${item.contact}，请修改后再确认` }); continue }
       item.status = 'confirmed'
       item.confirmedAt = this.now()
