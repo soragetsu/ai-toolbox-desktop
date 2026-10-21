@@ -114,7 +114,7 @@ function AssistBody() {
   const targetOf = () => {
     const comment = kind === 'reply' ? selected as Comment : undefined
     const inbox = kind === 'dm' ? selected as InboxItem : undefined
-    return { comment, inbox, target: { kind, awemeId: snapshot?.video?.awemeId ?? inbox?.awemeId, cid: comment?.cid, userId: comment?.userId ?? inbox?.userId } }
+    return { comment, inbox, target: { kind, awemeId: snapshot?.video?.awemeId ?? inbox?.awemeId, cid: comment?.cid, userId: comment?.userId ?? inbox?.userId, hint: comment && { user: comment.user, text: comment.text } } }
   }
   async function makeDraft() {
     if (!snapshot) return
