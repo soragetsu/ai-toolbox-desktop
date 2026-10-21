@@ -19,6 +19,9 @@ export const DEFAULT_PRICING: Pricing = {
   /** grsai（默认生图 / 生视频通道）：图片按张、视频按条；可按模型覆盖，如 "grsai.image:nano-banana-pro" */
   'grsai.image': { perCall: 4 },
   'grsai.video': { perCall: 60 },
+  /** 剪辑语音：ASR 按每分钟、TTS 按每千字（单价 × 用量，向上取整，最低 1） */
+  'asr.minute': { perCall: 2 },
+  'tts.1kchars': { perCall: 5 },
 }
 
 export class BillingError extends Error {

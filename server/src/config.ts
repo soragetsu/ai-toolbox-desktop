@@ -14,6 +14,23 @@ export interface DouyinConfig {
   retryDelaysMs: number[]
 }
 
+/** 剪辑 ASR 字幕 / TTS 配音中转（见 src/speech.ts） */
+export interface SpeechConfig {
+  asrVendor: '' | 'volc' | 'openai'
+  ttsVendor: '' | 'volc' | 'openai'
+  volcAppId: string
+  volcAccessToken: string
+  volcAsrResourceId: string
+  volcTtsCluster: string
+  volcApiBase: string
+  openaiBaseUrl: string
+  openaiKey: string
+  openaiAsrModel: string
+  openaiTtsModel: string
+  /** 覆盖默认音色列表（JSON 数组） */
+  voicesJson: string
+}
+
 export interface Config {
   production: boolean
   dbPath: string
@@ -48,6 +65,7 @@ export interface Config {
   tokenRefreshIntervalMs: number
   fetch: typeof fetch
   logger: boolean
+  speech: SpeechConfig
 }
 
 const num = (v: string | undefined, d: number) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
@@ -89,10 +107,33 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     tokenRefreshIntervalMs: num(env.DOUYIN_TOKEN_REFRESH_MS, 30 * 60 * 1000),
     fetch: globalThis.fetch,
     logger: true,
+    speech: loadSpeechConfig(env),
     ...overrides,
   }
   if (cfg.production && (cfg.jwtSecret === 'change-me' || cfg.jwtSecret.length < 32)) {
     throw new Error('生产环境必须设置 JWT_SECRET（至少 32 个字符）')
   }
   return cfg
+}
+
+const vendor = (v: string | undefined, fallback: '' | 'volc' | 'openai'): '' | 'volc' | 'openai' =>
+  v === 'volc' || v === 'openai' ? v : v ? '' : fallback
+
+export function loadSpeechConfig(env: NodeJS.ProcessEnv = process.env): SpeechConfig {
+  // 未显式指定服务商时：填了火山凭据默认 volc，否则填了 OpenAI Key 默认 openai
+  const auto = env.VOLC_APP_ID && env.VOLC_ACCESS_TOKEN ? 'volc' : env.OPENAI_SPEECH_KEY ? 'openai' : ''
+  return {
+    asrVendor: vendor(env.ASR_VENDOR, auto),
+    ttsVendor: vendor(env.TTS_VENDOR, auto),
+    volcAppId: env.VOLC_APP_ID ?? '',
+    volcAccessToken: env.VOLC_ACCESS_TOKEN ?? '',
+    volcAsrResourceId: env.VOLC_ASR_RESOURCE_ID || 'volc.bigasr.auc_turbo',
+    volcTtsCluster: env.VOLC_TTS_CLUSTER || 'volcano_tts',
+    volcApiBase: (env.VOLC_API_BASE || 'https://openspeech.bytedance.com').replace(/\/+$/, ''),
+    openaiBaseUrl: (env.OPENAI_SPEECH_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+    openaiKey: env.OPENAI_SPEECH_KEY ?? '',
+    openaiAsrModel: env.OPENAI_ASR_MODEL || 'whisper-1',
+    openaiTtsModel: env.OPENAI_TTS_MODEL || 'tts-1',
+    voicesJson: env.TTS_VOICES_JSON ?? '',
+  }
 }

@@ -11,6 +11,7 @@ import { adminRoutes } from './routes/admin'
 import { proxyRoutes } from './routes/proxy'
 import { grsaiRoutes } from './grsai'
 import { videoRoutes } from './video'
+import { speechRoutes } from './speech'
 
 /**
  * 云端服务：
@@ -58,6 +59,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     grsaiRoutes(authed, ctx)
     videoRoutes(authed, ctx)
     douyinRoutes(authed, ctx)
+    speechRoutes(authed, ctx)
   })
 
   app.register(async (admin) => adminRoutes(admin, ctx))
