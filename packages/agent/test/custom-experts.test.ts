@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  BUILTIN_EXPERTS, EXPERT_GLYPHS, EXPERT_LIMITS, ExpertRunner, HANDOFF_TOOL, buildExpertPrompt, mergeExperts, sanitizeExpert,
+  BUILTIN_EXPERTS, EXPERT_GLYPHS, EXPERT_LIMITS, ExpertRunner, HANDOFF_TOOL, buildExpertPrompt, mergeExperts, sanitizeExpert, snapshotExpert, withRetired,
   type AgentEvent, type ChatMessage, type CoreChatOptions, type ExpertCore,
 } from '../src/index'
 
@@ -81,4 +81,22 @@ test('自建角色进入交接名单和其他专家的同事列表，交接后�
   assert.ok(seen[1].system.startsWith('你是「AI 工具箱专家团」里的小文'))
   assert.deepEqual(seen[1].tools.filter((t) => t !== HANDOFF_TOOL), ['image.do', 'leads.do'])
   assert.deepEqual(events.filter((x) => x.type === 'speaker' || x.type === 'handoff').map((x) => (x.type === 'speaker' ? x.expert : `${x.from}->${x.to}`)), ['guan', `guan->${e.id}`, e.id])
+})
+
+test('withRetired：已删除角色按快照显示「名字（已删除）」和原头像；仍在名单里的以名单为准', () => {
+  const e = sanitizeExpert({ ...draft, color: '#16a34a', avatar: '/data/assets/a.png' }, BUILTIN_EXPERTS, () => true)
+  const snap = snapshotExpert(e)
+  assert.deepEqual(Object.keys(snap).sort(), ['avatar', 'color', 'color2', 'glyph', 'id', 'name', 'role'])
+  const shown = withRetired(BUILTIN_EXPERTS, { [e.id]: snap })
+  const gone = shown.find((x) => x.id === e.id)!
+  assert.equal(gone.name, '小文（已删除）')
+  assert.equal(gone.color, '#16a34a')
+  assert.equal(gone.avatar, '/data/assets/a.png')
+  assert.equal(gone.glyph, e.glyph)
+  assert.deepEqual(gone.tools, [])
+  // 同 id 又出现在名单里（如撤销）时不重复、不改名
+  const back = withRetired([...BUILTIN_EXPERTS, e], { [e.id]: snap })
+  assert.equal(back.filter((x) => x.id === e.id).length, 1)
+  assert.equal(back.find((x) => x.id === e.id)!.name, '小文')
+  assert.equal(withRetired(BUILTIN_EXPERTS, {}), BUILTIN_EXPERTS)
 })

@@ -9,6 +9,7 @@ import { AssetPreview } from '../AssetPreview'
 import { Avatar, flyAvatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
 import { ExpertEditor } from './ExpertEditor'
+import { snapshotExpert, withRetired, type ExpertSnapshot } from '@toolbox/agent/src/experts'
 import { hostOf, useExperts } from './experts'
 import { Thread } from './Thread'
 import { useThreads, workingExperts } from './useThreads'
@@ -36,6 +37,9 @@ export function ExpertHall({ open, onOpenChange, hideCapsule, onSidePanel }: {
   onSidePanel?(): void
 }) {
   const { experts, reload } = useExperts()
+  // 已删除的自建角色：会话还在内存里，旧消息按删除前的名字和头像显示
+  const [retired, setRetired] = useState<Record<string, ExpertSnapshot>>({})
+  const shown = useMemo(() => withRetired(experts, retired), [experts, retired])
   const host = hostOf(experts)
   const { threads, busy, send, forward, reset } = useThreads(host)
   const working = useMemo(() => workingExperts(threads), [threads])
@@ -79,17 +83,22 @@ export function ExpertHall({ open, onOpenChange, hideCapsule, onSidePanel }: {
             initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.5, ease: EASE } }} exit={{ opacity: 0, transition: { duration: 0.4 } }} />
         )}
         {open && (
-          <Hall key="hall" experts={experts} reload={reload} host={host_} capRect={capRect} threads={threads} busy={busy} working={working}
-            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)} onSidePanel={onSidePanel} />
+          <Hall key="hall" experts={experts} shown={shown} reload={reload} host={host_} capRect={capRect} threads={threads} busy={busy} working={working}
+            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)} onSidePanel={onSidePanel}
+            onRetire={(e) => setRetired((r) => ({ ...r, [e.id]: snapshotExpert(e) }))} />
         )}
       </AnimatePresence>
     </>
   )
 }
 
-function Hall({ experts, reload, host, capRect, threads, busy, working, send, forward, reset, onClose, onSidePanel }: {
+function Hall({ experts, shown, reload, host, capRect, threads, busy, working, send, forward, reset, onClose, onSidePanel, onRetire }: {
   experts: Expert[]
+  /** 消息列表用：当前名单 + 已删除角色的展示信息 */
+  shown: Expert[]
   reload(): Promise<void>
+  /** 删除自建角色前记下它的展示信息 */
+  onRetire(e: Expert): void
   host?: Expert
   capRect: DOMRect | null
   threads: Record<string, Item[]>
@@ -252,7 +261,7 @@ function Hall({ experts, reload, host, capRect, threads, busy, working, send, fo
           {chatting ? (
             <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
               onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
-              <Thread items={group} experts={experts} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })} />
+              <Thread items={group} experts={shown} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })} />
             </div>
           ) : (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.3, duration: 0.38, ease: EASE } }}
@@ -307,7 +316,7 @@ function Hall({ experts, reload, host, capRect, threads, busy, working, send, fo
           <ExpertCard key={card.id} expert={byId(card.id)!} top={card.top} onClose={() => setCard(null)}
             onAt={() => atExpert(card.id)} onDm={() => { setCard(null); setDm(card.id) }}
             onEdit={(draft) => { setCard(null); setEditing(draft) }}
-            onDelete={async () => { const id = card.id; setCard(null); if (dm === id) setDm(null); await window.toolbox.agent.deleteExpert(id); await reload() }} />
+            onDelete={async () => { const e = byId(card.id)!; setCard(null); if (dm === e.id) setDm(null); await window.toolbox.agent.deleteExpert(e.id); onRetire(e); await reload() }} />
         )}
       </AnimatePresence>
       <AssetPreview items={(preview?.paths ?? []).map((path) => ({ path }))} index={preview?.index ?? null}

@@ -196,3 +196,20 @@ export function mergeExperts(custom: unknown, avatarOk?: (p: string) => boolean)
   }
   return out
 }
+
+/** 界面展示用的专家快照：删除自建角色后，旧消息仍按它显示名字和头像 */
+export type ExpertSnapshot = Pick<Expert, 'id' | 'name' | 'role' | 'color' | 'color2' | 'glyph' | 'avatar'>
+
+export const snapshotExpert = ({ id, name, role, color, color2, glyph, avatar }: Expert): ExpertSnapshot =>
+  ({ id, name, role, color, color2, glyph, ...(avatar ? { avatar } : {}) })
+
+/**
+ * 当前名单 + 已删除角色的展示信息（名字标「（已删除）」，头像不变），只给消息列表用；
+ * 名单里仍有同 id 的专家时以名单为准。
+ */
+export function withRetired(team: Expert[], retired: Record<string, ExpertSnapshot>): Expert[] {
+  const gone = Object.values(retired)
+    .filter((s) => !team.some((e) => e.id === s.id))
+    .map((s): Expert => ({ ...s, name: `${s.name}（已删除）`, prompt: '', tools: [], greeting: '', suggestions: [], keywords: [], builtin: false }))
+  return gone.length ? [...team, ...gone] : team
+}
