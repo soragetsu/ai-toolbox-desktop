@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download, ChevronDown, Wand2 } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, PageHeader, Label, StatusDot, inputCls } from '../components/ui'
+import { ModelSettings } from '../components/ModelSettings'
 import type { Settings, AgentStatusInfo } from '../../../preload'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
@@ -124,6 +125,8 @@ export function SettingsPage() {
         </div>
       </Card>
 
+      <ModelSettings s={s} patch={(p) => patch(p)} reload={async () => setS(await window.toolbox.settings.get())} />
+
       <Card className="mt-6 space-y-4">
         <div className="flex items-start justify-between gap-4">
           <div>
@@ -149,6 +152,7 @@ export function SettingsPage() {
           <div className="flex items-center gap-2 text-xs text-zinc-500">
             <StatusDot tone={agent.mode === 'compat' ? 'error' : 'ok'} />
             当前内核：{agent.adapter === 'dsh' ? 'DeepSeek Harness' : '直连'}{agent.mode === 'compat' && `（${agent.message ?? '已切换到兼容模式'}）`}
+            {agent.model && <span className="text-zinc-600">· {agent.model.provider} / {agent.model.model}</span>}
           </div>
         )}
       </Card>

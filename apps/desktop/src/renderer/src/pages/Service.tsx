@@ -349,7 +349,7 @@ function ChatTab({ empty, notify }: { empty: boolean; notify: (ok: boolean, t: s
                 <div className="mb-1.5 text-zinc-500">引用资料</div>
                 {lastBot.sources?.length ? <div className="flex flex-wrap gap-1.5">{lastBot.sources.map((s) => <span key={s} className="rounded-md bg-brand/15 px-2 py-0.5 text-brand-2">{s}</span>)}</div> : <span className="text-zinc-600">无</span>}
               </div>
-              {lastBot.mode === 'local' && <div className="rounded-lg bg-sky-500/10 p-2 text-sky-200">云端大模型暂不可用（未登录或网络异常），已直接摘录资料原文作答。</div>}
+              {lastBot.mode === 'local' && <div className="rounded-lg bg-sky-500/10 p-2 text-sky-200">大模型暂不可用（未登录、API Key 无效或网络异常），已直接摘录资料原文作答。</div>}
             </div>
           )}
         </Card>
@@ -477,6 +477,7 @@ function SettingsTab({ notify }: { notify: (ok: boolean, t: string) => void }) {
           <input type="range" min={30} max={300} step={10} value={cfg.maxChars} onChange={(e) => set('maxChars', Number(e.target.value))} className="w-full accent-[#8b5cf6]" />
         </Field>
         <Toggle checked={cfg.autoReply} onChange={(v) => set('autoReply', v)} label="渠道消息自动回复（关闭后只记录消息，由人工处理）" />
+        <p className="text-xs text-zinc-500">回答使用的模型（官方云端或自己的 API）可在「设置 → 模型 → 智能客服」中选择。</p>
       </Card>
 
       <Card className="self-start">
