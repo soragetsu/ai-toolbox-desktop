@@ -92,7 +92,16 @@ export function installMock() {
     { id: 3, delta: -2, balance: 1000, kind: 'charge', sku: 'llm.chat', note: '预扣 ≈1200 tokens', created_at: now - 600_000 },
     { id: 2, delta: 1002, balance: 1002, kind: 'redeem', sku: null, note: '积分卡', created_at: now - 3_600_000 },
   ]
-  const extraTools = mockTools(generate, sleep)
+  // 预览里没有真实视频：写一条视频素材（卡片显示占位），与桌面端一样进入素材库
+  async function generateVideo(i: any) {
+    const taskId = i.taskId ?? 'video'
+    for (let k = 0; k <= 10; k++) { emit({ taskId, value: k / 10, note: k < 10 ? '生成中' : '完成' }); await sleep(120) }
+    const path = `mock_video_${Date.now()}.mp4`
+    const refs = i.mode === 't2v' ? [] : [i.image, ...(i.images ?? [])].filter(Boolean)
+    assets.unshift({ path, name: 'video.mp4', kind: 'video', size: 0, mtime: Date.now(), meta: { kind: 'video', prompt: i.prompt, mode: refs.length ? 'i2v' : 't2v', refMode: i.mode, ratio: i.ratio, seconds: i.seconds, model: i.model, provider: i.provider ?? 'grsai' } })
+    return path
+  }
+  const extraTools = mockTools(generate, sleep, generateVideo)
   const unsub = <T,>(set: Set<T>, f: T) => (set.add(f), () => void set.delete(f))
 
   const api: ToolboxApi & { __mock: true } = {
@@ -243,7 +252,7 @@ export function installMock() {
 export const isMock = () => Boolean((window as any).toolbox?.__mock)
 
 /** 剪辑 / 生视频 / 客服 / 获客 页面用到的工具的假数据，保证浏览器预览各页面都有内容 */
-function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: number }>, sleep: (ms: number) => Promise<unknown>): Record<string, (input: any) => Promise<any>> {
+function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: number }>, sleep: (ms: number) => Promise<unknown>, generateVideo: (input: any) => Promise<string>): Record<string, (input: any) => Promise<any>> {
   const now = Date.now()
   const docs = [
     { id: 'd1', title: '售后政策', source: '售后政策.docx', type: 'docx', createdAt: now - 86_400_000, chunks: 6, chars: 1820, preview: '七天无理由退换货，商品需保持完好…' },
@@ -280,9 +289,10 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
   return {
     'video.models': async () => ({ models: Object.values(VIDEO_MODELS), grsai: GRSAI_VIDEO_MODELS }),
     'video.generate': async (i) => {
-      const r = await generate({ prompt: i.prompt, count: 1, width: i.ratio === '9:16' ? 720 : 1280, height: i.ratio === '9:16' ? 1280 : 720 })
-      if (i.provider === 'comfy') return { videos: r.images, provider: 'comfy', model: i.model ?? 'wan2.2-5b' }
-      return { videos: r.images, provider: 'grsai', model: i.model ?? DEFAULT_GRSAI_VIDEO_MODEL, seconds: i.seconds, resolution: i.resolution }
+      const model = i.provider === 'comfy' ? i.model ?? 'wan2.2-5b' : i.model ?? DEFAULT_GRSAI_VIDEO_MODEL
+      const path = await generateVideo({ ...i, model })
+      if (i.provider === 'comfy') return { videos: [path], provider: 'comfy', model }
+      return { videos: [path], provider: 'grsai', model, seconds: i.seconds, resolution: i.resolution }
     },
     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
     'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),

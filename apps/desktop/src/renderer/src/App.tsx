@@ -81,9 +81,9 @@ function Shell() {
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
-  const go = (p: PageId) => {
+  const go = (p: PageId, query?: string) => {
+    history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
     setPage(p)
-    history.replaceState(null, '', `${location.pathname}${location.search}#/${p}`)
   }
   const toggleAssistant = (open?: boolean) => setAssistantOpen((v) => {
     const next = open ?? !v
