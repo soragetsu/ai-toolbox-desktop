@@ -13,6 +13,8 @@
 | `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
 | `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
 | `feat/leads-keyword` | 关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信）：`plugins/leads`、`server/src/douyin`、`pages/Leads.tsx`、docs/DOUYIN.md | 进行中（基于 feat/ui-refresh） |
+| `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 待开工（基于 feat/leads-browser） |
+| `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 待开工（基于 feat/leads-browser，B 合并后 rebase） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
