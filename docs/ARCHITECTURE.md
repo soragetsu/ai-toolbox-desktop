@@ -35,6 +35,15 @@ interface LlmProvider {
 
 **dsh 插件桥**：`ToolPlugin.tools` 由自动生成的 `toolbox-bridge` 插件注册进 dsh，执行时回调宿主本地桥；模型请求也经本地桥转发到云端。详见 [DSH.md](DSH.md)。
 
+## AI 助手专家团
+`ExpertRunner`（`packages/agent/src/experts-runner.ts`）包在 `AgentCore` 之上，AI 助手的对话都经过它：
+
+- 专家（`experts.ts` 的 `BUILTIN_EXPERTS`）：管家 / 视觉设计师 / 剪辑师 / 客服主管 / 获客顾问，各有偏好提示词和可用插件（`tools: ['image']` 等）。system prompt = 固定规则（明确是 AI、扣费与对外操作需确认，偏好提示词不能覆盖）+ 偏好提示词。
+- 谁来回答：`opts.expert` = 私聊（固定专家，不交接）；`opts.mentions` = 群聊 @，按顺序依次发言；都没有 = 群聊，沿用上一条 assistant 消息的 `name`，没有则由管家接待。
+- 交接：群聊里给专家注入 `handoff_to({ expert, reason })`，调用后中止本段（`AbortSignal`，DirectAdapter 在工具批次后停止），发 `handoff` + `speaker` 事件，换下一位的提示词和工具子集继续，本轮已产出的摘要带给下一位；每轮最多 3 次。
+- 事件：`speaker` 之后的 text / tool 事件都属于该专家；界面把 assistant 消息的 `name` 设为专家 id 回传，用于粘性发言和标注其他专家的发言。
+- 工具子集按轮传给适配器（`AgentCore.chat(..., { tools })`）。dsh 在启动时注册全部工具、换工具要重启，不支持按轮工具，所以专家团的对话一律走 DirectAdapter（不算降级）；不在专家工具集里的调用由 DirectAdapter 返回「未知工具」，不会执行。
+
 ## 安全
 - exe 不内置任何 API Key，官方云端的付费调用经 `server` 鉴权、扣积分后转发
 - 用户自带的模型 API Key 用 `safeStorage` 加密存储（userData/llm-keys.bin），只在主进程解密使用，渲染进程只拿到掩码，错误信息中的 Key 会被替换成掩码

@@ -1,5 +1,5 @@
 import type { ToolDefinition, PluginContext } from '@toolbox/plugin-sdk'
-import type { AgentAdapter, AgentEvent, ChatMessage } from './core'
+import type { AdapterChatOptions, AgentAdapter, AgentEvent, ChatMessage } from './core'
 import { CloudLlmProvider } from './llm/cloud'
 import type { LlmProvider, LlmToolSpec } from './llm/types'
 
@@ -21,6 +21,7 @@ export type LlmResolver = () => LlmTarget | Promise<LlmTarget>
  */
 export class DirectAdapter implements AgentAdapter {
   readonly id = 'direct'
+  readonly perTurnTools = true
   private resolve: LlmResolver
 
   constructor(private ctx: PluginContext, target: string | LlmResolver = 'deepseek-chat', private maxSteps = 8) {
@@ -29,12 +30,12 @@ export class DirectAdapter implements AgentAdapter {
   async start() {}
   async stop() {}
 
-  async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
+  async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void, opts: AdapterChatOptions = {}) {
     const history = [...messages]
     const toolSpecs: LlmToolSpec[] = tools.map((t) => ({ name: t.name.replace(/\./g, '__'), description: t.description, parameters: t.parameters as any }))
     try {
       const target = await this.resolve()
-      for (let step = 0; step < this.maxSteps; step++) {
+      for (let step = 0; step < this.maxSteps && !opts.signal?.aborted; step++) {
         const { message: msg } = await target.provider.chat(
           { model: target.model, messages: history, tools: toolSpecs.length ? toolSpecs : undefined, temperature: target.temperature, maxTokens: target.maxTokens },
           (delta) => onEvent({ type: 'text', delta }),

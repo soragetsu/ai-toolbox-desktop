@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
-import { AgentCore, DirectAdapter, DshAdapter, type ChatMessage } from '@toolbox/agent'
+import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, type ChatMessage, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
@@ -23,6 +23,7 @@ protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
 
 let win: BrowserWindow
 let core: AgentCore
+let experts: ExpertRunner
 let ctx: PluginContext
 let dataDir = ''
 let userSettings: UserSettings
@@ -122,6 +123,7 @@ async function initCore() {
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
+  experts = new ExpertRunner(core)
   await core.start().catch((e) => console.error('Agent 启动失败', e))
 }
 
@@ -188,15 +190,18 @@ ipcMain.handle('assets:copy', (_e, p: string) => copyAsset(dataDir, p))
 ipcMain.handle('agent:status', () => agentStatus())
 // TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
 ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
-ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[]) => {
+ipcMain.handle('agent:experts', () => experts?.experts() ?? [])
+ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts?: ExpertChatOptions) => {
   // 官方云端经 /v1/llm/chat 中转：离线且未选自定义模型时直接回复提示，不走 Agent 内核
   if (isOffline() && !assistantCustom()) {
     const send = (ev: unknown) => e.sender.send(`agent:event:${id}`, ev)
+    send({ type: 'speaker', expert: opts?.expert ?? opts?.mentions?.[0] ?? DEFAULT_EXPERT })
     send({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务（DeepSeek 中转）才能对话。\n\n本地功能仍可直接使用：**AI 生图（本地 ComfyUI）**、**信息流剪辑（FFmpeg）**、**客服知识库**。\n\n如需使用助手：在「设置 → 模型」给 AI 助手选择自定义模型，或退出离线体验并登录。' })
     send({ type: 'done' })
     return
   }
-  await core.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev))
+  // 专家团：按专家切换提示词与工具，群聊里可交接（见 packages/agent/src/experts-runner.ts）
+  await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), opts)
 })
 
 app.whenReady().then(async () => {
