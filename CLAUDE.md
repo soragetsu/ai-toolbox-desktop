@@ -28,6 +28,7 @@
 | `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 已合并（#29） |
 | `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | M1 已合并（#26）；M2 界面可开工 |
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
+| `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
