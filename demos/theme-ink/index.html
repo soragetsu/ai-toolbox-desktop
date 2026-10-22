@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨 / 宣主题原型</title>
+<style>
+body{margin:0;padding:40px 24px;background:#DDD7CC;font-family:'PingFang SC','Microsoft YaHei',system-ui,sans-serif;color:#18181B}
+h1{margin:0 0 8px;font-size:28px}
+.lead{margin:0 0 40px;color:#3A3936}
+.board{margin:0 auto 56px;max-width:1360px}
+.board h2{margin:0 0 12px;font-size:16px}
+.frame{border-radius:14px;overflow:hidden;box-shadow:0 12px 32px -16px rgba(0,0,0,.35)}
+#Tokens{max-width:2800px}
+#Tokens .frame{overflow-x:auto}
+a{color:inherit}
+@keyframes pw{0%{transform:rotate(0)}100%{transform:rotate(360deg)}}
+.pw{animation:pw 1.6s steps(4,end) infinite;transform-origin:50% 50%}
+</style>
+</head>
+<body>
+<h1>墨 / 宣 · 由新图标衍生的一对主题</h1>
+<p class="lead">纯演示，不接代码。数据写死；风车加载图形为 SVG 近似，侧栏与登录页 logo 用原图 icon.png。</p>
+<section class="board" id="Main"><h2>宣 · AI 生图</h2><div class="frame">
+<div style="position: relative; overflow: hidden; min-height: 860px; display: flex; flex-wrap: wrap; background: #F2EDE4; color: #18181B; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 13px;">
+  <svg aria-hidden="true" viewBox="0 0 200 200" style="position: absolute; right: -180px; bottom: -220px; width: 760px; height: 760px; fill: #18181B; opacity: 0.045; pointer-events: none;">
+    <g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+  </svg>
+
+  <nav aria-label="主导航" style="position: relative; flex: 1 1 220px; max-width: 240px; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; background: #EBE5DA;">
+    <div style="display: flex; gap: 8px; padding: 0 6px 18px;">
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #D8D1C4;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #D8D1C4;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #D8D1C4;"></span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 6px 18px;">
+      <img src="icon.png" alt="AI 工具箱" style="width: 38px; height: 38px; border-radius: 10px; object-fit: cover;">
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-size: 15px; font-weight: 700; letter-spacing: 0.02em;">AI 工具箱</span>
+        <span style="font-size: 11px; color: #6B675F;">营销工作台</span>
+      </div>
+    </div>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>工作台</a>
+    <span style="padding: 14px 10px 6px; font-size: 11px; color: #6B675F; letter-spacing: 0.08em;">创作</span>
+    <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; background: #FAF7F2; color: #18181B; font-weight: 700; text-decoration: none; box-shadow: 0 1px 0 rgba(24,24,27,0.06);">
+      <span style="width: 3px; height: 16px; margin-left: -6px; border-radius: 2px; background: #B8432B;"></span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="M21 15l-5-5L5 21"></path></svg>AI 生图</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"></rect><path d="M16 10l6-3v10l-6-3"></path></svg>AI 生视频</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"></path></svg>信息流剪辑</a>
+    <span style="padding: 14px 10px 6px; font-size: 11px; color: #6B675F; letter-spacing: 0.08em;">运营</span>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"></path></svg>自动客服</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3M6 7h4M14 7h4"></path></svg><span style="flex-grow: 1;">抖音获客</span><span style="min-width: 18px; padding: 1px 6px; border-radius: 4px; background: #B8432B; color: #FAF7F2; font-size: 11px; font-weight: 700; text-align: center;">2</span></a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4M9 14h.01M15 14h.01"></path></svg>AI 助手</a>
+    <div style="flex-grow: 1; min-height: 40px;"></div>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #3A3936; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3.1 14H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 3.1V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 20.9 10H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>设置</a>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; border-top: 1px solid rgba(24,24,27,0.08); margin-top: 8px;">
+      <span style="width: 34px; height: 34px; border-radius: 8px; background: #18181B; color: #F2EDE4; display: flex; align-items: center; justify-content: center; font-weight: 700;">00</span>
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-weight: 700;">13800138000</span>
+        <span style="font-size: 11px; color: #6B675F;">积分 <b style="color: #18181B;">1,000</b></span>
+      </div>
+    </div>
+  </nav>
+
+  <main style="position: relative; flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start;">
+    <section aria-label="生成参数" style="flex: 1 1 320px; max-width: 360px; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #FAF7F2; box-shadow: 0 1px 0 rgba(24,24,27,0.06), 0 6px 14px -10px rgba(24,24,27,0.25); display: flex; flex-direction: column; gap: 18px;">
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px;">
+          <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.02em;">AI 生图</h1>
+          <span style="padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(24,24,27,0.14); font-size: 11px; font-weight: 600; color: #3A3936;">grsai 云端模型</span>
+        </div>
+        <p style="margin: 0; color: #6B675F; line-height: 1.6;">Nano Banana / GPT Image 云端出图，无需显卡。Ctrl / ⌘ + Enter 快速生成</p>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-weight: 600;">画面描述
+        <textarea rows="4" style="resize: none; box-sizing: border-box; padding: 12px; border-radius: 6px; border: 1.5px solid #18181B; background: #FFFFFF; font: inherit; font-weight: 400; color: #18181B; line-height: 1.6; outline: 3px solid rgba(184,67,43,0.18); outline-offset: 1px;">极简风咖啡店海报，暖色调，晨光，高级感</textarea>
+      </label>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; justify-content: space-between;"><span style="font-weight: 600;">风格</span><span style="color: #6B675F;">可多选</span></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid #18181B; background: #18181B; color: #F2EDE4; font: inherit; font-weight: 600;">极简海报</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.14); background: transparent; color: #3A3936; font: inherit;">电商主图</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.14); background: transparent; color: #3A3936; font: inherit;">国潮插画</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.14); background: transparent; color: #3A3936; font: inherit;">写实摄影</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.14); background: transparent; color: #3A3936; font: inherit;">日系清新</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.14); background: transparent; color: #3A3936; font: inherit;">水彩手绘</button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <span style="font-weight: 600;">分辨率</span>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: #ECE6DB;">
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: #FAF7F2; font: inherit; font-weight: 700; color: #18181B; box-shadow: 0 1px 2px rgba(24,24,27,0.12);">1K</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #6B675F;">2K</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #6B675F;">4K</button>
+        </div>
+      </div>
+      <div style="flex-grow: 1;"></div>
+      <button type="button" style="min-height: 48px; border-radius: 8px; border: 0; background: #18181B; color: #F2EDE4; font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; display: flex; align-items: center; justify-content: center; gap: 10px;">
+        <svg class="pw" aria-hidden="true" width="18" height="18" viewBox="0 0 200 200" fill="#F2EDE4"><g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g></svg>
+        生成中 · 2 张</button>
+    </section>
+
+    <section aria-label="素材库" style="flex: 999 1 420px; min-width: 0; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #FAF7F2; box-shadow: 0 1px 0 rgba(24,24,27,0.06), 0 6px 14px -10px rgba(24,24,27,0.25); display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 800;">素材库 <span style="font-weight: 400; color: #6B675F;">6 张</span></h2>
+        <div style="display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: #ECE6DB;">
+          <button type="button" style="padding: 6px 14px; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #6B675F;">本次</button>
+          <button type="button" style="padding: 6px 14px; border-radius: 6px; border: 0; background: #FAF7F2; font: inherit; font-weight: 700; color: #18181B; box-shadow: 0 1px 2px rgba(24,24,27,0.12);">素材库</button>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;">
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #E4DCCD; display: flex; align-items: center; justify-content: center;">
+            <svg class="pw" aria-hidden="true" width="40" height="40" viewBox="0 0 200 200" fill="#18181B" opacity="0.5"><g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g></svg>
+            <span style="position: absolute; left: 10px; bottom: 10px; font-size: 11px; color: #3A3936;">生成中 62%</span>
+          </div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">极简风咖啡店海报</span><span style="color: #6B675F;">刚刚</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #2A2724;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#2</span><span style="position: absolute; right: 18%; top: 22%; width: 46%; height: 46%; border-radius: 50%; background: #C9A27A;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>赛博朋克城市夜景</span><span style="color: #6B675F;">10/21 21:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #B8432B;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#3</span><span style="position: absolute; left: 20%; bottom: 16%; width: 60%; height: 30%; border-radius: 6px; background: #F2EDE4; opacity: 0.85;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>国潮风格月饼礼盒</span><span style="color: #6B675F;">10/21 20:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #D5DBCF;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #18181B; color: #F2EDE4; font-size: 11px; font-weight: 700;">#4</span><span style="position: absolute; left: 30%; top: 26%; width: 40%; height: 52%; border-radius: 20px 20px 6px 6px; background: #FAF7F2;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>清新日系护肤品</span><span style="color: #6B675F;">10/21 19:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #E9D9BE;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #18181B; color: #F2EDE4; font-size: 11px; font-weight: 700;">#5</span><span style="position: absolute; left: 24%; top: 24%; width: 52%; height: 52%; border-radius: 50%; background: #D98E52;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>3D 卡通吉祥物</span><span style="color: #6B675F;">10/21 18:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #18181B;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#6</span><span style="position: absolute; left: 38%; top: 20%; width: 24%; height: 60%; border-radius: 6px 6px 20px 20px; background: #E8DCC6;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>高级感香水电商主图</span><span style="color: #6B675F;">10/21 17:12</span></figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+</div>
+</div></section>
+<section class="board" id="Ink-Image"><h2>墨 · AI 生图</h2><div class="frame">
+<div style="position: relative; overflow: hidden; min-height: 860px; display: flex; flex-wrap: wrap; background: #141416; color: #F2EDE4; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 13px;">
+  <svg aria-hidden="true" viewBox="0 0 200 200" style="position: absolute; right: -180px; bottom: -220px; width: 760px; height: 760px; fill: #F2EDE4; opacity: 0.035; pointer-events: none;">
+    <g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+    <g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g>
+  </svg>
+
+  <nav aria-label="主导航" style="position: relative; flex: 1 1 220px; max-width: 240px; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; background: #18181B; border-right: 1px solid rgba(242,237,228,0.06);">
+    <div style="display: flex; gap: 8px; padding: 0 6px 18px;">
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 6px 18px;">
+      <img src="icon.png" alt="AI 工具箱" style="width: 38px; height: 38px; border-radius: 10px; object-fit: cover; filter: invert(1) sepia(0.12);">
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-size: 15px; font-weight: 700; letter-spacing: 0.02em;">AI 工具箱</span>
+        <span style="font-size: 11px; color: #A29D94;">营销工作台</span>
+      </div>
+    </div>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"></path></svg>工作台</a>
+    <span style="padding: 14px 10px 6px; font-size: 11px; color: #A29D94; letter-spacing: 0.08em;">创作</span>
+    <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; background: #26262A; color: #F2EDE4; font-weight: 700; text-decoration: none;">
+      <span style="width: 3px; height: 16px; margin-left: -6px; border-radius: 2px; background: #E0674B;"></span>
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"></rect><circle cx="9" cy="9" r="2"></circle><path d="M21 15l-5-5L5 21"></path></svg>AI 生图</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="14" height="12" rx="2"></rect><path d="M16 10l6-3v10l-6-3"></path></svg>AI 生视频</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"></path></svg>信息流剪辑</a>
+    <span style="padding: 14px 10px 6px; font-size: 11px; color: #A29D94; letter-spacing: 0.08em;">运营</span>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 21l1.9-5.4A8 8 0 1 1 21 12z"></path></svg>自动客服</a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3v8a6 6 0 0 0 12 0V3M6 7h4M14 7h4"></path></svg><span style="flex-grow: 1;">抖音获客</span><span style="min-width: 18px; padding: 1px 6px; border-radius: 4px; background: #E0674B; color: #141416; font-size: 11px; font-weight: 700; text-align: center;">2</span></a>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"></rect><path d="M12 4v4M9 14h.01M15 14h.01"></path></svg>AI 助手</a>
+    <div style="flex-grow: 1; min-height: 40px;"></div>
+    <a href="#" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"></path></svg>设置</a>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; border-top: 1px solid rgba(242,237,228,0.08); margin-top: 8px;">
+      <span style="width: 34px; height: 34px; border-radius: 8px; background: #F2EDE4; color: #18181B; display: flex; align-items: center; justify-content: center; font-weight: 700;">00</span>
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-weight: 700;">13800138000</span>
+        <span style="font-size: 11px; color: #A29D94;">积分 <b style="color: #F2EDE4;">1,000</b></span>
+      </div>
+    </div>
+  </nav>
+
+  <main style="position: relative; flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start;">
+    <section aria-label="生成参数" style="flex: 1 1 320px; max-width: 360px; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #1E1E21; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.06), 0 8px 18px -12px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 18px;">
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 8px;">
+          <h1 style="margin: 0; font-size: 22px; font-weight: 800; letter-spacing: 0.02em;">AI 生图</h1>
+          <span style="padding: 3px 8px; border-radius: 4px; border: 1px solid rgba(242,237,228,0.16); font-size: 11px; font-weight: 600; color: #D6D0C5;">grsai 云端模型</span>
+        </div>
+        <p style="margin: 0; color: #A29D94; line-height: 1.6;">Nano Banana / GPT Image 云端出图，无需显卡。Ctrl / ⌘ + Enter 快速生成</p>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-weight: 600;">画面描述
+        <textarea rows="4" style="resize: none; box-sizing: border-box; padding: 12px; border-radius: 6px; border: 1.5px solid #F2EDE4; background: #141416; font: inherit; font-weight: 400; color: #F2EDE4; line-height: 1.6; outline: 3px solid rgba(224,103,75,0.22); outline-offset: 1px;">极简风咖啡店海报，暖色调，晨光，高级感</textarea>
+      </label>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; justify-content: space-between;"><span style="font-weight: 600;">风格</span><span style="color: #A29D94;">可多选</span></div>
+        <div style="display: flex; flex-wrap: wrap; gap: 6px;">
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid #F2EDE4; background: #F2EDE4; color: #18181B; font: inherit; font-weight: 600;">极简海报</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #D6D0C5; font: inherit;">电商主图</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #D6D0C5; font: inherit;">国潮插画</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #D6D0C5; font: inherit;">写实摄影</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #D6D0C5; font: inherit;">日系清新</button>
+          <button type="button" style="padding: 6px 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #D6D0C5; font: inherit;">水彩手绘</button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <span style="font-weight: 600;">分辨率</span>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: #141416;">
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: #2E2E33; font: inherit; font-weight: 700; color: #F2EDE4;">1K</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">2K</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">4K</button>
+        </div>
+      </div>
+      <div style="flex-grow: 1;"></div>
+      <button type="button" style="min-height: 48px; border-radius: 8px; border: 0; background: #F2EDE4; color: #18181B; font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.04em; display: flex; align-items: center; justify-content: center; gap: 10px;">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 200 200" fill="#18181B"><g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g></svg>
+        生成 2 张 · 按张扣积分</button>
+    </section>
+
+    <section aria-label="素材库" style="flex: 999 1 420px; min-width: 0; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #1E1E21; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.06), 0 8px 18px -12px rgba(0,0,0,0.6); display: flex; flex-direction: column; gap: 16px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <h2 style="margin: 0; font-size: 16px; font-weight: 800;">素材库 <span style="font-weight: 400; color: #A29D94;">6 张</span></h2>
+        <div style="display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: #141416;">
+          <button type="button" style="padding: 6px 14px; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">本次</button>
+          <button type="button" style="padding: 6px 14px; border-radius: 6px; border: 0; background: #2E2E33; font: inherit; font-weight: 700; color: #F2EDE4;">素材库</button>
+        </div>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px;">
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #E4DCCD;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #18181B; color: #F2EDE4; font-size: 11px; font-weight: 700;">#1</span><span style="position: absolute; left: 22%; top: 30%; width: 56%; height: 40%; border-radius: 6px; background: #8A5A3B;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>极简风咖啡店海报</span><span style="color: #A29D94;">10/21 22:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #2A2724; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.08);"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#2</span><span style="position: absolute; right: 18%; top: 22%; width: 46%; height: 46%; border-radius: 50%; background: #C9A27A;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>赛博朋克城市夜景</span><span style="color: #A29D94;">10/21 21:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #B8432B;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#3</span><span style="position: absolute; left: 20%; bottom: 16%; width: 60%; height: 30%; border-radius: 6px; background: #F2EDE4; opacity: 0.85;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>国潮风格月饼礼盒</span><span style="color: #A29D94;">10/21 20:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #D5DBCF;"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #18181B; color: #F2EDE4; font-size: 11px; font-weight: 700;">#4</span><span style="position: absolute; left: 30%; top: 26%; width: 40%; height: 52%; border-radius: 20px 20px 6px 6px; background: #FAF7F2;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>清新日系护肤品</span><span style="color: #A29D94;">10/21 19:12</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #26262A; display: flex; align-items: center; justify-content: center;">
+            <svg class="pw" aria-hidden="true" width="40" height="40" viewBox="0 0 200 200" fill="#F2EDE4" opacity="0.7"><g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g></svg>
+            <span style="position: absolute; left: 10px; bottom: 10px; font-size: 11px; color: #D6D0C5;">生成中 62%</span>
+          </div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>3D 卡通吉祥物</span><span style="color: #A29D94;">刚刚</span></figcaption>
+        </figure>
+        <figure style="margin: 0; display: flex; flex-direction: column; gap: 8px;">
+          <div style="position: relative; aspect-ratio: 1; border-radius: 6px; background: #0E0E10; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.08);"><span style="position: absolute; left: 8px; top: 8px; padding: 2px 6px; border-radius: 4px; background: #F2EDE4; color: #18181B; font-size: 11px; font-weight: 700;">#6</span><span style="position: absolute; left: 38%; top: 20%; width: 24%; height: 60%; border-radius: 6px 6px 20px 20px; background: #E8DCC6;"></span></div>
+          <figcaption style="display: flex; justify-content: space-between; gap: 8px;"><span>高级感香水电商主图</span><span style="color: #A29D94;">10/21 17:12</span></figcaption>
+        </figure>
+      </div>
+    </section>
+  </main>
+</div>
+</div></section>
+<section class="board" id="Paper-Login"><h2>宣 · 登录</h2><div class="frame">
+<div style="min-height: 860px; display: flex; flex-wrap: wrap; background: #F2EDE4; color: #18181B; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 13px;">
+  <section aria-label="品牌" style="position: relative; overflow: hidden; flex: 1 1 420px; min-height: 360px; box-sizing: border-box; padding: 40px 48px; background: #18181B; color: #F2EDE4; display: flex; flex-direction: column; justify-content: space-between; gap: 32px;">
+    <div style="display: flex; gap: 8px;">
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+    </div>
+    <img src="icon.png" alt="AI 工具箱标志" style="align-self: center; width: min(420px, 80%); aspect-ratio: 1; object-fit: cover;">
+    <div style="display: flex; flex-direction: column; gap: 8px;">
+      <span style="font-size: 32px; font-weight: 800; letter-spacing: 0.06em;">AI 工具箱</span>
+      <span style="color: #A29D94; font-size: 14px; letter-spacing: 0.04em;">生图 · 生视频 · 剪辑 · 客服 · 获客，一处完成</span>
+    </div>
+  </section>
+
+  <section aria-label="登录" style="flex: 1 1 420px; box-sizing: border-box; padding: 40px 24px; display: flex; align-items: center; justify-content: center;">
+    <form style="width: 100%; max-width: 380px; box-sizing: border-box; padding: 32px; border-radius: 20px; background: #FAF7F2; box-shadow: 0 1px 0 rgba(24,24,27,0.06), 0 10px 24px -14px rgba(24,24,27,0.3); display: flex; flex-direction: column; gap: 18px;">
+      <div style="display: flex; flex-direction: column; gap: 6px;">
+        <h1 style="margin: 0; font-size: 24px; font-weight: 800;">凭卡密注册</h1>
+        <p style="margin: 0; color: #6B675F;">已有账号？<a href="#">直接登录</a></p>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: #ECE6DB;">
+        <button type="button" style="padding: 8px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #6B675F;">登录</button>
+        <button type="button" style="padding: 8px 0; border-radius: 6px; border: 0; background: #FAF7F2; font: inherit; font-weight: 700; color: #18181B; box-shadow: 0 1px 2px rgba(24,24,27,0.12);">注册</button>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600;">手机号
+        <input type="tel" value="13800138000" style="box-sizing: border-box; height: 44px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.16); background: #FFFFFF; font: inherit; font-weight: 400; color: #18181B;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600;">密码
+        <input type="password" value="password" style="box-sizing: border-box; height: 44px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(24,24,27,0.16); background: #FFFFFF; font: inherit; font-weight: 400; color: #18181B;">
+      </label>
+      <label style="display: flex; flex-direction: column; gap: 6px; font-weight: 600;">
+        <span style="display: flex; justify-content: space-between;">卡密<span style="font-weight: 400; color: #B8432B;">必填</span></span>
+        <input type="text" placeholder="XXXX-XXXX-XXXX-XXXX" style="box-sizing: border-box; height: 44px; padding: 0 12px; border-radius: 6px; border: 1.5px solid #18181B; background: #FFFFFF; font: inherit; font-weight: 400; letter-spacing: 0.08em; color: #18181B; outline: 3px solid rgba(184,67,43,0.18); outline-offset: 1px;">
+        <span style="font-weight: 400; color: #6B675F;">卡密向销售或代理获取，注册后自动充值对应积分</span>
+      </label>
+      <button type="submit" style="min-height: 48px; border-radius: 8px; border: 0; background: #18181B; color: #F2EDE4; font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.08em;">注册并登录</button>
+      <p style="margin: 0; text-align: center; color: #6B675F; font-size: 12px;">离线体验模式 · <a href="#">不登录先看看</a></p>
+    </form>
+  </section>
+</div>
+</div></section>
+<section class="board" id="Ink-Editor"><h2>墨 · 信息流剪辑</h2><div class="frame">
+<div style="position: relative; overflow: hidden; min-height: 860px; display: flex; flex-wrap: wrap; background: #141416; color: #F2EDE4; font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 13px;">
+  <nav aria-label="主导航" style="flex: 1 1 220px; max-width: 240px; box-sizing: border-box; padding: 20px 14px; display: flex; flex-direction: column; gap: 4px; background: #18181B; border-right: 1px solid rgba(242,237,228,0.06);">
+    <div style="display: flex; gap: 8px; padding: 0 6px 18px;">
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+      <span style="width: 12px; height: 12px; border-radius: 6px; background: #2E2E33;"></span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 10px; padding: 0 6px 18px;">
+      <img src="icon.png" alt="AI 工具箱" style="width: 38px; height: 38px; border-radius: 10px; object-fit: cover; filter: invert(1) sepia(0.12);">
+      <div style="display: flex; flex-direction: column;">
+        <span style="font-size: 15px; font-weight: 700;">AI 工具箱</span>
+        <span style="font-size: 11px; color: #A29D94;">营销工作台</span>
+      </div>
+    </div>
+    <span style="padding: 6px 10px; font-size: 11px; color: #A29D94; letter-spacing: 0.08em;">创作</span>
+    <a href="#" style="padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">AI 生图</a>
+    <a href="#" style="padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">AI 生视频</a>
+    <a href="#" aria-current="page" style="display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 6px; background: #26262A; color: #F2EDE4; font-weight: 700; text-decoration: none;"><span style="width: 3px; height: 16px; margin-left: -6px; border-radius: 2px; background: #E0674B;"></span>信息流剪辑</a>
+    <span style="padding: 14px 10px 6px; font-size: 11px; color: #A29D94; letter-spacing: 0.08em;">运营</span>
+    <a href="#" style="padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">自动客服</a>
+    <a href="#" style="padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">抖音获客</a>
+    <a href="#" style="padding: 9px 10px; border-radius: 6px; color: #D6D0C5; text-decoration: none;">AI 助手</a>
+  </nav>
+
+  <main style="flex: 999 1 560px; min-width: 0; box-sizing: border-box; padding: 24px; display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start;">
+    <section aria-label="字幕" style="flex: 999 1 420px; min-width: 0; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #1E1E21; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.06); display: flex; flex-direction: column; gap: 14px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
+        <h1 style="margin: 0; font-size: 18px; font-weight: 800;">字幕 <span style="font-size: 13px; font-weight: 400; color: #A29D94;">导入 SRT / ASS，或 AI 识别后逐条修改</span></h1>
+        <button type="button" style="padding: 8px 14px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: transparent; color: #F2EDE4; font: inherit; font-weight: 600;">AI 识别字幕 · 约 3 积分</button>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: #141416;">
+        <button type="button" style="padding: 8px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">按片段字幕</button>
+        <button type="button" style="padding: 8px 0; border-radius: 6px; border: 0; background: #2E2E33; font: inherit; font-weight: 700; color: #F2EDE4;">整片字幕 · 配音文案</button>
+      </div>
+      <ol style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px;">
+        <li style="display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 6px; background: #141416;"><span style="width: 18px; color: #A29D94;">1</span><span style="width: 104px; color: #A29D94; font-variant-numeric: tabular-nums;">0.00 → 2.86</span><span style="flex-grow: 1;">今天给大家推荐一款好物</span></li>
+        <li style="display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 6px; background: #141416; box-shadow: inset 0 0 0 1.5px #E0674B;"><span style="width: 18px; color: #A29D94;">2</span><span style="width: 104px; color: #A29D94; font-variant-numeric: tabular-nums;">2.86 → 4.05</span><span style="flex-grow: 1; font-weight: 700;">限时五折！</span><span style="font-size: 11px; color: #E0674B;">编辑中</span></li>
+        <li style="display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 6px; background: #141416;"><span style="width: 18px; color: #A29D94;">3</span><span style="width: 104px; color: #A29D94; font-variant-numeric: tabular-nums;">4.05 → 5.95</span><span style="flex-grow: 1;">点击左下角链接</span></li>
+        <li style="display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 6px; background: #141416;"><span style="width: 18px; color: #A29D94;">4</span><span style="width: 104px; color: #A29D94; font-variant-numeric: tabular-nums;">5.95 → 8.40</span><span style="flex-grow: 1;">今晚十二点恢复原价</span></li>
+      </ol>
+      <div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 6px; background: #141416;">
+        <div style="display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;"><span style="font-weight: 700;">批量混剪 · 第 2 / 3 版</span><span style="color: #A29D94; font-variant-numeric: tabular-nums;">00:42 / 约 01:10</span></div>
+        <div style="height: 6px; border-radius: 3px; background: #2E2E33;"><div style="width: 58%; height: 6px; border-radius: 3px; background: #F2EDE4;"></div></div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <span style="padding: 3px 8px; border-radius: 4px; background: rgba(111,165,143,0.16); color: #8CC2AB; font-size: 11px; font-weight: 600;">第 1 版 已导出</span>
+          <span style="padding: 3px 8px; border-radius: 4px; background: rgba(242,237,228,0.1); color: #F2EDE4; font-size: 11px; font-weight: 600;">第 2 版 合成字幕</span>
+          <span style="padding: 3px 8px; border-radius: 4px; background: rgba(242,237,228,0.05); color: #A29D94; font-size: 11px;">第 3 版 排队中</span>
+        </div>
+      </div>
+    </section>
+
+    <section aria-label="导出参数" style="flex: 1 1 300px; max-width: 340px; box-sizing: border-box; padding: 24px; border-radius: 20px; background: #1E1E21; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.06); display: flex; flex-direction: column; gap: 18px;">
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <span style="font-weight: 600;">输出比例</span>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; padding: 3px; border-radius: 8px; background: #141416;">
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: #2E2E33; font: inherit; font-weight: 700; color: #F2EDE4;">9:16</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">16:9</button>
+          <button type="button" style="padding: 7px 0; border-radius: 6px; border: 0; background: transparent; font: inherit; color: #A29D94;">1:1</button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; justify-content: space-between;"><span style="font-weight: 600;">字幕样式</span><span style="color: #A29D94;">可多选</span></div>
+        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px;">
+          <button type="button" style="display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.12); background: #141416; color: #F2EDE4; font: inherit; text-align: left;"><span style="font-weight: 800; text-shadow: 0 0 2px #000;">字幕</span><span style="font-size: 11px; color: #A29D94;">经典白字</span></button>
+          <button type="button" style="display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-radius: 6px; border: 1.5px solid #E0674B; background: #141416; color: #F2EDE4; font: inherit; text-align: left;"><span style="font-weight: 800; color: #F5C542;">字幕</span><span style="font-size: 11px; color: #A29D94;">带货黄字</span></button>
+          <button type="button" style="display: flex; flex-direction: column; gap: 6px; padding: 10px 8px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.12); background: #141416; color: #F2EDE4; font: inherit; text-align: left;"><span style="align-self: flex-start; padding: 0 4px; background: #000; font-weight: 800;">字幕</span><span style="font-size: 11px; color: #A29D94;">黑底白字</span></button>
+        </div>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <div style="display: flex; justify-content: space-between;"><span style="font-weight: 600;">混剪版本数</span><span style="font-variant-numeric: tabular-nums;">3 个</span></div>
+        <div style="position: relative; height: 18px;">
+          <div style="position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: #2E2E33;"></div>
+          <div style="position: absolute; left: 0; width: 22%; top: 7px; height: 4px; border-radius: 2px; background: #F2EDE4;"></div>
+          <div style="position: absolute; left: calc(22% - 9px); top: 0; width: 18px; height: 18px; border-radius: 4px; background: #F2EDE4;"></div>
+        </div>
+      </div>
+      <div style="display: flex; align-items: center; justify-content: space-between; padding: 12px 14px; border-radius: 6px; background: #141416;">
+        <span style="font-weight: 600;">保留片段原声</span>
+        <span role="switch" aria-checked="true" aria-label="保留片段原声" tabindex="0" style="width: 40px; height: 22px; box-sizing: border-box; padding: 2px; border-radius: 6px; background: #E0674B; display: flex; justify-content: flex-end;"><span style="width: 18px; height: 18px; border-radius: 4px; background: #F2EDE4;"></span></span>
+      </div>
+      <label style="display: flex; flex-direction: column; gap: 8px; font-weight: 600;">导出目录
+        <input type="text" value="默认（数据目录 / exports）" style="box-sizing: border-box; height: 44px; padding: 0 12px; border-radius: 6px; border: 1px solid rgba(242,237,228,0.16); background: #141416; font: inherit; font-weight: 400; color: #F2EDE4;">
+      </label>
+      <div style="flex-grow: 1;"></div>
+      <button type="button" style="min-height: 48px; border-radius: 8px; border: 0; background: #F2EDE4; color: #18181B; font: inherit; font-size: 14px; font-weight: 700; letter-spacing: 0.04em;">开始批量混剪 · 3 个版本</button>
+    </section>
+  </main>
+</div>
+</div></section>
+<section class="board" id="Tokens"><h2>色板与规则</h2><div class="frame">
+<div style="width: 2800px; height: 640px; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); font-family: 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif; font-size: 14px;">
+  <section style="box-sizing: border-box; padding: 56px; background: #F2EDE4; color: #18181B; display: flex; flex-direction: column; gap: 28px;">
+    <h2 style="margin: 0; font-size: 40px; font-weight: 800; letter-spacing: 0.06em;">宣 <span style="font-size: 16px; font-weight: 400; color: #6B675F;">paper · 浅色</span></h2>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;">
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #F2EDE4; box-shadow: inset 0 0 0 1px rgba(24,24,27,0.12);"></div><b>--wall</b><span style="color: #6B675F;">#F2EDE4 宣纸底</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #FAF7F2; box-shadow: inset 0 0 0 1px rgba(24,24,27,0.12);"></div><b>--card</b><span style="color: #6B675F;">#FAF7F2 卡片</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #EBE5DA;"></div><b>--side</b><span style="color: #6B675F;">#EBE5DA 侧栏</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #ECE6DB;"></div><b>--fill</b><span style="color: #6B675F;">#ECE6DB 分段底</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #18181B;"></div><b>--ink / primary</b><span style="color: #6B675F;">#18181B 墨</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #3A3936;"></div><b>--ink2</b><span style="color: #6B675F;">#3A3936</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #6B675F;"></div><b>--sub</b><span style="color: #6B675F;">#6B675F 5.3:1</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #B8432B;"></div><b>--accent</b><span style="color: #6B675F;">#B8432B 朱砂</span></div>
+    </div>
+  </section>
+
+  <section style="box-sizing: border-box; padding: 56px; background: #141416; color: #F2EDE4; display: flex; flex-direction: column; gap: 28px;">
+    <h2 style="margin: 0; font-size: 40px; font-weight: 800; letter-spacing: 0.06em;">墨 <span style="font-size: 16px; font-weight: 400; color: #A29D94;">ink · 深色</span></h2>
+    <div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px;">
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #141416; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.14);"></div><b>--wall</b><span style="color: #A29D94;">#141416 墨底</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #1E1E21; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.14);"></div><b>--card</b><span style="color: #A29D94;">#1E1E21 卡片</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #18181B; box-shadow: inset 0 0 0 1px rgba(242,237,228,0.14);"></div><b>--side</b><span style="color: #A29D94;">#18181B 侧栏</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #2E2E33;"></div><b>--fill</b><span style="color: #A29D94;">#2E2E33 选中块</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #F2EDE4;"></div><b>--ink / primary</b><span style="color: #A29D94;">#F2EDE4 米白</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #D6D0C5;"></div><b>--ink2</b><span style="color: #A29D94;">#D6D0C5</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #A29D94;"></div><b>--sub</b><span style="color: #A29D94;">#A29D94 6.6:1</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="height: 96px; border-radius: 6px; background: #E0674B;"></div><b>--accent</b><span style="color: #A29D94;">#E0674B 亮朱砂</span></div>
+    </div>
+  </section>
+
+  <section style="box-sizing: border-box; padding: 56px; background: #FAF7F2; color: #18181B; display: flex; flex-direction: column; gap: 28px;">
+    <h2 style="margin: 0; font-size: 40px; font-weight: 800; letter-spacing: 0.06em;">形与动</h2>
+    <div style="display: flex; gap: 40px; align-items: center;">
+      <img src="icon.png" alt="图标" style="width: 120px; height: 120px; border-radius: 26px; object-fit: cover;">
+      <div style="width: 120px; height: 120px; border-radius: 26px; background: #18181B; display: flex; align-items: center; justify-content: center;">
+        <svg class="pw" aria-hidden="true" width="64" height="64" viewBox="0 0 200 200" fill="#F2EDE4"><g><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(90 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(180 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g><g transform="rotate(270 100 100)"><path d="M100 18 H148 Q182 18 182 52 V88 Q182 100 170 100 H142 Q130 100 130 88 V82 C130 56 118 36 100 18 Z"></path></g></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px; color: #3A3936; line-height: 1.7;">
+        <span><b style="color: #18181B;">加载</b>：四块按 90° 一步一转（steps(4)），1.6s 一圈</span>
+        <span><b style="color: #18181B;">水印</b>：放大的风车铺在右下角，宣 4.5% / 墨 3.5% 不透明度</span>
+      </div>
+    </div>
+    <div style="display: flex; gap: 24px; align-items: flex-end;">
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="width: 160px; height: 100px; border-radius: 20px; background: #F2EDE4; box-shadow: inset 0 0 0 1px rgba(24,24,27,0.12);"></div><span>外层 20px · 卡片 / 弹窗</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="width: 120px; height: 44px; border-radius: 8px; background: #18181B;"></div><span>主按钮 8px</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="width: 100px; height: 36px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(24,24,27,0.16);"></div><span>控件 6px</span></div>
+      <div style="display: flex; flex-direction: column; gap: 8px;"><div style="width: 44px; height: 22px; border-radius: 4px; background: #B8432B;"></div><span>徽标 4px</span></div>
+    </div>
+    <p style="margin: 0; color: #3A3936; line-height: 1.7;">外大内小，取自图标每块的外圆角与内圆角。朱砂只用于选中项、焦点、关键数字和开关，一屏不超过三处；主操作永远是墨 / 米白反色。</p>
+  </section>
+</div>
+</div></section>
+</body>
+</html>
