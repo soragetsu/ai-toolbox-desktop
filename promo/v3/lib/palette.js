@@ -23,4 +23,15 @@ vec3 brandGrad(float x, float light) {
   if (x < 0.8) return mix(C_COR, ink, smoothstep(0.0, 1.0, (x - 0.6) / 0.2));
   return mix(ink, cin, smoothstep(0.0, 1.0, (x - 0.8) / 0.2));
 }
+// 字标 / 拼字粒子 / 风车用的暖色版：宣底时墨色段换成朱砂，渐变流动扫过字母时不会变暗
+vec3 brandGradW(float x, float light) {
+  x = fract(x);
+  vec3 hi = mix(C_CREAM, C_CIN, light);
+  vec3 cin = mix(vec3(0.86, 0.33, 0.24), C_CIN, light);
+  if (x < 0.2) return mix(cin, C_COR, x / 0.2);
+  if (x < 0.4) return mix(C_COR, C_AMB, (x - 0.2) / 0.2);
+  if (x < 0.6) return mix(C_AMB, C_COR, (x - 0.4) / 0.2);
+  if (x < 0.8) return mix(C_COR, hi, smoothstep(0.0, 1.0, (x - 0.6) / 0.2));
+  return mix(hi, cin, smoothstep(0.0, 1.0, (x - 0.8) / 0.2));
+}
 `

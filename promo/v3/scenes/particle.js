@@ -1,5 +1,6 @@
 // 粒子转场段（参考片 12–17s）：
-// 纸页卷走 → 黑场「全部交给」渐变流动 → 满屏的词涌进来 → 从右往左碎成粒子 → 漩涡 → 背景黑转宣
+// 整页纸翻飞离场 → 黑场大号「全部」渐变流动 → 收成一行小字「全部交给 Helabogen」（逐词出现，Helabogen 为渐变关键词）
+// → 关键词从右往左碎成粒子，被风吹成一缕 → 冷暖两色的带状漩涡扫进来 → 背景黑转宣
 // → 粒子从左往右拼出 Helabogen，小风车带路 → 字标渐变流动 → 褪成灰（随后匹配切进 U1，见 scenes/u1.js）
 import * as THREE from 'three'
 import { draw, D } from '../lib/stage.js'
@@ -7,134 +8,42 @@ import { PARTICLE as P } from '../lib/timing.js'
 import { rasterText, textSprite, FONT_ZH, FONT_EN } from '../lib/text.js'
 import { createParticles } from '../lib/particles.js'
 import { loadSvgMask, motionSprite } from '../lib/msprite.js'
-import { createCurl } from '../lib/curl.js'
+import { createPage } from '../lib/page.js'
 import { rng, clamp, lerp, inv, sstep, smooth, easeInOutCubic, easeInCubic, easeOutCubic, bez } from '../lib/util.js'
 
-const WORDS = ['写文案', '做海报', '剪视频', '配字幕', '回评论', '找客户']
 const SHUTTER = 1 / 60
 
-// —— 满屏的词：可复现的版面 ——
-function layoutFlood(seed = 7) {
-  const r = rng(seed)
-  const steps = [2, 2, 3, 3, 4, 5, 6, 8, 10, 12]          // 13.0 起每 0.1s（十六分音符）一批，越来越密
-  const words = []
-  const [f0, f1] = P.flood
-  const [s0, s1] = P.shatter
-  const front = (x) => s0 + (1 - x / 1920) * (s1 - s0 - 0.06)   // 碎裂前沿经过 canvas x 的时刻
-  const center = { x0: 960 - 120, x1: 960 + 120, y0: 540 - 34, y1: 540 + 34 }
-  let n = 0
-  steps.forEach((cnt, k) => {
-    const ta = f0 + k * 0.1
-    for (let j = 0; j < cnt; j++) {
-      for (let tries = 0; tries < 200; tries++) {
-        const roll = r()
-        const size = roll < 0.68 ? lerp(20, 34, r()) : roll < 0.9 ? lerp(40, 58, r()) : lerp(76, 120, r())
-        const text = WORDS[(n + Math.floor(r() * 2)) % WORDS.length]
-        const w = size * 3.05, h = size * 1.1
-        const x = lerp(30, 1890 - w, r()), y = lerp(40 + h, 1050, r())     // y = 基线
-        const xm = x + w / 2
-        if (ta + 0.14 > front(x + w)) continue                // 必须在前沿到达前完整出现
-        const box = { x0: x - 8, x1: x + w + 8, y0: y - h - 4, y1: y + 8 }
-        if (box.x1 > center.x0 && box.x0 < center.x1 && box.y1 > center.y0 && box.y0 < center.y1) continue
-        const big = size > 70
-        words.push({
-          text, x, y, size, ta,
-          weight: r() < 0.6 ? 300 : 400,
-          alpha: big ? lerp(0.25, 0.45, r()) : lerp(0.45, 1, r()),
-          blur: big ? lerp(2, 3.5, r()) : size < 26 ? lerp(0, 1.0, r()) : 0,
-          style: 'plain', xm,
-        })
-        n++
-        break
-      }
-    }
-  })
-  // 「被选中」高亮和渐变字各挑几个中号词
-  const mids = words.filter((w) => w.size >= 26 && w.size <= 60)
-  for (let i = 0; i < Math.min(4, mids.length); i++) mids[Math.floor(i * mids.length / 4)].style = 'select'
-  for (let i = 0; i < Math.min(6, mids.length); i++) { const w = mids[Math.floor((i + 0.5) * mids.length / 6)]; if (w.style === 'plain') w.style = 'grad' }
-  return { words, front }
-}
-
-// 每个词预先画成小 canvas（清晰版 + 出现时用的虚化版），逐帧只做 drawImage，避免每帧跑 canvas 模糊滤镜
-function wordSprite(w, extraBlur) {
-  const blur = w.blur + extraBlur
-  const g0 = document.createElement('canvas').getContext('2d')
-  g0.font = `${w.weight} ${w.size}px ${FONT_ZH}`
-  const tw = g0.measureText(w.text).width
-  const pad = Math.ceil(blur * 2.5 + w.size * 0.4)
-  const c = document.createElement('canvas')
-  c.width = Math.ceil(tw + pad * 2); c.height = Math.ceil(w.size * 1.4 + pad * 2)
-  const g = c.getContext('2d')
-  const ox = pad, oy = pad + w.size * 1.05          // 基线
-  if (blur > 0.05) g.filter = `blur(${blur.toFixed(2)}px)`
-  g.font = `${w.weight} ${w.size}px ${FONT_ZH}`
-  if (w.style === 'select') {
-    g.fillStyle = 'rgba(224,103,75,0.92)'
-    const px = w.size * 0.22
-    g.beginPath(); g.roundRect(ox - px, oy - w.size * 0.98, tw + px * 2, w.size * 1.28, w.size * 0.16); g.fill()
-    g.fillStyle = '#FDFAF4'
-  } else if (w.style === 'grad') {
-    const gr = g.createLinearGradient(ox, 0, ox + tw, 0)
-    gr.addColorStop(0, '#DB5A40'); gr.addColorStop(0.5, '#E0674B'); gr.addColorStop(1, '#E8A54A')
-    g.fillStyle = gr
-  } else g.fillStyle = '#F2EDE4'
-  g.fillText(w.text, ox, oy)
-  return { c, ox, oy, tw }
-}
-
-function drawFlood(g, words, t, erase) {
-  g.clearRect(0, 0, 1920, 1080)
-  for (const w of words) {
-    const k = clamp((t - w.ta) / 0.14)
-    if (k <= 0) continue
-    if (erase != null && w.x - 40 > erase) continue       // 已经整个碎掉
-    if (!w.spr) { w.spr = wordSprite(w, 0); w.sprB = wordSprite(w, 6) }
-    const e = easeOutCubic(k)
-    const s = lerp(1.12, 1, e)
-    const cx = w.x + w.spr.tw / 2, cy = w.y - w.size * 0.4 + (1 - e) * 10
-    for (const [sp, a] of [[w.sprB, e * (1 - e) * 1.6], [w.spr, e * e]]) {
-      if (a <= 0.001) continue
-      g.globalAlpha = Math.min(1, w.alpha * a)
-      const dx = cx - (sp.tw / 2 + sp.ox) * s, dy = cy - (sp.oy - w.size * 0.4) * s
-      g.drawImage(sp.c, dx, dy, sp.c.width * s, sp.c.height * s)
-    }
-  }
-  g.globalAlpha = 1
-  if (erase != null && erase < 1920 + 40) {
-    g.save()
-    g.globalCompositeOperation = 'destination-out'
-    const gr = g.createLinearGradient(erase - 26, 0, erase + 26, 0)
-    gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,1)')
-    g.fillStyle = gr
-    g.fillRect(erase - 26, 0, 1920 - erase + 60, 1080)
-    g.restore()
-  }
-}
-
-export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub = 4 } = {}) {
+export async function createParticleScene(stage, { bg, n = 6000, seed = 11, sub = 4 } = {}) {
   const scale = stage.scale
-  const curl = createCurl(scale)
+  const page = createPage(scale)
   // 前一镜的纸页文字
   const prevText = textSprite(rasterText('如果，只用一个', { family: FONT_ZH, weight: 300, size: 34 }))
   prevText.u.uColor.value.set(0.094, 0.094, 0.106)
   prevText.place(0, 0)
 
-  // 「全部交给」：大号渐变 → 缩成小白字
-  const BIG = 96, SMALL = 32
-  const allTo = textSprite(rasterText('全部交给', { family: FONT_ZH, weight: 400, size: BIG, k: 2 }))
-  allTo.u.uLight.value = 0
-  allTo.u.uGradScale.value = 520
-  allTo.u.uColor.value.set(0.949, 0.929, 0.894)
-
-  // 满屏的词
-  const { words, front } = layoutFlood(seed)
-  const fc = document.createElement('canvas'); fc.width = 1920 * scale; fc.height = 1080 * scale
-  const fg = fc.getContext('2d')
-  const floodTex = new THREE.CanvasTexture(fc); floodTex.premultiplyAlpha = true; floodTex.generateMipmaps = false; floodTex.minFilter = THREE.LinearFilter
-  const floodMesh = new THREE.Mesh(new THREE.PlaneGeometry(1920, 1080), new THREE.MeshBasicMaterial({ map: floodTex, transparent: true,
-    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, depthTest: false, depthWrite: false }))
-  floodMesh.frustumCulled = false
+  // —— 一行字：「全部」「交给」「Helabogen」 ——
+  const BIG = 190, SMALL = 66
+  const WHITE = [0.949, 0.929, 0.894]
+  const mk = (text, family, weight, size) => {
+    const sp = textSprite(rasterText(text, { family, weight, size, k: 2 }))
+    sp.u.uLight.value = 0; sp.u.uColor.value.setRGB(...WHITE)
+    return sp
+  }
+  const wAll = mk('全部', FONT_ZH, 400, BIG)            // 大号渐变 → 缩成小字（同一张贴图缩放）
+  const wTo = mk('交给', FONT_ZH, 400, SMALL)
+  const wKey = mk('Helabogen', FONT_EN, 500, SMALL)
+  wAll.u.uGradScale.value = 560
+  // 版面（小字尺寸）：全部交给␣Helabogen，整行居中
+  const allW = (wAll.r.ink.x1 - wAll.r.ink.x0) * SMALL / BIG
+  const toW = wTo.r.ink.x1 - wTo.r.ink.x0, keyW = wKey.r.ink.x1 - wKey.r.ink.x0
+  const g0 = SMALL * 0.04, g1 = SMALL * 0.42
+  const lineW = allW + g0 + toW + g1 + keyW
+  const L0 = -lineW / 2
+  const allCx = L0 + allW / 2, toCx = L0 + allW + g0 + toW / 2, keyX0 = L0 + allW + g0 + toW + g1, keyCx = keyX0 + keyW / 2
+  const zhCy = 0, keyCy = 0                              // 墨迹中心都放在 y=0（中英文视觉对齐再微调）
+  const keyInkH = wKey.r.ink.y1 - wKey.r.ink.y0
+  wKey.u.uGrad.value = 1; wKey.u.uGradScale.value = keyW * 1.25
+  const keyPhase = (t) => -(t - 13.4) * 0.55
 
   // 字标 Helabogen + 风车
   const WM = 150
@@ -163,16 +72,13 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
   const markSize = markInk / (1 - 2 * mask.padFrac)
   const home = { x: LX + markInk / 2, y: LY }
 
-  // —— 采样粒子起点 / 终点 ——
+  // —— 采样粒子起点（关键词像素）/ 终点（字标像素）——
   const r = rng(seed * 31 + 5)
-  const sc = document.createElement('canvas'); sc.width = 1920; sc.height = 1080
-  const sg = sc.getContext('2d')
-  drawFlood(sg, words, 99, null)
-  sg.font = `300 ${SMALL}px ${FONT_ZH}`; sg.fillStyle = '#fff'; sg.textAlign = 'center'; sg.textBaseline = 'middle'
-  sg.fillText('全部交给', 960, 540 + SMALL * 0.06)
-  const sd = sg.getImageData(0, 0, 1920, 1080).data
+  const kc = wKey.r.canvas, kk = wKey.r.k
+  const kd = kc.getContext('2d').getImageData(0, 0, kc.width, kc.height).data
   const cand = []
-  for (let i = 0, p = 0; i < sd.length; i += 4, p++) if (sd[i + 3] > 90) cand.push(p)
+  for (let i = 0, q = 0; i < kd.length; i += 4, q++) if (kd[i + 3] > 90) cand.push(q)
+  const keyLeft = keyCx - (wKey.r.ink.x0 + wKey.r.ink.x1) / 2, keyTop = keyCy + (wKey.r.ink.y0 + wKey.r.ink.y1) / 2
   const tdata = wmR.canvas.getContext('2d').getImageData(0, 0, wmR.canvas.width, wmR.canvas.height)
   const tc = []
   for (let i = 0, p = 0; i < tdata.data.length; i += 4, p++) if (tdata.data[i + 3] > 140) tc.push(p)
@@ -180,22 +86,22 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
   const [s0, s1] = P.shatter, [a0, a1] = P.assemble, dA = 0.4
   for (let i = 0; i < n; i++) {
     const p = cand[Math.floor(r() * cand.length)]
-    const cx = (p % 1920) + r(), cy = Math.floor(p / 1920) + r()
-    const x = cx - 960, y = 540 - cy
+    const x = keyLeft + (p % kc.width + r()) / kk, y = keyTop - (Math.floor(p / kc.width) + r()) / kk
     start[i * 3] = x; start[i * 3 + 1] = y
-    start[i * 3 + 2] = s0 + (1 - cx / 1920) * (s1 - s0 - 0.06) + r() * 0.06
-    const kind = r() < 0.5 ? 1 : 0
+    start[i * 3 + 2] = s0 + (1 - (x - keyX0) / keyW) * (s1 - s0 - 0.04) + r() * 0.04
+    const kind = r() < 0.55 ? 1 : 0
     const q = tc[Math.floor(r() * tc.length)]
     const qx = (q % wmR.canvas.width + r()) / wmR.k, qy = (Math.floor(q / wmR.canvas.width) + r()) / wmR.k
     const tx = wmLeft + qx, ty = wmTop - qy
     target[i * 4] = tx; target[i * 4 + 1] = ty; target[i * 4 + 3] = kind
-    target[i * 4 + 2] = kind ? a0 + clamp((tx - X0) / (X1 - X0)) * (a1 - dA - a0 - 0.05) + r() * 0.05 : lerp(14.3, 14.75, r())
+    target[i * 4 + 2] = kind ? a0 + clamp((tx - X0) / (X1 - X0)) * (a1 - dA - a0 - 0.05) + r() * 0.05 : lerp(14.5, 14.9, r())
     rand[i * 4] = r(); rand[i * 4 + 1] = r(); rand[i * 4 + 2] = r(); rand[i * 4 + 3] = r()
   }
   target.rand = rand
   const parts = createParticles({ n, start, target, scale })
   parts.uniforms.uAssDur.value = dA
   parts.uniforms.uGradScale.value = gradScale
+  parts.uniforms.uKeyScale.value = keyW * 1.25
   parts.uniforms.uBand.value.set(textCx + 160, LY)
 
   // —— 时间函数 ——
@@ -204,9 +110,9 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
   const showX = (t) => X0 + (t - (a0 + dA * 0.97)) / (a1 - dA - a0 - 0.05) * (X1 - X0)
   const frontX = (t) => X0 + (t - (a0 + dA * 0.8)) / (a1 - dA - a0 - 0.05) * (X1 - X0)
   const [h0, h1] = P.markHome
-  const W0 = 9
+  const W0 = 4.5
   const spin = (t) => t >= h1 ? 0 : t >= h0 ? -W0 * (h1 - t) * (h1 - t) / (2 * (h1 - h0)) : -W0 * ((h1 - h0) / 2 + (h0 - t))
-  const fly = (t) => ({ x: frontX(t) + markInk * 0.9, y: LY + cap * 0.12 * Math.sin((t - 14.55) * 8) })
+  const fly = (t) => ({ x: frontX(t) + markInk * 0.75, y: LY + cap * 0.95 + cap * 0.12 * Math.sin((t - 14.55) * 8) })   // 在拼字前沿的右上方带路
   const millAt = (t) => {
     const alpha = sstep(14.5, 14.66, t)
     let x, y
@@ -222,47 +128,63 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
     return { x, y, angle: spin(t), size: sz, alpha }
   }
   const focus = (t) => {
-    const fv = D + 300
-    if (t < 14.1) return D
-    if (t < 14.4) return lerp(D, fv, smooth(inv(14.1, 14.4, t)))
-    return lerp(fv, D, smooth(inv(14.55, 15.0, t)))
+    const fv = D - 380                        // 漩涡期间对焦在带子中段，最近处的粒子化成光斑
+    if (t < 14.05) return D
+    if (t < 14.3) return lerp(D, fv, smooth(inv(14.05, 14.3, t)))
+    return lerp(fv, D, smooth(inv(14.5, 14.95, t)))
   }
   const gray = (t) => smooth(inv(P.gray[0], P.gray[1], t))
-  const eraseX = (t) => 1920 * (1 - (t - s0) / (s1 - s0 - 0.06))     // 碎裂前沿（canvas x），x 右侧已经碎掉
+  const eraseX = (t) => keyX0 + keyW * (1 - (t - s0) / (s1 - s0 - 0.04))   // 碎裂前沿（屏幕 x），右侧已经碎掉
 
   function render(t) {
     const R = stage.renderer
     R.setRenderTarget(null)
     const L = light(t)
-    // 1. 纸页卷走
+    // 1. 整页纸翻飞离场
     if (t < P.curl[1]) {
-      bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, curl.rt)
-      draw(stage, prevText.mesh, stage.ortho, curl.rt)
+      bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, page.rt)
+      draw(stage, prevText.mesh, stage.ortho, page.rt)
       bg.set(t, 0); draw(stage, bg.mesh)
-      const k = easeInCubic(inv(P.curl[0], P.curl[1], t)) * 0.85 + inv(P.curl[0], P.curl[1], t) * 0.15
-      curl.u.uLine.value = lerp(1110, -1150 - Math.PI * 210, k)
-      draw(stage, curl.mesh, stage.persp)
+      const k = inv(P.curl[0], P.curl[1], t), e = k * k
+      const u = page.u
+      u.uPush.value = 120 * e
+      u.uYaw.value = 0.22 * k + 0.55 * Math.pow(k, 2.4)
+      u.uRoll.value = 0.30 * e
+      u.uBend.value = 300 * e
+      u.uShift.value.set(-30 * e, -50 * e)
+      draw(stage, page.mesh, stage.persp)
       return
     }
     bg.set(t, L); draw(stage, bg.mesh)
-    // 2. 「全部交给」
-    if (t < P.shatter[1] + 0.05) {
-      const ks = easeInOutCubic(inv(P.shrink[0], P.shrink[1], t))
-      allTo.place(0, 0, lerp(1, SMALL / BIG, ks))
-      allTo.u.uGrad.value = 1 - ks
-      allTo.u.uGlow.value = 0.55 * (1 - ks)
-      allTo.u.uGradPhase.value = -(t - 12.4) * 0.9
-      allTo.u.uBlur.value = 3.2 * (1 - sstep(12.4, 12.58, t)) + ks * 0.0
-      allTo.u.uOpacity.value = sstep(12.4, 12.52, t)
-      allTo.u.uCutX.value = eraseX(t) - 960
-      draw(stage, allTo.mesh)
-    }
-    // 3. 满屏的词
-    if (t >= P.flood[0] && t < P.shatter[1] + 0.05) {
-      fg.setTransform(scale, 0, 0, scale, 0, 0)
-      drawFlood(fg, words, t, t >= s0 ? eraseX(t) : null)
-      floodTex.needsUpdate = true
-      draw(stage, floodMesh)
+    // 2. 一行字
+    if (t < 14.45) {
+      const [b0, b1] = P.bigText, [k0, k1] = P.shrink
+      const ks = easeInOutCubic(inv(k0, k1, t))
+      const dim = lerp(1, 0.42, sstep(13.92, 14.1, t)) * (1 - sstep(14.18, 14.42, t))   // 关键词碎开后整行压暗，漩涡扫进来时淡出
+      const blurOut = 2.5 * sstep(14.15, 14.42, t)
+      // 整行位置：「全部」先单独居中，「交给」出现前滑到最终版面
+      const slide = easeOutCubic(inv(13.1, 13.32, t))
+      const dx = lerp(-allCx, 0, slide)
+      wAll.place(lerp(0, allCx, ks) + dx * ks, zhCy, lerp(1, SMALL / BIG, ks))
+      wAll.u.uGrad.value = 1 - sstep(b1 - 0.05, k1 + 0.04, t)
+      wAll.u.uGlow.value = 0.5 * (1 - sstep(b1 - 0.1, k1, t))
+      wAll.u.uGradPhase.value = -(t - b0) * 0.95
+      wAll.u.uBlur.value = 3.0 * (1 - sstep(b0, b0 + 0.2, t)) + blurOut
+      wAll.u.uOpacity.value = sstep(b0, b0 + 0.12, t) * dim
+      draw(stage, wAll.mesh)
+      const pop = (sp, t0, x, y) => {
+        if (t < t0) return
+        const a = sstep(t0, t0 + 0.16, t)
+        sp.place(x + dx - 0 * a, y)
+        sp.u.uBlur.value = 2.2 * (1 - a) + blurOut
+        sp.u.uOpacity.value = a * dim
+        draw(stage, sp.mesh)
+      }
+      pop(wTo, P.words[0], toCx, zhCy)
+      wKey.u.uGradPhase.value = keyPhase(t)
+      wKey.u.uCutX.value = t >= s0 ? eraseX(t) : 1e5
+      wKey.u.uCutSoft.value = 10
+      if (t < s1 + 0.05) pop(wKey, P.words[1], keyCx, keyCy)
     }
     // 4. 粒子
     if (t >= P.shatter[0] && t < P.assemble[1] + 0.3) {
@@ -270,6 +192,7 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
       u.uLight.value = L
       u.uFocus.value = focus(t)
       u.uGradPhase.value = gradPhase(t)
+      u.uKeyPhase.value = keyPhase(t)
       parts.render(stage, t, { sub, shutter: SHUTTER })
     }
     // 5. 字标 + 风车
@@ -286,9 +209,9 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
       const mp = millAt(t)
       // 带路时固定成朱砂色（不让渐变里的墨色带扫到它身上），回到锁定位后跟字标渐变
       mill.u.uGradPhase.value = lerp(mp.x / gradScale - 0.04, gradPhase(t), smooth(inv(h0, h1, t)))
-      mill.update(millAt, t, SHUTTER)
+      mill.update(millAt, t, SHUTTER * 0.5)   // 带路时运动模糊收一半
       draw(stage, mill.mesh)
     }
   }
-  return { render, hela, words, wmR, lockup: { LX, LY, cap, markInk, home, X0, X1 } }
+  return { render, hela, wmR, lockup: { LX, LY, cap, markInk, home, X0, X1 } }
 }

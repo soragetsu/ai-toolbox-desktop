@@ -8,7 +8,7 @@ const fs = require('fs')
 const { startServer } = require('./server.js')
 
 function parseArgs() {
-  const a = { from: 12, to: 20, fps: 60, scale: 1, n: 12000, out: '', outdir: path.join(__dirname, 'out'), stills: '', crf: 14,
+  const a = { from: 12, to: 20, fps: 60, scale: 1, n: 6000, out: '', outdir: path.join(__dirname, 'out'), stills: '', crf: 14,
     audio: path.join(__dirname, 'ref', 'music.m4a'), chrome: process.env.CHROME_PATH || '', workers: 1, format: 'jpeg', gpu: false }
   const v = process.argv.slice(2)
   for (let i = 0; i < v.length; i++) {

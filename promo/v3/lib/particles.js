@@ -1,8 +1,9 @@
 // GPU 粒子：每颗粒子的位置是时间 t 的解析函数（不积分、无状态 → __seek 任意时刻结果完全一样）
 //
 // 一颗粒子的一生：
-//   t < tb        停在起点（词的字形像素）上，不可见（此时画的是文字本身）
-//   tb 之后       碎开：先往左上甩，再被卷进一个倾斜的大圆盘漩涡（差速旋转 + 湍流），离镜头近的变成大光斑
+//   t < tb        停在起点（关键词 Helabogen 的字形像素）上，不可见（此时画的是文字本身）
+//   tb 之后       碎开：一小部分粒子被风往左上吹成一缕；漩涡开始后全部粒子在一条倾斜圆环上的窄带里
+//                 （7 股细带、差速旋转 + 湍流）从左下前景扫进来，极少数贴近镜头的化成大光斑
 //   ta 之后       （有目标的）从左侧滑进目标点（Helabogen 字形像素），到位后淡出交给清晰字标
 //                 （无目标的）在漩涡里散开淡出
 //
@@ -21,7 +22,7 @@ uniform sampler2D texS, texT, texR;
 uniform float uTimes[9];
 uniform float uOmega, uTilt, uAssDur;
 uniform vec3 uC;
-uniform vec2 uCollapse, uBand, uBandSize;
+uniform vec2 uCollapse, uBand, uBandSize, uVortex;
 uniform int uTexW, uTexH;
 vec3 turb(vec3 p) {
   return vec3(sin(p.y * 1.7 + p.z) + sin(p.z * 2.3 + p.x * 1.3),
@@ -32,25 +33,31 @@ vec3 turb(vec3 p) {
 vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
   float tb = S.z, ta = T.z;
   float u = max(t - tb, 0.0);
-  alpha = smoothstep(tb, tb + 0.02, t);
-  // —— 漩涡：倾斜圆盘上的差速旋转 ——
-  vec2 rel = S.xy - uC.xy;
-  float r0 = length(rel), th0 = atan(rel.y, rel.x);
-  float Rb = mix(220.0, 1550.0, pow(R.x, 0.8));
-  float k = smoothstep(0.0, 0.75, u);
-  float r = mix(r0, Rb, k);
-  float om = uOmega * pow(520.0 / Rb, 0.6) * (0.85 + 0.3 * R.y);
-  float ang = th0 + om * (u - 0.18 * (1.0 - exp(-u / 0.18)));     // 逆时针
-  float h = ((R.w - 0.5) * 140.0 + sin(ang * 2.0 + R.y * 6.283) * 60.0) * k;
-  vec3 lp = vec3(r * cos(ang), r * sin(ang), h);
-  float tl = uTilt * k, cs = cos(tl), sn = sin(tl);
-  vec3 W = vec3(lp.x, lp.y * cs - lp.z * sn, -lp.y * sn + lp.z * cs);   // 圆盘下半部分朝镜头
-  W += vec3(uC.xy, uC.z * k);
-  // 碎开：整体往左上甩 + 每颗各自炸开一点，字形马上散成点
-  float kick = u * exp(-u / 0.2);
-  W.xy += vec2(-1.0, 0.45) * 2200.0 * kick * (0.4 + R.z);
-  W += (vec3(R.z, R.w, R.x) - 0.5) * 1600.0 * kick * (0.5 + R.y);
-  W += turb(W * 0.0023 + vec3(0.0, 0.0, t * 0.7 + R.y)) * 55.0 * k;
+  alpha = smoothstep(tb, tb + 0.03, t);
+  bool bokeh = R.w > 0.985;                    // 极少数贴近镜头的大虚化光斑
+  // —— 碎开：从关键词上剥落，被风往左上吹成一缕 ——
+  vec3 W = vec3(S.xy, 0.0);
+  W.xy += vec2(-1.0, 0.62) * (380.0 * u + 1500.0 * u * u) * (0.55 + R.y);
+  W += (vec3(R.z, R.w, R.x) - 0.5) * vec3(90.0, 70.0, 160.0) * u * (0.6 + R.y);
+  // —— 漩涡：一条倾斜圆环上的窄带，从左下前景扫进来，差速旋转把它拉长 ——
+  float kV = smoothstep(uVortex.x + R.x * 0.10, uVortex.y + R.x * 0.10, t);
+  if (kV > 0.0) {
+    vec2 rel = S.xy - uC.xy;
+    float sb = floor(R.x * 7.0);                // 7 股细带，股与股之间留空隙 → 有疏有密，不是均匀一片
+    float Rb = mix(620.0, 1500.0, (sb + 0.5 + (fract(R.x * 7.0) - 0.5) * 0.45) / 7.0);
+    float tv = max(t - uVortex.x, 0.0);
+    float om = uOmega * pow(1000.0 / Rb, 0.8) * (0.9 + 0.2 * R.y);
+    bool wisp = R.z < 0.22;                     // 剥落那一缕里的粒子：从关键词飞进环里；其余粒子直接沿环从画外扫进来
+    float ang = -2.45 + sb * 0.17 + (R.y - 0.5) * 1.5 + 0.12 * sin(R.y * 31.0) + (R.z - 0.5) * 0.4 + om * tv - (wisp ? 0.0 : (1.0 - kV) * 1.1);
+    float h = (R.w - 0.5) * 220.0 + sin(ang * 3.0 + R.z * 6.283) * 70.0;
+    vec3 lp = vec3(Rb * cos(ang), Rb * sin(ang), h);
+    float cs = cos(uTilt), sn = sin(uTilt);
+    vec3 V = vec3(lp.x, lp.y * cs - lp.z * sn, -lp.y * sn + lp.z * cs) + uC;
+    V += turb(V * 0.0025 + vec3(0.0, 0.0, t * 0.8 + R.y)) * 36.0;
+    if (bokeh) V += vec3((R.y - 0.5) * 900.0, (R.z - 0.5) * 500.0, 520.0 + R.x * 250.0);
+    W = wisp ? mix(W, V, kV) : V;
+    if (!wisp) alpha *= smoothstep(0.0, 0.5, kV);
+  } else if (R.z >= 0.22) alpha = 0.0;
   // —— 漩涡收成一条横带（字标右侧往右漂），为拼字做准备 ——
   float cB = smoothstep(uCollapse.x, uCollapse.y, t) * (S.w > 0.5 ? 1.0 : 0.55);
   if (cB > 0.0) {
@@ -94,7 +101,7 @@ attribute vec4 aR;     // 随机数
 attribute float aK;    // 1 = 有目标，0 = 散掉
 uniform sampler2D texP;
 uniform int uBlk, uTexH;
-uniform float uT, uWeight, uLight, uFocus, uCoc, uCocMax, uMinR, uSize, uAssDur, uGradScale, uGradPhase, uOpacity, uD;
+uniform float uT, uWeight, uLight, uFocus, uCoc, uCocMax, uMinR, uSize, uAssDur, uGradScale, uGradPhase, uOpacity, uD, uKeyScale, uKeyPhase;
 uniform vec2 uHalf;
 varying vec3 vCol; varying float vA; varying vec2 vLocal; varying float vHalfL; varying float vR; varying float vBokeh;
 
@@ -104,13 +111,16 @@ void main() {
   vec4 p1 = texelFetch(texP, ivec2(pc.x, pc.y + (uBlk + 1) * uTexH), 0);
   vec3 w0 = p0.xyz, w1 = p1.xyz;
   float alpha = 0.5 * (p0.w + p1.w);
+  float drift = smoothstep(14.02, 14.3, uT);          // 刚剥落时是一缕细碎的点，漩涡扫进来后才完整显现
+  alpha *= mix(aR.z < 0.22 ? 0.55 : 0.0, 1.0, drift);   // 只有一小部分粒子组成剥落的那一缕
   mat4 vp = projectionMatrix * viewMatrix;
   vec4 c0 = vp * vec4(w0, 1.0), c1 = vp * vec4(w1, 1.0);
   if (c0.w < 60.0 || c1.w < 60.0 || alpha < 0.002) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   vec2 s0 = c0.xy / c0.w * uHalf, s1 = c1.xy / c1.w * uHalf;
   float dist = 0.5 * (c0.w + c1.w);
-  float base = uSize * (0.75 + 0.9 * aR.z + 2.8 * pow(aR.z, 10.0)) * (uD / dist);
-  float coc = min(uCoc * abs(dist - uFocus) / dist, uCocMax);
+  float base = uSize * mix(0.55, 1.0, drift) * (0.75 + 0.9 * aR.z + 2.8 * pow(aR.z, 10.0)) * (uD / dist);
+  bool bokeh = aR.w > 0.985;
+  float coc = min(uCoc * abs(dist - uFocus) / dist, bokeh ? 70.0 : uCocMax);
   float rad = max(base, uMinR) + coc;
   alpha *= smoothstep(300.0, 700.0, dist);          // 贴到镜头上的直接淡掉
   vec2 d = s1 - s0; float L = length(d);
@@ -123,15 +133,19 @@ void main() {
   float streak = (2.0 * rad) / (2.0 * rad + L);
   vA = alpha * energy * streak * uOpacity * (0.6 + 0.4 * aR.y);
   vA = max(vA, alpha * uOpacity * 0.05 * smoothstep(3.0, 10.0, coc));
+  if (bokeh) vA = alpha * uOpacity * 0.16 * smoothstep(10.0, 40.0, coc);
   // 颜色：碎开瞬间是字的米白 → 漩涡里随机取品牌色 → 归位时变成字标渐变
   float tb = aS.z, ta = aT.z;
-  float pick = fract(aR.y * 7.31 + aR.x * 3.17);
-  // 明度拉开：朱砂 / 珊瑚 / 琥珀 / 米白高光（宣底时换成墨）/ 深砖红
-  vec3 vc = pick < 0.26 ? mix(vec3(0.86, 0.33, 0.24), C_CIN, uLight) : pick < 0.46 ? C_COR : pick < 0.62 ? C_AMB
-          : pick < 0.86 ? mix(C_CREAM, C_INK, uLight) : mix(vec3(0.50, 0.16, 0.13), vec3(0.45, 0.13, 0.10), uLight);
-  vc *= 0.85 + 0.3 * fract(pick * 13.7);
-  vec3 col = mix(C_CREAM, vc, smoothstep(0.0, 0.08, uT - tb));
-  if (aK > 0.5) col = mix(col, brandGrad(aT.x / uGradScale - uGradPhase, uLight), smoothstep(ta, ta + uAssDur * 0.8, uT));
+  float pick = fract(floor(aR.x * 7.0) * 0.618 + aR.y * 0.42 + aR.z * 0.12);   // 同一股带子颜色相近，成片的冷 / 暖
+  // 冷暖对比（参考原片约六成冷色）：朱砂 / 珊瑚 / 琥珀 + 灰蓝 / 青；宣底时整体压深一点
+  vec3 vc = pick < 0.18 ? mix(vec3(0.90, 0.36, 0.26), C_CIN, uLight)
+          : pick < 0.36 ? mix(vec3(0.96, 0.50, 0.38), C_COR, uLight)
+          : pick < 0.47 ? mix(vec3(0.95, 0.66, 0.30), C_AMB, uLight)
+          : pick < 0.78 ? mix(vec3(0.50, 0.60, 0.80), vec3(0.32, 0.42, 0.62), uLight)
+          :               mix(vec3(0.38, 0.76, 0.82), vec3(0.15, 0.50, 0.60), uLight);
+  vc *= 0.88 + 0.24 * fract(pick * 13.7);
+  vec3 col = mix(brandGradW(aS.x / uKeyScale - uKeyPhase, 0.0), vc, smoothstep(0.02, 0.35, uT - tb));   // 先是关键词自身的渐变色
+  if (aK > 0.5) col = mix(col, brandGradW(aT.x / uGradScale - uGradPhase, uLight), smoothstep(ta, ta + uAssDur * 0.8, uT));
   vCol = col;
   gl_Position = vec4(p / uHalf, 0.0, 1.0);
 }
@@ -205,9 +219,9 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
   const cu = {
     texS: { value: dataTex(S, TW, TH) }, texT: { value: dataTex(T, TW, TH) }, texR: { value: dataTex(R, TW, TH) },
-    uTimes: { value: new Array(9).fill(0) }, uOmega: { value: 3.6 }, uTilt: { value: 1.05 }, uAssDur: { value: 0.4 },
-    uC: { value: new THREE.Vector3(0, -40, -350) }, uTexW: { value: TW }, uTexH: { value: TH },
-    uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1700, 420) },
+    uTimes: { value: new Array(9).fill(0) }, uOmega: { value: 1.45 }, uTilt: { value: 0.95 }, uAssDur: { value: 0.4 },
+    uC: { value: new THREE.Vector3(-60, 470, -560) }, uTexW: { value: TW }, uTexH: { value: TH },
+    uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uVortex: { value: new THREE.Vector2(14.02, 14.4) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1700, 420) },
   }
   const compute = new THREE.Mesh(fsGeo, new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: COMPUTE, uniforms: cu, depthTest: false, depthWrite: false }))
   compute.frustumCulled = false
@@ -215,8 +229,8 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
   const uniforms = {
     texP: { value: posRT.texture }, uBlk: { value: 0 }, uTexH: { value: TH },
     uT: { value: 0 }, uWeight: { value: 1 }, uLight: { value: 0 }, uFocus: { value: D }, uCoc: { value: 30 }, uCocMax: { value: 22 }, uMinR: { value: 0.75 },
-    uSize: { value: 2.6 }, uAssDur: cu.uAssDur, uGradScale: { value: 900 },
-    uGradPhase: { value: 0 }, uOpacity: { value: 1 }, uD: { value: D }, uHalf: { value: new THREE.Vector2(960, 540) }, uInvSub: { value: 0.25 },
+    uSize: { value: 3.3 }, uAssDur: cu.uAssDur, uGradScale: { value: 900 },
+    uGradPhase: { value: 0 }, uKeyScale: { value: 300 }, uKeyPhase: { value: 0 }, uOpacity: { value: 1 }, uD: { value: D }, uHalf: { value: new THREE.Vector2(960, 540) }, uInvSub: { value: 0.25 },
     // 运动参数（与预计算共用）
     uTilt: cu.uTilt, uOmega: cu.uOmega, uC: cu.uC, uBand: cu.uBand, uCollapse: cu.uCollapse,
   }

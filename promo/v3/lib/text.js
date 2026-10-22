@@ -61,7 +61,7 @@ uniform float uShowX, uShowSoft;   // x < uShowX 的部分才显示（从左往�
 varying vec2 vUv; varying vec2 vScr;
 void main() {
   float a = texture2D(map, vUv, uBlur).a;
-  vec3 g = brandGrad(vScr.x / uGradScale - uGradPhase, uLight);
+  vec3 g = brandGradW(vScr.x / uGradScale - uGradPhase, uLight);
   vec3 c = mix(uColor, g, uGrad);
   c = mix(c, uGrayColor, uGray);
   float glow = 0.0;

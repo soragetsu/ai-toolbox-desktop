@@ -29,7 +29,7 @@ void main() {
     a += texture2D(map, clamp(uv, 0.0, 1.0), uBlur).a * inside * uTapA[i];
   }
   a /= float(${TAPS});
-  vec3 col = mix(brandGrad(vScr.x / uGradScale - uGradPhase, uLight), uGrayColor, uGray);
+  vec3 col = mix(brandGradW(vScr.x / uGradScale - uGradPhase, uLight), uGrayColor, uGray);
   a *= uOpacity;
   gl_FragColor = vec4(col * a, a);
 }

@@ -6,7 +6,7 @@ import { createParticleScene } from '../scenes/particle.js'
 import { createU1Scene } from '../scenes/u1.js'
 import { PARTICLE as P } from './timing.js'
 
-export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
+export async function boot(canvas, { scale = 1, n = 6000, sub = 4 } = {}) {
   await loadFonts()
   const stage = createStage(canvas, scale)
   const bg = createBg()
