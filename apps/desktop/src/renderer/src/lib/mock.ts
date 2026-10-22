@@ -466,7 +466,13 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   let speech: any = {
     mode: own ? 'own' : 'cloud',
     vendor: 'volc',
-    volc: { appId: flag === 'own' ? '8273641' : '', hasKey: flag === 'own', keyMasked: flag === 'own' ? 'ak-****9f3c' : '' },
+    volc: {
+      appId: flag === 'own' ? '8273641' : '',
+      hasKey: flag === 'own',
+      keyMasked: flag === 'own' ? 'ak-****9f3c' : '',
+      hasApiKey: flag === 'own',
+      apiKeyMasked: flag === 'own' ? '394e****e4d7' : '',
+    },
     openai: { baseUrl: 'https://api.openai.com/v1', hasKey: false, keyMasked: '' },
     defaultVoice: 'zh_female_vv_uranus_bigtts',
     defaultSpeed: 1,
@@ -476,17 +482,26 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   api.speech = {
     get: async () => ({ settings: speech, encryption: true }),
     save: async (p: any) => {
-      const { accessToken, ...volc } = p?.volc ?? {}
+      const { accessToken, apiKey: volcApiKey, ...volc } = p?.volc ?? {}
       const { apiKey, ...openai } = p?.openai ?? {}
       speech = {
         ...speech, ...p,
-        volc: { ...speech.volc, ...volc, ...keyView(accessToken, speech.volc) },
+        volc: {
+          ...speech.volc, ...volc,
+          ...(accessToken !== undefined ? { hasKey: Boolean(accessToken), keyMasked: keyView(accessToken, speech.volc).keyMasked } : {}),
+          ...(volcApiKey !== undefined ? { hasApiKey: Boolean(volcApiKey), apiKeyMasked: keyView(volcApiKey, speech.volc).keyMasked } : {}),
+        },
         openai: { ...speech.openai, ...openai, ...keyView(apiKey, speech.openai) },
       }
       return speech
     },
   }
-  const configured = () => speech.mode === 'cloud' ? !off : speech.vendor === 'volc' ? speech.volc.appId && speech.volc.hasKey : speech.openai.hasKey
+  const configured = () =>
+    speech.mode === 'cloud'
+      ? !off
+      : speech.vendor === 'volc'
+        ? Boolean(speech.volc.hasApiKey || (speech.volc.appId && speech.volc.hasKey))
+        : speech.openai.hasKey
   const guard = () => {
     if (!configured()) throw new Error('未配置语音服务：请到「设置 · 剪辑 · 语音」中配置')
   }

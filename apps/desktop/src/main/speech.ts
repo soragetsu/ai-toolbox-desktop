@@ -12,7 +12,7 @@ import { sanitizeSpeech, speechOf, type SpeechPrefs, type UserSettings } from '.
  * - 渲染进程只拿到掩码，走独立 IPC speech:get / speech:save（不经 settings:set）；
  * - 插件读 ctx.settings['editor.speech'] 时拿到带解密 Key 的配置（只在主进程内存）。
  */
-type KeyName = 'volc' | 'openai'
+type KeyName = 'volc' | 'volcKey' | 'openai'
 let keys: Partial<Record<KeyName, string>> = {}
 let keysLoaded = false
 const keyFile = () => join(app.getPath('userData'), 'speech-keys.bin')
@@ -41,26 +41,31 @@ function saveKeys() {
 const getKey = (k: KeyName) => (loadKeys(), keys[k] ?? '')
 
 export interface SpeechView extends Omit<SpeechPrefs, 'volc' | 'openai'> {
-  volc: SpeechPrefs['volc'] & { hasKey: boolean; keyMasked: string }
+  volc: SpeechPrefs['volc'] & { hasKey: boolean; keyMasked: string; hasApiKey: boolean; apiKeyMasked: string }
   openai: SpeechPrefs['openai'] & { hasKey: boolean; keyMasked: string }
 }
 /** speech:save 输入：Key 字段 undefined=不修改，空串=清除 */
 export type SpeechInput = Partial<Omit<SpeechPrefs, 'volc' | 'openai'>> & {
-  volc?: Partial<SpeechPrefs['volc']> & { accessToken?: string }
+  volc?: Partial<SpeechPrefs['volc']> & { accessToken?: string; apiKey?: string }
   openai?: Partial<SpeechPrefs['openai']> & { apiKey?: string }
 }
 
 export function speechView(s: Record<string, unknown>): SpeechView {
   const p = speechOf(s)
   const v = getKey('volc'),
+    vk = getKey('volcKey'),
     o = getKey('openai')
-  return { ...p, volc: { ...p.volc, hasKey: Boolean(v), keyMasked: maskKey(v) }, openai: { ...p.openai, hasKey: Boolean(o), keyMasked: maskKey(o) } }
+  return {
+    ...p,
+    volc: { ...p.volc, hasKey: Boolean(v), keyMasked: maskKey(v), hasApiKey: Boolean(vk), apiKeyMasked: maskKey(vk) },
+    openai: { ...p.openai, hasKey: Boolean(o), keyMasked: maskKey(o) },
+  }
 }
 
 /** 插件用：带解密后的 Key */
 export function speechForPlugin(s: Record<string, unknown>) {
   const p = speechOf(s)
-  return { ...p, volc: { ...p.volc, accessToken: getKey('volc') }, openai: { ...p.openai, apiKey: getKey('openai') } }
+  return { ...p, volc: { ...p.volc, accessToken: getKey('volc'), apiKey: getKey('volcKey') }, openai: { ...p.openai, apiKey: getKey('openai') } }
 }
 
 /**
@@ -87,7 +92,7 @@ export function registerSpeechIpc(host: SpeechHost) {
       return true
     }
     loadKeys()
-    const changed = [pick(input?.volc?.accessToken, 'volc'), pick(input?.openai?.apiKey, 'openai')].some(Boolean)
+    const changed = [pick(input?.volc?.accessToken, 'volc'), pick(input?.volc?.apiKey, 'volcKey'), pick(input?.openai?.apiKey, 'openai')].some(Boolean)
     if (changed) saveKeys()
     host.update({ 'editor.speech': sanitizeSpeech(input ?? {}, host.settings()) })
     return speechView(host.settings())
