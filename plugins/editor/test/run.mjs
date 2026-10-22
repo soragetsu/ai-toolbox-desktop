@@ -15,6 +15,9 @@ import plugin, {
   planVariant, planVariants, MERGE_TAIL,
   parseCopywrite, estimateSeconds, buildCopywriteMessages,
 } from '../src/index.ts'
+import {
+  mixVoiceovers, pendingScripts, variantScript, clampVariants, scriptOfVoiceover, restoreScripts, verifyScripts, sentenceCues, scriptSummary, voiceSeconds,
+} from '../src/voiceovers.ts'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const FFPROBE = ffprobeFrom(FFMPEG)
@@ -239,6 +242,63 @@ await ok('copywrite：没有 ctx.llm 时经云端 /v1/llm/chat', async () => {
   assert.equal(sent[0].body.response_format.type, 'json_object')
   assert.equal(r.scripts.length, 1)
   assert.equal(r.model, 'deepseek-chat')
+})
+
+console.log('▶ 每个版本不同文案（voiceovers 纯函数）')
+const voR = (path, duration) => ({ path, duration, sentences: [{ text: '第一句。', start: 0, end: 1.2 }, { text: '这是比较长的第二句话需要按字数拆成两行显示。', start: 1.2, end: duration }] })
+const scriptsFx = () => [
+  { id: 'a', text: '文案一', status: 'done', result: voR('/v/1.mp3', 5) },
+  { id: 'b', text: '文案二', status: 'error', error: '失败' },
+  { id: 'c', text: '   ', status: 'idle' },
+  { id: 'd', text: '文案四', status: 'done', result: voR('/v/4.mp3', 8), cues: [{ start: 0, end: 8, text: '自定义' }] },
+  { id: 'e', text: '文案五', status: 'busy' },
+]
+await ok('voiceovers：已完成条目 → batchMix 参数，空白条目跳过，记录条目序号', () => {
+  const m = mixVoiceovers(scriptsFx())
+  assert.deepEqual(m.scripts, [0, 3])
+  assert.deepEqual(m.voiceovers.map((o) => [o.path, o.duration]), [['/v/1.mp3', 5], ['/v/4.mp3', 8]])
+  assert.deepEqual(m.voiceovers[0].cues, sentenceCues(voR('/v/1.mp3', 5)), '没有 cues 时用配音每句时间生成，与单条模式一致')
+  assert.ok(m.voiceovers[0].cues.length >= 3, '长句按字数拆行')
+  assert.deepEqual(m.voiceovers[1].cues, [{ start: 0, end: 8, text: '自定义' }], '条目自己的 cues 优先')
+  assert.ok(mixVoiceovers(scriptsFx(), false).voiceovers.every((o) => !('cues' in o)), '关闭生成字幕时不带 cues')
+  assert.equal(pendingScripts(scriptsFx()), 2, '失败 + 生成中算未完成，空白不算')
+  assert.equal(pendingScripts([]), 0)
+})
+await ok('voiceovers：版本与文案对应（轮换）、版本数不小于条数', () => {
+  assert.deepEqual([0, 1, 2, 3, 4].map((v) => variantScript(v, 2)), [0, 1, 0, 1, 0])
+  assert.equal(variantScript(3, 0), -1)
+  assert.equal(clampVariants(1, 3), 3)
+  assert.equal(clampVariants(7, 3), 7)
+  assert.equal(clampVariants(80, 3), 50)
+  assert.equal(clampVariants(1, 60), 60, '条数超过上限时仍等于条数')
+  assert.equal(clampVariants(0, 0), 1)
+  const m = mixVoiceovers(scriptsFx())
+  assert.equal(scriptOfVoiceover('/v/4.mp3', m), 3)
+  assert.equal(scriptOfVoiceover('/v/1.mp3', m), 0)
+  assert.equal(scriptOfVoiceover('/v/x.mp3', m), -1)
+  assert.equal(scriptOfVoiceover(undefined, m), -1)
+})
+await ok('voiceovers：localStorage 恢复与文件校验', async () => {
+  const r = restoreScripts(JSON.parse(JSON.stringify(scriptsFx())))
+  assert.deepEqual(r.map((s) => s.status), ['done', 'idle', 'idle', 'done', 'idle'], '失败 / 生成中回到未生成')
+  assert.ok(r[0].cues?.length, '恢复时补上字幕')
+  assert.equal(r[1].error, undefined)
+  assert.deepEqual(restoreScripts([{ id: 'x', text: 't', status: 'done' }, null, 3, { text: 'y' }]).map((s) => s.status), ['idle', 'idle'])
+  assert.ok(restoreScripts([{ text: 'y' }])[0].id, '缺 id 时补上')
+  assert.deepEqual(restoreScripts('bad'), [])
+  const v = await verifyScripts(r, async (p) => p === '/v/4.mp3')
+  assert.equal(v.lost, 1)
+  assert.deepEqual(v.items.map((s) => s.status), ['idle', 'idle', 'idle', 'done', 'idle'])
+  assert.equal(v.items[0].result, undefined)
+  assert.equal((await verifyScripts(r, async () => { throw new Error('x') })).lost, 2, '检查出错按不存在处理')
+})
+await ok('voiceovers：摘要与时长估算', () => {
+  assert.equal(scriptSummary({ title: '标题', text: '正文' }), '标题')
+  assert.equal(scriptSummary({ text: '  第一行\n第二行 ' }), '第一行 第二行')
+  assert.equal(scriptSummary({ text: 'x'.repeat(40) }, 10), `${'x'.repeat(10)}…`)
+  assert.equal(scriptSummary({ text: ' ' }), '（空文案）')
+  assert.equal(voiceSeconds(42, 1), 10)
+  assert.equal(voiceSeconds(42, 2), 5)
 })
 
 if (UNIT_ONLY) {
