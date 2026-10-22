@@ -5,7 +5,7 @@
  * 只跑不依赖 ffmpeg 的单测：pnpm --filter @toolbox/plugin-editor test -- --unit
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
@@ -455,6 +455,64 @@ function silent(file) {
     stdio: ['ignore', 'pipe', 'pipe'],
   }).toString()
   return out
+}
+
+console.log('▶ editor.thumbs')
+{
+  // 包一层 ffmpeg 记录调用次数，用来判断缓存是否命中（Windows 下改为比较缩略图修改时间）
+  const counter = join(root, 'ffmpeg-calls.log')
+  let thumbFfmpeg = FFMPEG
+  if (process.platform !== 'win32') {
+    thumbFfmpeg = join(root, 'bin', 'ffmpeg-count')
+    mkdirSync(join(root, 'bin'), { recursive: true })
+    writeFileSync(thumbFfmpeg, `#!/bin/sh\necho x >> '${counter}'\nexec '${FFMPEG.replace(/'/g, `'\\''`)}' "$@"\n`)
+    chmodSync(thumbFfmpeg, 0o755)
+  }
+  const calls = () => (existsSync(counter) ? readFileSync(counter, 'utf8').split('\n').filter(Boolean).length : 0)
+  const tctx = { ...ctx, dataDir: join(root, 'thumb-data'), settings: { ...ctx.settings, ffmpegPath: thumbFfmpeg, ffprobePath: FFPROBE } }
+  const thumbs = (i) => tool('editor.thumbs').run(i, tctx)
+  const img = join(root, 'thumb-src.png')
+  copyFileSync(p('片头 logo.png'), img)
+  writeFileSync(p('坏文件.mp4'), 'not a video')
+  const paths = [p('横屏 有声.mp4'), img, p('坏文件.mp4'), p('竖屏_无音轨.mp4'), p('不存在.mp4')]
+  let first
+  await ok('thumbs：视频截帧 / 图片缩小到 width，坏文件只影响自己', async () => {
+    first = await thumbs({ paths })
+    const it = first.items
+    assert.equal(it.length, paths.length)
+    assert.deepEqual(it.map((x) => x.path), paths)
+    for (const k of [0, 1, 3]) {
+      assert.ok(it[k].thumb && !it[k].error, `${paths[k]} 应有缩略图：${it[k].error}`)
+      assert.ok(it[k].thumb.startsWith(join(tctx.dataDir, 'thumbs')) && it[k].thumb.endsWith('.jpg'))
+      const info = await probeMedia(it[k].thumb, FFPROBE)
+      assert.equal(info.width, 160)
+    }
+    assert.equal((await probeMedia(it[1].thumb, FFPROBE)).height, 120) // 800x600 → 160x120
+    assert.ok(it[2].error && !it[2].thumb)
+    assert.ok(it[4].error && !it[4].thumb)
+    // at 超出时长取中间；宽度不同缓存键不同
+    const far = await thumbs({ paths: [p('竖屏_无音轨.mp4')], at: 100, width: 90 })
+    assert.ok(far.items[0].thumb && far.items[0].thumb !== it[3].thumb)
+    assert.equal((await probeMedia(far.items[0].thumb, FFPROBE)).width, 90)
+  })
+  await ok('thumbs：缓存命中不重复调用 ffmpeg', async () => {
+    const before = calls()
+    const mtime = statSync(first.items[0].thumb).mtimeMs
+    const again = await thumbs({ paths })
+    assert.deepEqual(again.items.map((x) => x.thumb), first.items.map((x) => x.thumb))
+    if (process.platform !== 'win32') assert.equal(calls(), before, '缓存命中不应再调用 ffmpeg（坏文件在 ffprobe 阶段就失败）')
+    assert.equal(statSync(first.items[0].thumb).mtimeMs, mtime)
+  })
+  await ok('thumbs：文件修改后重新生成', async () => {
+    ff('-f', 'lavfi', '-i', 'testsrc2=size=400x400', '-frames:v', '1', img)
+    const t = Date.now() / 1000 + 5
+    utimesSync(img, t, t)
+    const before = calls()
+    const r = await thumbs({ paths: [img] })
+    assert.ok(r.items[0].thumb && r.items[0].thumb !== first.items[1].thumb)
+    assert.equal((await probeMedia(r.items[0].thumb, FFPROBE)).height, 160)
+    if (process.platform !== 'win32') assert.equal(calls() - before, 1)
+  })
 }
 
 console.log('▶ editor.batchMix')

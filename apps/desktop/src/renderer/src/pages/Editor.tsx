@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion'
 import clsx from 'clsx'
 import {
-  AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, RefreshCw, Scissors, Sparkles, Subtitles, Trash2, X,
+  AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
 import { Button, Card, Chip, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
 import {
@@ -11,10 +11,9 @@ import {
 import { estimateAsrCredits, offsetClipCues } from '@toolbox/plugin-editor/src/speech'
 import { AUDIO_EXT, SUB_EXT, VIDEO_EXT } from '@toolbox/plugin-editor/src/ext'
 import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useScriptVoiceovers, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
+import { clipSeconds, FolderClipGrid, forgetThumbs, isUsable, Thumb, TrimInputs, type Clip, type MediaInfo } from '../components/editor-clip-grid'
 import { activeScripts, clampVariants, mixVoiceovers, pendingScripts, scriptOfVoiceover } from '@toolbox/plugin-editor/src/voiceovers'
 
-interface MediaInfo { path: string; duration: number; hasVideo: boolean; hasAudio: boolean; width: number; height: number; isImage: boolean }
-interface Clip { id: string; path: string; info?: MediaInfo; start: number; duration?: number; error?: string; cues?: Cue[]; asr?: 'busy' | 'error'; folder?: string }
 /** 字幕来源：clips=按片段识别（跟随混剪顺序）；track=整片字幕（导入 SRT / 识别指定文件 / 配音生成，可编辑）；file=ASS 原样使用 */
 type SubSource = 'clips' | 'track' | 'file'
 interface Style { id: string; name: string; desc: string; preview: { color: string; stroke?: string; bg?: string; position: 'bottom' | 'top'; bold?: boolean } }
@@ -27,7 +26,9 @@ interface ScanResult { dir: string; clips: string[]; intros: string[]; outros: s
 interface FolderState { dir: string; clips: number; bgms: number; note: string }
 const TASK = 'editor-page'
 const FOLDER_KEY = 'editor.folder'
-const PROBE_BATCH = 8
+const PROBE_BATCH = 32
+/** 探测结果先攒着，约每 300ms 刷新一次状态，避免几百个片段时整表反复重渲染 */
+const PROBE_FLUSH_MS = 300
 const dirName = (d: string) => baseName(d.replace(/[\\/]+$/, '')) || d
 const uid = () => Math.random().toString(36).slice(2, 10)
 const PICK_PRESETS = [15, 30, 60]
@@ -69,6 +70,10 @@ export function EditorPage() {
   const [lastFolder, setLastFolder] = useState<string | null>(() => { try { return localStorage.getItem(FOLDER_KEY) } catch { return null } })
   /** 每个文件夹扫描时新加入的 BGM，重新扫描时先移除 */
   const folderBgms = useRef<Record<string, string[]>>({})
+  const clipsRef = useRef(clips)
+  clipsRef.current = clips
+  const probePending = useRef(new Map<string, MediaInfo | string>())
+  const probeTimer = useRef<ReturnType<typeof setTimeout>>()
   const set = <K extends keyof Params>(k: K, v: Params[K]) => setParamsRaw((p) => { const n = { ...p, [k]: v }; localStorage.setItem('editor.params', JSON.stringify(n)); return n })
 
   useEffect(() => { window.toolbox.tools.invoke('editor.styles', {}).then((r) => setStyles(r.styles)).catch(() => {}) }, [])
@@ -80,7 +85,21 @@ export function EditorPage() {
     return c
   }
 
-  /** 片段先占位显示，再分批探测（每批一次 editor.probe，插件内并发上限 4），几百个文件也不卡 */
+  const flushProbes = useCallback(() => {
+    clearTimeout(probeTimer.current)
+    probeTimer.current = undefined
+    const got = probePending.current
+    if (!got.size) return
+    probePending.current = new Map()
+    setClips((x) => x.map((c) => {
+      const r = got.get(c.id)
+      if (r === undefined) return c
+      return typeof r === 'string' ? { ...c, error: r } : { ...c, info: r, error: r.hasVideo ? undefined : '没有画面轨' }
+    }))
+  }, [])
+  useEffect(() => () => clearTimeout(probeTimer.current), [])
+
+  /** 片段先占位显示，再分批探测（每批一次 editor.probe，插件内并发上限 4），结果攒起来定时刷新，几百个文件也不卡 */
   async function probeInto(added: Clip[]) {
     for (let k = 0; k < added.length; k += PROBE_BATCH) {
       const chunk = added.slice(k, k + PROBE_BATCH)
@@ -89,13 +108,10 @@ export function EditorPage() {
         // 整批失败时逐个重试，找出坏文件
         () => Promise.all(chunk.map((c) => window.toolbox.tools.invoke('editor.probe', { paths: [c.path] }).then((r) => r.items[0], errMsg))),
       )
-      const got = new Map(chunk.map((c, j) => [c.id, infos[j]]))
-      setClips((x) => x.map((c) => {
-        const r = got.get(c.id)
-        if (r === undefined) return c
-        return typeof r === 'string' ? { ...c, error: r } : { ...c, info: r, error: r.hasVideo ? undefined : '没有画面轨' }
-      }))
+      chunk.forEach((c, j) => probePending.current.set(c.id, infos[j]))
+      probeTimer.current ??= setTimeout(flushProbes, PROBE_FLUSH_MS)
     }
+    flushProbes()
   }
 
   async function importFiles(paths: string[]) {
@@ -128,7 +144,13 @@ export function EditorPage() {
       r = await window.toolbox.tools.invoke('editor.scanFolder', { dir, exclude: params.outDir ? [params.outDir] : undefined })
     } catch (e) { setErr(errMsg(e)); setFolderBusy(false); return }
     const notes = extraNote ? [extraNote] : []
-    const added: Clip[] = r.clips.map((path) => ({ id: uid(), path, start: 0, folder: dir }))
+    // 重新扫描同一文件夹：按路径保留排除状态、裁剪设置和已识别的字幕
+    const prevByPath = new Map(clipsRef.current.filter((x) => x.folder === dir).map((x) => [x.path, x]))
+    forgetThumbs(r.clips)
+    const added: Clip[] = r.clips.map((path) => {
+      const o = prevByPath.get(path)
+      return { id: uid(), path, start: o?.start ?? 0, duration: o?.duration, excluded: o?.excluded || undefined, cues: o?.cues, folder: dir }
+    })
     setClips((c) => [...c.filter((x) => x.folder !== dir), ...added])
     const prev = folderBgms.current[dir] ?? []
     const fresh = r.bgms.filter((b) => !bgms.includes(b) || prev.includes(b))
@@ -155,8 +177,8 @@ export function EditorPage() {
     await probeInto(added)
   }
 
-  const used = (c?: Clip) => (!c?.info ? 0 : c.info.isImage ? c.duration || params.imageSeconds : Math.max(0, Math.min(c.duration || Infinity, c.info.duration - c.start)))
-  const valid = clips.filter((c) => c.info && !c.error)
+  const used = (c?: Clip) => clipSeconds(c, params.imageSeconds)
+  const valid = useMemo(() => clips.filter(isUsable), [clips])
   const total = useMemo(() => [intro, ...valid, outro].reduce((t, c) => t + used(c), 0), [clips, intro, outro, params.imageSeconds])
   const toInput = (c: Clip) => ({ path: c.path, start: c.start || undefined, duration: c.duration || undefined })
 
@@ -169,7 +191,30 @@ export function EditorPage() {
   const hasSubs = multiSubs ? multiMix.voiceovers.some((o) => o.cues?.length) : subSource === 'clips' ? (!multiVo && clipCuesOn) : subSource === 'track' ? !!trackCues?.length : !!subtitles
   const asrTargets = valid.filter((c) => c.info && !c.info.isImage && c.info.hasAudio)
   const asrCredits = asrTargets.reduce((t, c) => t + estimateAsrCredits(used(c)), 0)
-  const updClip = (id: string, p: Partial<Clip>) => setClips((x) => x.map((y) => (y.id === id ? { ...y, ...p } : y)))
+  const updClip = useCallback((id: string, p: Partial<Clip>) => setClips((x) => x.map((y) => (y.id === id ? { ...y, ...p } : y))), [])
+  const replaceClip = useCallback((n: Clip) => setClips((x) => x.map((y) => (y.id === n.id ? n : y))), [])
+  const removeClip = useCallback((id: string) => setClips((x) => x.filter((y) => y.id !== id)), [])
+  const manualClips = useMemo(() => clips.filter((c) => !c.folder), [clips])
+  const folderGroups = useMemo(() => {
+    const m = new Map<string, Clip[]>()
+    for (const c of clips) if (c.folder) (m.get(c.folder) ?? m.set(c.folder, []).get(c.folder)!).push(c)
+    return [...m]
+  }, [clips])
+  /** 手动添加的片段拖动排序：只在它们原来的位置之间重排，文件夹素材不动 */
+  const reorderManual = useCallback((next: Clip[]) => setClips((x) => { let k = 0; return x.map((c) => (c.folder ? c : next[k++] ?? c)) }), [])
+  const patchFolder = useCallback((dir: string, ids: string[] | null, patch: (c: Clip) => Partial<Clip>) => {
+    const only = ids && new Set(ids)
+    setClips((x) => x.map((c) => (c.folder === dir && (!only || only.has(c.id)) ? { ...c, ...patch(c) } : c)))
+  }, [])
+  function removeFolder(dir: string) {
+    setClips((x) => x.filter((c) => c.folder !== dir))
+    const mine = folderBgms.current[dir] ?? []
+    setBgms((b) => b.filter((x) => !mine.includes(x)))
+    delete folderBgms.current[dir]
+    if (intro?.folder === dir) setIntro(undefined)
+    if (outro?.folder === dir) setOutro(undefined)
+    if (folder?.dir === dir) setFolder(null)
+  }
 
   async function importSubtitle(path: string) {
     setSubMsg('')
@@ -283,15 +328,18 @@ export function EditorPage() {
             <SectionTitle icon={<Film size={15} />} extra={clips.length > 0 && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={() => { setClips([]); setFolder(null) }}>清空</button>}>
               视频片段 <span className="text-xs font-normal text-zinc-500">{valid.length} 段 · 预计成片 {fmtDur(total)}</span>
             </SectionTitle>
-            {clips.length > 0 && (
-              <Reorder.Group axis="y" values={clips} onReorder={setClips} className="mb-3 space-y-2">
-                {clips.map((c, i) => (
-                  <ClipRow key={c.id} clip={c} index={i} imageSeconds={params.imageSeconds}
-                    onChange={(n) => setClips((x) => x.map((y) => (y.id === c.id ? n : y)))}
-                    onRemove={() => setClips((x) => x.filter((y) => y.id !== c.id))} onPreview={() => setPreview(c.path)} />
+            {manualClips.length > 0 && (
+              <Reorder.Group axis="y" values={manualClips} onReorder={reorderManual} className="mb-3 space-y-2">
+                {manualClips.map((c, i) => (
+                  <ClipRow key={c.id} clip={c} index={i} imageSeconds={params.imageSeconds} onChange={replaceClip} onRemove={removeClip} onPreview={setPreview} />
                 ))}
               </Reorder.Group>
             )}
+            {folderGroups.map(([d, list]) => (
+              <FolderClipGrid key={d} dir={d} clips={list} imageSeconds={params.imageSeconds} busy={folderBusy}
+                onRescan={() => scanDir(d)} onRemoveFolder={() => removeFolder(d)} onChange={replaceClip}
+                onPatchMany={(ids, patch) => patchFolder(d, ids, patch)} onPreview={setPreview} />
+            ))}
             <DropZone kind="video" onFiles={importFiles} title="选择视频片段 / 图片">
               <div className={clsx('grid place-items-center text-center', clips.length ? 'py-5' : 'py-14')}>
                 <div className="grid h-12 w-12 place-items-center rounded-2xl bg-accent/15 text-accent"><Plus className="text-brand-2" /></div>
@@ -306,7 +354,6 @@ export function EditorPage() {
               {folder ? (
                 <>
                   <span className="min-w-0 truncate text-xs text-sub" title={folder.dir}>来自：{dirName(folder.dir)} · {folder.clips} 个片段 · {folder.bgms} 首 BGM</span>
-                  <Button variant="quiet" size="sm" disabled={folderBusy} onClick={() => scanDir(folder.dir)} title="只替换上次来自该文件夹的素材，手动添加的保留"><RefreshCw size={13} />重新扫描</Button>
                 </>
               ) : lastFolder && (
                 <Button variant="quiet" size="sm" disabled={folderBusy} onClick={() => scanDir(lastFolder)} title={lastFolder}>
@@ -518,25 +565,8 @@ export function EditorPage() {
   )
 }
 
-function Thumb({ clip, className }: { clip: Clip; className?: string }) {
-  if (clip.info?.isImage) return <img src={mediaUrl(clip.path)} className={clsx('object-cover', className)} />
-  return <video src={`${mediaUrl(clip.path)}#t=${(clip.start || 0) + 0.3}`} preload="metadata" muted className={clsx('object-cover', className)} />
-}
-
-function TrimInputs({ clip, onChange, imageSeconds }: { clip: Clip; onChange: (c: Clip) => void; imageSeconds: number }) {
-  const max = clip.info?.duration ?? 0
-  const num = 'w-16 rounded-lg border border-line bg-fill px-2 py-1 text-xs tabular-nums outline-none focus:border-brand/60'
-  if (clip.info?.isImage)
-    return <label className="flex items-center gap-1.5 text-[11px] text-zinc-500">停留<input type="number" min={0.5} step={0.5} placeholder={String(imageSeconds)} value={clip.duration ?? ''} onChange={(e) => onChange({ ...clip, duration: +e.target.value || undefined })} className={num} />秒</label>
-  return (
-    <div className="flex items-center gap-2 text-[11px] text-zinc-500">
-      <label className="flex items-center gap-1">从<input type="number" min={0} max={max} step={0.1} value={clip.start} onChange={(e) => onChange({ ...clip, start: Math.min(Math.max(0, +e.target.value), Math.max(0, max - 0.1)) })} className={num} />秒</label>
-      <label className="flex items-center gap-1">取<input type="number" min={0.1} step={0.1} placeholder="全部" value={clip.duration ?? ''} onChange={(e) => onChange({ ...clip, duration: +e.target.value > 0 ? +e.target.value : undefined })} className={num} />秒</label>
-    </div>
-  )
-}
-
-function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: { clip: Clip; index: number; onChange: (c: Clip) => void; onRemove: () => void; onPreview: () => void; imageSeconds: number }) {
+/** 手动添加的片段（条目少，保留拖动排序）；回调按 id / path 传，配合 memo 只重渲染变化的行 */
+const ClipRow = memo(function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: { clip: Clip; index: number; onChange: (c: Clip) => void; onRemove: (id: string) => void; onPreview: (path: string) => void; imageSeconds: number }) {
   const ctl = useDragControls()
   const i = clip.info
   return (
@@ -544,7 +574,7 @@ function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: {
       className="flex items-center gap-3 rounded-xl border border-line bg-white/[0.03] p-2 pr-3" whileDrag={{ scale: 1.01, boxShadow: '0 8px 30px -8px rgba(139,92,246,.5)' }}>
       <button onPointerDown={(e) => ctl.start(e)} className="cursor-grab touch-none text-zinc-600 hover:text-zinc-300 active:cursor-grabbing"><GripVertical size={16} /></button>
       <span className="w-5 text-center text-xs tabular-nums text-zinc-500">{index + 1}</span>
-      <button onClick={onPreview} className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-black">
+      <button onClick={() => onPreview(clip.path)} className="relative h-14 w-20 shrink-0 overflow-hidden rounded-lg bg-black">
         {!clip.error && <Thumb clip={clip} className="h-full w-full" />}
         {i?.isImage && <ImageIcon size={12} className="absolute left-1 top-1 text-white/80" />}
       </button>
@@ -558,10 +588,10 @@ function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: {
           </div>
         )}
       </div>
-      <button onClick={onRemove} className="text-zinc-500 transition hover:text-red-400"><Trash2 size={15} /></button>
+      <button onClick={() => onRemove(clip.id)} className="text-zinc-500 transition hover:text-red-400"><Trash2 size={15} /></button>
     </Reorder.Item>
   )
-}
+})
 
 function Slot({ label, clip, onPick, onClear, onChange, imageSeconds }: { label: string; clip?: Clip; onPick: (p: string) => void; onClear: () => void; onChange: (c: Clip) => void; imageSeconds: number }) {
   if (!clip) return <DropZone kind="video" multiple={false} onFiles={(p) => onPick(p[0])} className="grid h-28 place-items-center text-xs text-zinc-400">+ {label}（视频/图片）</DropZone>
