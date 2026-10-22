@@ -41,7 +41,8 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     reply.code(status).send({ error: status >= 500 && !(err instanceof DouyinApiError) && !err.statusCode ? '服务器内部错误' : err.message, code: err.code })
   })
 
-  app.get('/health', async () => ({ ok: true }))
+  app.get('/health', async () => ({ ok: true, requireLicenseToRegister: cfg.requireLicenseToRegister }))
+  if (cfg.production && !cfg.requireLicenseToRegister) app.log.warn('REQUIRE_LICENSE_TO_REGISTER=0：注册无需卡密，任何人都可注册')
 
   // 公开接口
   app.register(async (pub) => {

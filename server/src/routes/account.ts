@@ -3,6 +3,7 @@ import { tx } from '../db'
 import { httpError, int, str } from '../http'
 import { hashPassword, signJwt, verifyPassword } from '../security'
 import { publicUser, type AppContext, type UserRow } from '../context'
+import { redeemLicense } from '../license'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const PHONE = /^1[3-9]\d{9}$/
@@ -59,14 +60,26 @@ export function accountPublicRoutes(app: FastifyInstance, ctx: AppContext) {
     const password = str(b.password, 'password', { min: 8, max: 128 })
     const machineId = str(b.machineId, 'machineId', { min: 8, max: 128 })
     const name = typeof b.deviceName === 'string' ? b.deviceName.slice(0, 64) : null
+    const code = typeof b.code === 'string' && b.code.trim() ? str(b.code, 'code', { min: 8, max: 64 }) : null
+    if (cfg.requireLicenseToRegister && !code) throw httpError(400, '注册需要卡密')
+    // 无效卡密按 IP 限流，防止脚本反复撞库
+    const fail = code ? checkFailures(`reg:${req.ip}`) : null
     const col = acc.email ? 'email' : 'phone'
     const val = acc.email ?? acc.phone
-    if (db.prepare(`SELECT 1 FROM users WHERE ${col} = ?`).get(val!)) throw httpError(409, '该账号已注册，请直接登录')
-    const r = db.prepare(`INSERT INTO users (${col}, password_hash, credits, created_at) VALUES (?, ?, 0, ?)`).run(val!, hashPassword(password), Date.now())
-    const id = Number(r.lastInsertRowid)
-    if (cfg.signupBonus > 0) ctx.billing.credit(id, cfg.signupBonus, 'bonus', '注册赠送')
-    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow
-    bindDevice(u, machineId, name)
+    const passwordHash = hashPassword(password)
+    // 建用户、兑换卡密、赠送、绑定设备在同一事务内，任何一步失败整体回滚
+    const u = tx(db, () => {
+      if (db.prepare(`SELECT 1 FROM users WHERE ${col} = ?`).get(val!)) throw httpError(409, '该账号已注册，请直接登录')
+      const r = db.prepare(`INSERT INTO users (${col}, password_hash, credits, created_at) VALUES (?, ?, 0, ?)`).run(val!, passwordHash, Date.now())
+      const id = Number(r.lastInsertRowid)
+      if (code) {
+        try { redeemLicense(ctx, id, code) } catch (e) { fail!(); throw e }
+      }
+      if (cfg.signupBonus > 0) ctx.billing.credit(id, cfg.signupBonus, 'bonus', '注册赠送')
+      const u = db.prepare('SELECT * FROM users WHERE id = ?').get(id) as unknown as UserRow
+      bindDevice(u, machineId, name)
+      return u
+    })
     return session(u, machineId)
   })
 
@@ -102,26 +115,9 @@ export function accountRoutes(app: FastifyInstance, ctx: AppContext) {
   app.route({ method: ['GET', 'POST'], url: '/v1/billing/prices', handler: async () => ({ pricing: billing.pricing }) })
 
   app.post('/v1/license/redeem', async (req) => {
-    const code = str((req.body as any)?.code, 'code', { min: 8, max: 64 }).toUpperCase().replace(/\s/g, '')
+    const code = str((req.body as any)?.code, 'code', { min: 8, max: 64 })
     const uid = req.user!.id
-    const now = Date.now()
-    const result = (() => {
-      // 原子地占用卡密：只有未兑换的才能被更新
-      const lic = db.prepare('SELECT * FROM licenses WHERE code = ?').get(code) as any
-      if (!lic) throw httpError(404, '卡密不存在')
-      if (lic.redeemed_by) throw httpError(409, '卡密已被使用')
-      if (lic.expires_at && lic.expires_at < now) throw httpError(410, '卡密已过期')
-      const r = db.prepare('UPDATE licenses SET redeemed_by = ?, redeemed_at = ? WHERE code = ? AND redeemed_by IS NULL').run(uid, now, code)
-      if (r.changes === 0) throw httpError(409, '卡密已被使用')
-      return lic as { kind: 'credits' | 'vip'; amount: number }
-    })()
-    if (result.kind === 'credits') {
-      billing.credit(uid, result.amount, 'redeem', `卡密 ${code.slice(0, 4)}****`)
-    } else {
-      const u = db.prepare('SELECT vip_until FROM users WHERE id = ?').get(uid) as { vip_until: number }
-      const base = Math.max(u.vip_until, now)
-      db.prepare('UPDATE users SET vip_until = ? WHERE id = ?').run(base + result.amount * 86400_000, uid)
-    }
+    const result = redeemLicense(ctx, uid, code)
     const u = db.prepare('SELECT * FROM users WHERE id = ?').get(uid) as unknown as UserRow
     return { kind: result.kind, amount: result.amount, user: publicUser(u, cfg) }
   })
