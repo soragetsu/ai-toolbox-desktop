@@ -23,6 +23,7 @@ import { createSpeechClient, type TtsSentence, type Voice } from './speech-clien
 import { mapLimit, scanFolder, type ScanFolderInput, type ScanFolderResult } from './folder'
 import { planVariants, type VariantPlan } from './plan'
 import { copywrite, COPY_STYLES, type CopywriteInput, type CopywriteResult } from './copywrite'
+import { makeThumbs, type ThumbsInput, type ThumbsResult } from './thumbs'
 
 export * from './ffmpeg'
 export * from './styles'
@@ -30,6 +31,7 @@ export * from './speech'
 export * from './folder'
 export { planVariant, planVariants, planKey, makeOrders, MERGE_TAIL, type PlanClip, type PlanInput, type PlanSegment, type VariantPlan } from './plan'
 export * from './copywrite'
+export * from './thumbs'
 export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
 export interface BatchMixInput {
@@ -486,6 +488,22 @@ export default definePlugin({
       },
       async run(i, ctx) {
         return copywrite(i, ctx)
+      },
+    }),
+    defineTool<ThumbsInput, ThumbsResult>({
+      name: 'editor.thumbs',
+      description: '生成素材缩略图（JPG，带缓存）：视频截一帧、图片缩小；结果与 paths 一一对应，单个失败只影响自己',
+      parameters: {
+        type: 'object',
+        properties: {
+          paths: { type: 'array', items: { type: 'string' } },
+          width: { type: 'number', default: 160, description: '缩略图宽度（像素）' },
+          at: { type: 'number', default: 0.3, description: '视频截取秒数，超出时长时取中间' },
+        },
+        required: ['paths'],
+      },
+      async run(i, ctx) {
+        return makeThumbs(i, { dataDir: ctx.dataDir, ffmpegPath: ffmpegOf(ctx), ffprobePath: ffprobeOf(ctx) })
       },
     }),
   ],

@@ -387,6 +387,8 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
       })
       return { scripts, model: '预览示例' }
     },
+    // 缩略图：返回一个 .jpg 路径，预览模式下 mediaUrl 会换成占位图
+    'editor.thumbs': async (i) => (await sleep(150), { items: (i.paths ?? []).map((path: string) => ({ path, thumb: `thumbs/${path.split(/[\\/]/).pop()}.jpg` })) }),
     'service.listKnowledge': async () => ({ docs }),
     'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
     'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },
