@@ -1,7 +1,7 @@
 import { app } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
-import { DEFAULT_SELECTION, normalizeSelection, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
+import { DEFAULT_SELECTION, migrateLlmSettings, normalizeFeatureSelections, normalizeSelection, type LlmFeatureSelections, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
 
 export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite'] as const
 export type ThemeSetting = (typeof THEMES)[number]
@@ -20,10 +20,14 @@ export interface UserSettings {
   settingsVersion: number
   /** 自定义模型提供方（不含 API Key；Key 用 safeStorage 加密保存在 userData/llm-keys.bin，见 llm.ts） */
   llmProviders: LlmProviderConfig[]
-  /** AI 助手使用的模型，默认官方云端 */
-  llmAssistant: LlmSelection
-  /** 智能客服使用的模型，默认官方云端 */
-  llmService: LlmSelection
+  /** 统一模型：所有板块默认使用，默认官方云端 */
+  llmDefault: LlmSelection
+  /** 按板块细分（见 LLM_FEATURES）；没有的键 = 跟随统一 */
+  llmFeatures: LlmFeatureSelections
+  /** 旧版 AI 助手的模型：只读，仅用于迁移到 llmDefault；不再写入，保留原值便于降级回旧版 */
+  llmAssistant?: LlmSelection
+  /** 旧版智能客服 · 获客的模型：只读，同上 */
+  llmService?: LlmSelection
   /** 外观主题：跟随系统（浅色→晨雾，深色→夜幕）或指定主题 */
   theme: ThemeSetting
   /** 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明 */
@@ -43,8 +47,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   advancedAgent: false,
   settingsVersion: SETTINGS_VERSION,
   llmProviders: [],
-  llmAssistant: { ...DEFAULT_SELECTION },
-  llmService: { ...DEFAULT_SELECTION },
+  llmDefault: { ...DEFAULT_SELECTION },
+  llmFeatures: {},
   theme: 'system',
   reduceTransparency: false,
   nativeGlass: false,
@@ -54,8 +58,9 @@ const file = () => join(app.getPath('userData'), 'settings.json')
 
 export function loadSettings(): UserSettings {
   let s: UserSettings
+  let saved: Record<string, unknown> = {}
   try {
-    const saved = JSON.parse(readFileSync(file(), 'utf8'))
+    saved = JSON.parse(readFileSync(file(), 'utf8'))
     s = { ...DEFAULT_SETTINGS, ...saved }
     if (!(Number(saved.settingsVersion) >= 2)) {
       // 旧版只有 ComfyUI；云端集群用户（cloud）保留选择，本地默认值切到 grsai，ComfyUI 仍可在设置「高级」里改回
@@ -64,10 +69,13 @@ export function loadSettings(): UserSettings {
     }
   } catch {
     s = { ...DEFAULT_SETTINGS }
+    saved = { llmDefault: s.llmDefault }
   }
   if (!Array.isArray(s.llmProviders)) s.llmProviders = []
-  s.llmAssistant = normalizeSelection(s.llmAssistant, s.llmProviders)
-  s.llmService = normalizeSelection(s.llmService, s.llmProviders)
+  // 统一模型 / 按板块细分：没有 llmDefault 的旧设置按 llmAssistant / llmService 迁移（各板块实际用的模型不变）
+  const { llmDefault, llmFeatures } = migrateLlmSettings(saved, s.llmProviders)
+  s.llmDefault = llmDefault
+  s.llmFeatures = llmFeatures
   return s
 }
 
@@ -91,8 +99,9 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (typeof patch.comfyUrl === 'string') out.comfyUrl = trimUrl(patch.comfyUrl) || DEFAULT_SETTINGS.comfyUrl
   if (typeof patch.cloudUrl === 'string') out.cloudUrl = trimUrl(patch.cloudUrl) || DEFAULT_SETTINGS.cloudUrl
   if (typeof patch.advancedAgent === 'boolean') out.advancedAgent = patch.advancedAgent
-  if (patch.llmAssistant !== undefined) out.llmAssistant = normalizeSelection(patch.llmAssistant, current.llmProviders)
-  if (patch.llmService !== undefined) out.llmService = normalizeSelection(patch.llmService, current.llmProviders)
+  // 旧字段 llmAssistant / llmService 不再接受写入
+  if (patch.llmDefault !== undefined) out.llmDefault = normalizeSelection(patch.llmDefault, current.llmProviders)
+  if (patch.llmFeatures !== undefined) out.llmFeatures = normalizeFeatureSelections(patch.llmFeatures, current.llmProviders)
   if (typeof patch.theme === 'string' && (THEMES as readonly string[]).includes(patch.theme)) out.theme = patch.theme as ThemeSetting
   if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
   if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass

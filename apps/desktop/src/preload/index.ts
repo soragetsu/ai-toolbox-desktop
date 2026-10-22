@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { authApi } from './auth'
-import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
+import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
 
-export type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
+export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
 
 export interface Settings {
@@ -15,9 +15,13 @@ export interface Settings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
   advancedAgent: boolean
-  /** AI 助手 / 智能客服使用的模型（providerId 为 cloud 表示官方云端） */
-  llmAssistant: LlmSelection
-  llmService: LlmSelection
+  /** 旧版 AI 助手 / 智能客服使用的模型：只读，已迁移到 llmDefault / llmFeatures */
+  llmAssistant?: LlmSelection
+  llmService?: LlmSelection
+  /** 统一模型：所有板块默认使用（providerId 为 cloud 表示官方云端） */
+  llmDefault: LlmSelection
+  /** 按板块细分；没有的键 = 跟随统一 */
+  llmFeatures: LlmFeatureSelections
   /** 外观主题：system 跟随系统（浅色→晨雾，深色→夜幕） */
   theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite'
   /** 减少透明度（关闭毛玻璃模糊） */
