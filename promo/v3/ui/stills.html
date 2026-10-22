@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Helabogen v3 · 界面静帧</title>
+<link rel="stylesheet" href="./theme.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: transparent; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  .persp { position: absolute; inset: 0; transform-style: preserve-3d; }
+  .persp > .rig { position: absolute; left: 0; top: 0; transform-style: preserve-3d; }
+  body.note-only #stage > :not(.hb-note) { visibility: hidden; }
+  body:not(.note-only) .hb-note { visibility: hidden; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module" src="./stills.js"></script>
+</body>
+</html>
