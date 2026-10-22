@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { authApi } from './auth'
-import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
+import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
 
-export type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
+export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
 
 export interface Settings {
@@ -15,9 +15,13 @@ export interface Settings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
   advancedAgent: boolean
-  /** AI 助手 / 智能客服使用的模型（providerId 为 cloud 表示官方云端） */
-  llmAssistant: LlmSelection
-  llmService: LlmSelection
+  /** 旧版 AI 助手 / 智能客服使用的模型：只读，已迁移到 llmDefault / llmFeatures */
+  llmAssistant?: LlmSelection
+  llmService?: LlmSelection
+  /** 统一模型：所有板块默认使用（providerId 为 cloud 表示官方云端） */
+  llmDefault: LlmSelection
+  /** 按板块细分；没有的键 = 跟随统一 */
+  llmFeatures: LlmFeatureSelections
   /** 外观主题：system 跟随系统（浅色→晨雾，深色→夜幕） */
   theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite'
   /** 减少透明度（关闭毛玻璃模糊） */
@@ -226,6 +230,8 @@ const api = {
     pathOf: (f: File) => webUtils.getPathForFile(f),
     showInFolder: (p: string) => ipcRenderer.invoke('files:showInFolder', p),
     openPath: (p: string) => ipcRenderer.invoke('files:openPath', p),
+    /** 拖入的路径是否为文件夹 */
+    isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('files:isDir', p),
     /** 本地文件 → 可在 <img>/<video> 中使用的 toolbox-media:// 地址 */
     mediaUrl: (p: string) => `toolbox-media://local/?path=${encodeURIComponent(p)}`,
   },

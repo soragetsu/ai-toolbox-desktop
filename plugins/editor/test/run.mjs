@@ -10,7 +10,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import plugin, {
   escapeFilterValue, ffprobeFrom, makeOrders, parseSrt, srtToAss, toFfmpegPath, probeMedia,
-  cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand,
+  cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand, mapLimit,
   planVariant, planVariants, MERGE_TAIL,
 } from '../src/index.ts'
 
@@ -83,6 +83,80 @@ await ok('SRT 解析 / 转 ASS', () => {
   assert.match(ass, /PlayResX: 240\nPlayResY: 427/)
   assert.match(ass, /Style: Default,Microsoft YaHei,21,.*,8,16,16,94,1/)
   assert.match(ass, /Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,\{\\b1\}你好\{\\b0\}｛x｝\\N第二行/)
+})
+
+console.log('▶ editor.scanFolder')
+const scanRoot = join(root, '素材文件夹')
+const touch = (...parts) => {
+  const f = join(scanRoot, ...parts)
+  mkdirSync(join(f, '..'), { recursive: true })
+  writeFileSync(f, '')
+  return f
+}
+const scan = (i) => tool('editor.scanFolder').run(i, ctx)
+const rel = (list, base = scanRoot) => list.map((f) => f.slice(base.length + 1).split(/[\\/]/).join('/'))
+{
+  for (const n of ['片段10.mp4', '片段2.mp4', '片段1.MOV', '片段3.JPG', '口播.mp3', '说明.txt', '字幕.srt', '.隐藏.mp4', 'Thumbs.db', 'desktop.ini'])
+    touch('约定', n)
+  touch('约定', '片头', 'a.mp4'); touch('约定', '片头', 'b.png')
+  touch('约定', 'OUTRO', '结尾.mp4')
+  touch('约定', 'Music', '轻快.mp3'); touch('约定', 'bgm', '舒缓.flac'); touch('约定', '音乐', '激昂.wav')
+  touch('约定', 'Subtitles', '整片.ass')
+  touch('约定', '.cache', 'x.mp4')
+  touch('约定', 'exports', 'mix_v1.mp4')
+  touch('约定', '我的导出', 'mix_v2.mp4')
+  touch('约定', '分组', '3.mp4'); touch('约定', '分组', '片头', '深层.mp4')
+  for (const n of ['b.mp4', 'a.webm', 'c.m4a']) touch('散放', n)
+  for (let k = 1; k <= 12; k++) touch('很多', `${k}.mp4`)
+}
+await ok('scanFolder：分类 + 子目录约定（中英文名、大小写）', async () => {
+  const base = join(scanRoot, '约定')
+  const r = await scan({ dir: base, exclude: [join(base, '我的导出')] })
+  assert.deepEqual(rel(r.intros, base), ['片头/a.mp4', '片头/b.png'])
+  assert.deepEqual(rel(r.outros, base), ['OUTRO/结尾.mp4'])
+  assert.deepEqual(rel(r.bgms, base).sort(), ['Music/轻快.mp3', 'bgm/舒缓.flac', '口播.mp3', '音乐/激昂.wav'].sort())
+  assert.deepEqual(rel(r.subtitles, base).sort(), ['Subtitles/整片.ass', '字幕.srt'].sort())
+  // 更深一层的「片头」不算约定目录，按普通片段
+  assert.ok(rel(r.clips, base).includes('分组/片头/深层.mp4'))
+  assert.equal(r.skipped, 1) // 说明.txt
+  assert.equal(r.truncated, false)
+})
+await ok('scanFolder：隐藏文件 / 系统文件 / 导出目录跳过，自然排序', async () => {
+  const base = join(scanRoot, '约定')
+  // 数据目录 exports 不在这里，用 exclude 模拟「当前设置的导出目录」
+  const r = await scan({ dir: base, exclude: [join(base, 'exports'), join(base, '我的导出')] })
+  const c = rel(r.clips, base)
+  assert.ok(!c.some((f) => /隐藏|\.cache|mix_v/.test(f)), c.join())
+  assert.deepEqual(c.filter((f) => !f.includes('/')), ['片段1.MOV', '片段2.mp4', '片段3.JPG', '片段10.mp4'])
+  const r2 = await tool('editor.scanFolder').run({ dir: base }, { ...ctx, dataDir: base })
+  assert.ok(!rel(r2.clips, base).some((f) => f.startsWith('exports/')), '数据目录 exports 总是跳过')
+})
+await ok('scanFolder：不按约定放也能用；recursive=false 不进普通子目录', async () => {
+  const r = await scan({ dir: join(scanRoot, '散放') })
+  assert.deepEqual(rel(r.clips, join(scanRoot, '散放')), ['a.webm', 'b.mp4'])
+  assert.deepEqual(rel(r.bgms, join(scanRoot, '散放')), ['c.m4a'])
+  assert.deepEqual([r.intros, r.outros], [[], []])
+  const flat = await scan({ dir: join(scanRoot, '约定'), recursive: false })
+  assert.ok(!flat.clips.some((f) => f.includes('分组')))
+  assert.equal(flat.intros.length, 2, '约定目录不受 recursive 影响')
+})
+await ok('scanFolder：上限截断 + 文件夹不存在', async () => {
+  const r = await scan({ dir: join(scanRoot, '很多'), maxFiles: 5 })
+  assert.equal(r.clips.length, 5)
+  assert.equal(r.truncated, true)
+  assert.deepEqual(rel(r.clips, join(scanRoot, '很多')), ['1.mp4', '2.mp4', '3.mp4', '4.mp4', '5.mp4'])
+  await assert.rejects(scan({ dir: join(scanRoot, '不存在') }), /文件夹不存在/)
+})
+await ok('mapLimit：并发不超过上限且保持顺序', async () => {
+  let running = 0, peak = 0
+  const r = await mapLimit(Array.from({ length: 20 }, (_, i) => i), 4, async (x) => {
+    peak = Math.max(peak, ++running)
+    await new Promise((res) => setTimeout(res, 5))
+    running--
+    return x * 2
+  })
+  assert.equal(peak, 4)
+  assert.deepEqual(r, Array.from({ length: 20 }, (_, i) => i * 2))
 })
 
 console.log('▶ 生成测试素材 →', dir)

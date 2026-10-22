@@ -37,14 +37,28 @@ export interface LlmProviderInput extends Partial<Omit<LlmProviderConfig, 'tempe
   apiKey?: string
 }
 
-/** 某个功能（AI 助手 / 智能客服）使用的模型 */
+/** 某个板块使用的模型 */
 export interface LlmSelection {
   providerId: string
   /** 留空 = 提供方的默认模型 */
   model?: string
 }
 
-export type LlmFeature = 'assistant' | 'service'
+/** 使用模型的板块；插件经 ctx.llm(feature) 调用 */
+export type LlmFeature = 'assistant' | 'service' | 'leads' | 'editor'
+
+/** 板块列表（界面与主进程共用），顺序即设置页显示顺序 */
+export const LLM_FEATURES: { id: LlmFeature; name: string; desc: string }[] = [
+  { id: 'assistant', name: 'AI 助手 · 专家团', desc: '侧栏 AI 助手与专家团对话、工具调用' },
+  { id: 'service', name: '智能客服', desc: '客服自动回复、知识库问答' },
+  { id: 'leads', name: '获客', desc: '评论意向识别、视频相关度判断、回复起草' },
+  { id: 'editor', name: '剪辑 · AI 文案', desc: '自动混剪里生成口播文案' },
+]
+
+export const isLlmFeature = (v: unknown): v is LlmFeature => LLM_FEATURES.some((f) => f.id === v)
+
+/** 按板块细分的模型；没有的键 = 跟随统一模型 */
+export type LlmFeatureSelections = Partial<Record<LlmFeature, LlmSelection>>
 export const DEFAULT_SELECTION: LlmSelection = { providerId: CLOUD_PROVIDER_ID }
 
 export interface LlmTestResult {
@@ -135,4 +149,61 @@ export function normalizeSelection(v: unknown, providers: LlmProviderConfig[]): 
   if (providerId !== CLOUD_PROVIDER_ID && !providers.some((p) => p.id === providerId)) return { ...DEFAULT_SELECTION }
   const model = typeof s.model === 'string' ? s.model.trim().slice(0, 200) : ''
   return providerId === CLOUD_PROVIDER_ID ? { providerId } : { providerId, ...(model ? { model } : {}) }
+}
+
+const providerExists = (id: string, providers: LlmProviderConfig[]) => id === CLOUD_PROVIDER_ID || providers.some((p) => p.id === id)
+
+/** 规整按板块细分：丢弃未知板块；提供方已不存在的板块回到跟随统一（删除该键） */
+export function normalizeFeatureSelections(v: unknown, providers: LlmProviderConfig[]): LlmFeatureSelections {
+  const out: LlmFeatureSelections = {}
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return out
+  for (const f of LLM_FEATURES) {
+    const sel = (v as Record<string, unknown>)[f.id] as Partial<LlmSelection> | undefined
+    if (!sel || typeof sel !== 'object' || typeof sel.providerId !== 'string' || !providerExists(sel.providerId, providers)) continue
+    out[f.id] = normalizeSelection(sel, providers)
+  }
+  return out
+}
+
+const sameSelection = (a: LlmSelection, b: LlmSelection) => a.providerId === b.providerId && (a.model ?? '') === (b.model ?? '')
+
+/**
+ * 读取统一模型 + 按板块细分；旧设置（没有 llmDefault）按旧字段迁移，保证各板块实际用的模型不变：
+ * - llmDefault = llmAssistant；
+ * - llmService 与 llmAssistant 不同时，service / leads / editor 都细分为 llmService（升级前它们都跟着 llmService 走）；
+ * - 相同时不细分，全部跟随统一。
+ */
+export function migrateLlmSettings(saved: Record<string, unknown>, providers: LlmProviderConfig[]): { llmDefault: LlmSelection; llmFeatures: LlmFeatureSelections; migrated: boolean } {
+  if (saved.llmDefault !== undefined && saved.llmDefault !== null) {
+    return { llmDefault: normalizeSelection(saved.llmDefault, providers), llmFeatures: normalizeFeatureSelections(saved.llmFeatures, providers), migrated: false }
+  }
+  // 旧版 llmTarget 遇到已删除的提供方会回到官方云端，规整后再比较与它一致
+  const assistant = normalizeSelection(saved.llmAssistant, providers)
+  const service = normalizeSelection(saved.llmService, providers)
+  const llmFeatures: LlmFeatureSelections = {}
+  if (!sameSelection(assistant, service)) for (const f of ['service', 'leads', 'editor'] as const) llmFeatures[f] = { ...service }
+  return { llmDefault: assistant, llmFeatures, migrated: true }
+}
+
+/**
+ * 解析某个板块使用的模型：细分 → 统一 → 官方云端。未知板块用统一模型；
+ * 引用的提供方已不存在时逐级回退。source 表示最终取自哪一级。
+ */
+export function resolveLlmSelection(
+  s: { llmDefault?: LlmSelection; llmFeatures?: LlmFeatureSelections },
+  feature: string,
+  providers: LlmProviderConfig[],
+): { selection: LlmSelection; source: 'feature' | 'default' | 'cloud' } {
+  const own = isLlmFeature(feature) ? s.llmFeatures?.[feature] : undefined
+  if (own && providerExists(own.providerId, providers)) return { selection: normalizeSelection(own, providers), source: 'feature' }
+  const def = s.llmDefault
+  if (def && providerExists(def.providerId, providers)) return { selection: normalizeSelection(def, providers), source: 'default' }
+  return { selection: { ...DEFAULT_SELECTION }, source: 'cloud' }
+}
+
+/** 删除提供方后：统一模型引用它时回到官方云端，细分引用它的板块回到跟随统一 */
+export function dropProviderFromSelections(s: { llmDefault: LlmSelection; llmFeatures: LlmFeatureSelections }, providerId: string) {
+  const llmFeatures: LlmFeatureSelections = {}
+  for (const [k, v] of Object.entries(s.llmFeatures) as [LlmFeature, LlmSelection][]) if (v && v.providerId !== providerId) llmFeatures[k] = v
+  return { llmDefault: s.llmDefault.providerId === providerId ? { ...DEFAULT_SELECTION } : s.llmDefault, llmFeatures }
 }

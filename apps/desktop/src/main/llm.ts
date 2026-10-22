@@ -2,7 +2,7 @@ import { app, ipcMain, net, safeStorage } from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CLOUD_DEFAULT_MODEL, CLOUD_PROVIDER_ID, CloudLlmProvider, createLlmProvider, maskKey, normalizeProviderConfig, testLlmProvider,
+  CLOUD_DEFAULT_MODEL, CLOUD_PROVIDER_ID, CloudLlmProvider, createLlmProvider, dropProviderFromSelections, maskKey, normalizeProviderConfig, resolveLlmSelection, testLlmProvider,
   type FetchLike, type LlmFeature, type LlmProviderConfig, type LlmProviderInput, type LlmProviderView, type LlmTarget, type LlmTestResult,
 } from '@toolbox/agent'
 import type { LlmCallRequest, LlmCallResult, PluginContext } from '@toolbox/plugin-sdk'
@@ -57,11 +57,11 @@ export interface LlmHost {
   ctx(): PluginContext
 }
 
-/** 解析某个功能当前使用的模型；自定义提供方被删除时回到官方云端 */
-export function llmTarget(host: LlmHost, feature: LlmFeature): LlmTarget & { label: string; custom: boolean } {
+/** 解析某个板块当前使用的模型：细分 → 统一 → 官方云端；未知板块用统一模型 */
+export function llmTarget(host: LlmHost, feature: LlmFeature | string): LlmTarget & { label: string; custom: boolean } {
   const s = host.settings()
-  const sel = feature === 'assistant' ? s.llmAssistant : s.llmService
-  const p = sel?.providerId !== CLOUD_PROVIDER_ID ? s.llmProviders.find((x) => x.id === sel?.providerId) : undefined
+  const sel = resolveLlmSelection(s, feature, s.llmProviders).selection
+  const p = sel.providerId !== CLOUD_PROVIDER_ID ? s.llmProviders.find((x) => x.id === sel.providerId) : undefined
   if (!p) return { provider: new CloudLlmProvider(host.ctx()), model: CLOUD_DEFAULT_MODEL, label: CLOUD_LABEL, custom: false }
   const model = sel.model || p.defaultModel || p.models[0] || ''
   if (!model) throw new Error(`「${p.name}」还没有配置模型，请在 设置 → 模型 中填写`)
@@ -75,9 +75,9 @@ export function llmTarget(host: LlmHost, feature: LlmFeature): LlmTarget & { lab
   }
 }
 
-/** ctx.llm 的实现：插件（客服）按功能调用所选模型，非流式 */
+/** ctx.llm 的实现：插件（客服 / 获客 / 剪辑）按板块调用所选模型，非流式 */
 export async function llmCall(host: LlmHost, feature: string, req: LlmCallRequest): Promise<LlmCallResult> {
-  const t = llmTarget(host, feature === 'assistant' ? 'assistant' : 'service')
+  const t = llmTarget(host, feature)
   const r = await t.provider.chat({
     model: t.model,
     messages: req.messages,
@@ -128,8 +128,8 @@ export function registerLlmIpc(host: LlmHost) {
     loadKeys()
     delete keys[id]
     saveKeys()
-    const reset = (sel: UserSettings['llmAssistant']) => (sel.providerId === id ? { providerId: CLOUD_PROVIDER_ID } : sel)
-    host.update({ llmProviders: s.llmProviders.filter((p) => p.id !== id), llmAssistant: reset(s.llmAssistant), llmService: reset(s.llmService) })
+    // 统一模型用到它时回到官方云端；细分用到它的板块回到跟随统一
+    host.update({ llmProviders: s.llmProviders.filter((p) => p.id !== id), ...dropProviderFromSelections(s, id) })
     return { ok: true }
   })
 

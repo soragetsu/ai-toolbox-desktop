@@ -8,7 +8,7 @@ import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
 import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
-import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig } from '@toolbox/agent/src/llm/presets'
+import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection } from '@toolbox/agent/src/llm/presets'
 import { DEFAULT_EXPERT, mergeExperts, sanitizeExpert, type Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
 
@@ -51,8 +51,9 @@ export function installMock() {
     mtime: now - (i + 1) * 3_600_000,
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
-  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false }
-  try { settings = { ...settings, ...JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}') } } catch {}
+  let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false, llmDefault: { providerId: 'cloud' }, llmFeatures: {} }
+  let savedRaw: Record<string, unknown> = { llmDefault: settings.llmDefault }
+  try { savedRaw = JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}'); settings = { ...settings, ...savedRaw } } catch {}
   const q = new URLSearchParams(location.search)
   if (q.has('native')) settings.nativeGlass = true
   // 模型提供方：预览里放一个示例（Key 只保存在内存，只返回掩码，与桌面端一致）
@@ -62,9 +63,11 @@ export function installMock() {
   const view = (p: LlmProviderConfig): LlmProviderView => ({ ...p, hasKey: !!keys[p.id], keyMasked: maskKey(keys[p.id]) })
   const persist = () => { try { localStorage.setItem('toolbox:settings', JSON.stringify(settings)) } catch {} }
   const reselect = () => {
-    settings = { ...settings, llmAssistant: normalizeSelection(settings.llmAssistant, providers), llmService: normalizeSelection(settings.llmService, providers) }
+    settings = { ...settings, llmDefault: normalizeSelection(settings.llmDefault, providers), llmFeatures: normalizeFeatureSelections(settings.llmFeatures, providers) }
     persist()
   }
+  // 与主进程一致：旧预览设置（没有 llmDefault）按 llmAssistant / llmService 迁移
+  { const m = migrateLlmSettings(savedRaw, providers); settings = { ...settings, llmDefault: m.llmDefault, llmFeatures: m.llmFeatures } }
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
   async function generate(input: any) {
@@ -294,11 +297,13 @@ export function installMock() {
       openPath: async () => '',
       // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
       mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
+      isDir: async (p: string) => !/\.\w+$/.test(p),
     },
     agentStatus: {
       get: async () => {
-        const p = providers.find((x) => x.id === settings.llmAssistant.providerId)
-        const model = p ? { provider: p.name, model: settings.llmAssistant.model || p.defaultModel || '', custom: true } : { provider: '官方云端', model: 'deepseek-chat', custom: false }
+        const sel = resolveLlmSelection(settings, 'assistant', providers).selection
+        const p = providers.find((x) => x.id === sel.providerId)
+        const model = p ? { provider: p.name, model: sel.model || p.defaultModel || '', custom: true } : { provider: '官方云端', model: 'deepseek-chat', custom: false }
         return { adapter: 'direct', mode: 'native' as const, advancedAgent: settings.advancedAgent, dshInstalled: false, model }
       },
       onChange: () => () => {},
@@ -365,6 +370,9 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
     'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
     'editor.batchMix': async () => { await sleep(600); throw new Error('浏览器预览模式无法调用 ffmpeg，请在桌面端使用') },
+    'editor.scanFolder': async (i) => (await sleep(300), {
+      dir: i.dir, clips: ['开箱', '细节', '上身'].map((n) => `${i.dir}/示例片段-${n}.mp4`), intros: [], outros: [], bgms: [`${i.dir}/BGM/示例BGM-轻快.mp3`], subtitles: [], skipped: 0, truncated: false,
+    }),
     'service.listKnowledge': async () => ({ docs }),
     'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
     'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },

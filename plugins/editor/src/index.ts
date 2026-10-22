@@ -20,11 +20,13 @@ import {
 import { parseSrt, srtToAss, SUBTITLE_STYLES, type Cue, type SubtitleStyleId } from './styles'
 import { cuesToSrt, extractAudioArgs, offsetClipCues, splitSegments } from './speech'
 import { createSpeechClient, type TtsSentence, type Voice } from './speech-client'
+import { mapLimit, scanFolder, type ScanFolderInput, type ScanFolderResult } from './folder'
 import { planVariants, type VariantPlan } from './plan'
 
 export * from './ffmpeg'
 export * from './styles'
 export * from './speech'
+export * from './folder'
 export { planVariant, planVariants, planKey, makeOrders, MERGE_TAIL, type PlanClip, type PlanInput, type PlanSegment, type VariantPlan } from './plan'
 export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
@@ -118,7 +120,8 @@ export default definePlugin({
       description: '读取视频/音频/图片的时长、分辨率、是否有音轨',
       parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } }, required: ['paths'] },
       async run(i, ctx) {
-        return { items: await Promise.all(i.paths.map((p) => probeMedia(p, ffprobeOf(ctx)))) }
+        // 几百个文件同时起 ffprobe 会卡死，限制并发
+        return { items: await mapLimit(i.paths, 4, (p) => probeMedia(p, ffprobeOf(ctx))) }
       },
     }),
     defineTool<Record<string, never>, { styles: (typeof SUBTITLE_STYLES)[SubtitleStyleId][]; ratios: typeof RATIO_SIZES }>({
@@ -442,6 +445,24 @@ export default definePlugin({
           await Promise.all([...assFiles.values()].map((f) => rm(f, { force: true })))
         }
         return { outputs: items.map((i) => i.path), items }
+      },
+    }),
+    defineTool<ScanFolderInput, ScanFolderResult>({
+      name: 'editor.scanFolder',
+      description:
+        '扫描本地素材文件夹：视频 / 图片 → 片段，音频 → BGM，.srt/.ass → 字幕；第一层子目录 片头 / 片尾 / BGM / 字幕（intro / outro / music / subtitles）自动归类，自然排序',
+      parameters: {
+        type: 'object',
+        properties: {
+          dir: { type: 'string', description: '文件夹路径' },
+          recursive: { type: 'boolean', default: true, description: '是否扫描子目录' },
+          maxFiles: { type: 'number', default: 500, description: '最多收录的文件数' },
+          exclude: { type: 'array', items: { type: 'string' }, description: '额外跳过的目录' },
+        },
+        required: ['dir'],
+      },
+      async run(i, ctx) {
+        return scanFolder({ ...i, exclude: [...(i.exclude ?? []), join(ctx.dataDir, 'exports')] })
       },
     }),
   ],
