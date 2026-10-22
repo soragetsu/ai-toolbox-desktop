@@ -81,7 +81,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .gallery div { aspect-ratio: 3/4; border-radius: 16px; box-shadow: var(--card-shadow); }
 
 /* ---------- 侧栏入口：头像叠放卡（展开动画从这里长出来） ---------- */
-.hub { position: relative; display: grid; gap: 10px; width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 18px; text-align: left; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); transition: transform .3s var(--spring), box-shadow .3s; }
+.hub { position: relative; display: grid; gap: 10px; width: 100%; padding: 12px; margin-top: auto; border-radius: 18px; text-align: left; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); transition: transform .3s var(--spring), box-shadow .3s; }
 .hub:hover { transform: translateY(-1px); }
 .hub .stack { display: flex; padding-left: 2px; }
 .hub .stack .av { width: 30px; height: 30px; box-shadow: 0 0 0 2px var(--side); transition: margin .4s var(--spring); }
@@ -268,12 +268,12 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <div class="app" id="app">
   <aside class="app-side">
     <div class="app-logo"><b>AI</b>AI 工具箱</div>
+    <div class="nav">首页</div><div class="nav on">生图</div><div class="nav">生视频</div><div class="nav">剪辑</div><div class="nav">客服</div><div class="nav">获客</div><div class="nav">设置</div>
     <button class="hub" id="hub" aria-label="打开专家团（Ctrl 或 ⌘ + K）">
       <span class="stack" id="hubStack"></span>
       <span class="hub-t"><b>专家团</b><span id="hubSub">5 位在线</span></span>
       <span class="hub-badge" id="hubBadge" hidden>0</span>
     </button>
-    <div class="nav">首页</div><div class="nav on">生图</div><div class="nav">生视频</div><div class="nav">剪辑</div><div class="nav">客服</div><div class="nav">获客</div><div class="nav">设置</div>
   </aside>
   <main class="app-main">
     <h1>生图</h1>
