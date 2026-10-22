@@ -26,7 +26,7 @@
 | `docs/expert-team-demo` | AI 助手「专家团」交互原型（纯演示，不接代码）：`demos/` | 进行中 |
 | `feat/editor-folder` | 剪辑 · F 素材文件夹扫描与导入：`plugins/editor/src/folder.ts`、`editor.scanFolder`、`editor.probe` 并发上限、`pages/Editor.tsx` 导入区；见 docs/EDITOR-FOLDER-AI-SPLIT.md | 进行中 |
 | `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 进行中 |
-| `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | 待开工（M2 界面等 C 合并） |
+| `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | 进行中（M1；M2 界面等 C 合并） |
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 待开工 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
