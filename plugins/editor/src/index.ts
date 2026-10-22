@@ -20,11 +20,15 @@ import {
 import { parseSrt, srtToAss, SUBTITLE_STYLES, type Cue, type SubtitleStyleId } from './styles'
 import { cuesToSrt, extractAudioArgs, offsetClipCues, splitSegments } from './speech'
 import { createSpeechClient, type TtsSentence, type Voice } from './speech-client'
+import { mapLimit, scanFolder, type ScanFolderInput, type ScanFolderResult } from './folder'
+import { planVariants, type VariantPlan } from './plan'
 import { copywrite, COPY_STYLES, type CopywriteInput, type CopywriteResult } from './copywrite'
 
 export * from './ffmpeg'
 export * from './styles'
 export * from './speech'
+export * from './folder'
+export { planVariant, planVariants, planKey, makeOrders, MERGE_TAIL, type PlanClip, type PlanInput, type PlanSegment, type VariantPlan } from './plan'
 export * from './copywrite'
 export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
@@ -66,15 +70,35 @@ export interface BatchMixInput {
   outDir?: string
   prefix?: string
   taskId?: string
+  /** 抽片：每个版本随机抽取片段凑够 seconds 秒（不含片头片尾）；不传 = 用全部片段 */
+  pick?: { seconds: number }
+  /** 'voiceover'：每个版本的正片长度跟随该版本配音（优先于 pick）；默认 'clips' */
+  fitTo?: 'clips' | 'voiceover'
+  /** 按版本轮换的配音，优先于 voiceover；cues 优先于 subtitleCues / subtitles，低于 clipCues */
+  voiceovers?: VoiceoverInput[]
+}
+
+export interface VoiceoverInput {
+  path: string
+  /** 秒；以实际读取的音频时长为准，读不到时才用它 */
+  duration?: number
+  /** 本条配音的字幕（时间相对正片开头） */
+  cues?: Cue[]
 }
 
 export interface MixResult {
   path: string
   cover?: string
   duration: number
+  /** 本版本用到的片段下标（同 clips） */
   order: number[]
+  /** 本版本实际用到的片段下标，按出现顺序，素材不够循环时可重复 */
+  clips?: number[]
   style?: SubtitleStyleId
   bgm?: string
+  voiceover?: string
+  /** 如「素材不够，已循环使用」 */
+  warning?: string
 }
 
 const ffmpegOf = (ctx: PluginContext) => (ctx.settings.ffmpegPath as string) ?? 'ffmpeg'
@@ -98,7 +122,8 @@ export default definePlugin({
       description: '读取视频/音频/图片的时长、分辨率、是否有音轨',
       parameters: { type: 'object', properties: { paths: { type: 'array', items: { type: 'string' } } }, required: ['paths'] },
       async run(i, ctx) {
-        return { items: await Promise.all(i.paths.map((p) => probeMedia(p, ffprobeOf(ctx)))) }
+        // 几百个文件同时起 ffprobe 会卡死，限制并发
+        return { items: await mapLimit(i.paths, 4, (p) => probeMedia(p, ffprobeOf(ctx))) }
       },
     }),
     defineTool<Record<string, never>, { styles: (typeof SUBTITLE_STYLES)[SubtitleStyleId][]; ratios: typeof RATIO_SIZES }>({
@@ -262,6 +287,23 @@ export default definePlugin({
           voiceover: { type: 'string', description: '配音音频路径（editor.tts 生成）' },
           voiceoverMode: { type: 'string', enum: ['replace', 'mix'], description: 'replace=替换原声，mix=与原声混合' },
           voiceoverVolume: { type: 'number' },
+          voiceovers: {
+            type: 'array',
+            description: '按版本轮换的配音（优先于 voiceover），每项可带自己的字幕 cues',
+            items: {
+              type: 'object',
+              properties: { path: { type: 'string' }, duration: { type: 'number' }, cues: { type: 'array', items: { type: 'object' } } },
+              required: ['path'],
+            },
+          },
+          pick: {
+            type: 'object',
+            description: '抽片：每个版本随机抽取片段凑够 seconds 秒；不传 = 用全部片段',
+            properties: { seconds: { type: 'number' } },
+            required: ['seconds'],
+          },
+          fitTo: { type: 'string', enum: ['clips', 'voiceover'], description: 'voiceover=每个版本画面长度跟随配音（优先于 pick）' },
+          seed: { type: 'number', description: '随机种子，相同参数 + 种子可复现' },
           subtitleStyle: { type: 'string', enum: Object.keys(SUBTITLE_STYLES) },
           subtitleStyles: { type: 'array', items: { type: 'string', enum: Object.keys(SUBTITLE_STYLES) }, description: '按版本轮换的样式' },
           ratio: { type: 'string', enum: Object.keys(RATIO_SIZES), default: '9:16' },
@@ -285,7 +327,34 @@ export default definePlugin({
         const outDir = input.outDir ?? join(ctx.dataDir, 'exports')
         await mkdir(outDir, { recursive: true })
         const n = Math.max(1, Math.min(50, Math.round(input.variants ?? 3)))
-        const orders = makeOrders(clips.length, n, input.keepFirstOrder ?? true, input.seed ?? Date.now())
+        const seed = input.seed ?? Date.now()
+        const keepFirstOrder = input.keepFirstOrder ?? true
+        // 配音：voiceovers 优先于 voiceover，按版本轮换；时长以实际音频为准
+        const vos: VoiceoverInput[] = input.voiceovers?.length ? input.voiceovers : input.voiceover ? [{ path: input.voiceover }] : []
+        const voDur = await Promise.all(
+          vos.map((o) =>
+            probeMedia(o.path, ffprobeOf(ctx))
+              .then((m) => (m.duration > 0 ? m.duration : (o.duration ?? 0)))
+              .catch((e) => {
+                if (o.duration && o.duration > 0) return o.duration
+                throw e
+              }),
+          ),
+        )
+        const fitVo = input.fitTo === 'voiceover' && vos.length > 0
+        const pickSec = input.pick && input.pick.seconds > 0 ? input.pick.seconds : undefined
+        // 每条配音各自一个目标时长；同一目标的版本一起规划以便去重
+        const plans: VariantPlan[] = new Array(n)
+        const groups = new Map<string, number[]>()
+        for (let v = 0; v < n; v++) {
+          const target = fitVo ? voDur[v % vos.length] : pickSec
+          const k = String(target ?? '')
+          groups.set(k, [...(groups.get(k) ?? []), v])
+        }
+        for (const [k, vs] of groups) {
+          const ps = planVariants({ clips, seed, keepFirstOrder, target: k ? Number(k) : undefined }, Math.max(...vs) + 1)
+          for (const v of vs) plans[v] = ps[v]
+        }
         const bgms = input.bgms?.length ? input.bgms : input.bgm ? [input.bgm] : []
         const styles = input.subtitleStyles?.length ? input.subtitleStyles : [input.subtitleStyle ?? 'classic']
         const stamp = stampOf()
@@ -302,11 +371,16 @@ export default definePlugin({
             : input.subtitles && extname(input.subtitles).toLowerCase() !== '.ass'
               ? decodeText(await readFile(input.subtitles))
               : ''
-        const subFor = async (style: SubtitleStyleId, order: number[]) => {
+        const subFor = async (style: SubtitleStyleId, seq: ResolvedClip[], plan: VariantPlan, vo?: VoiceoverInput) => {
           let srt = fixedSrt
-          if (hasClipCues) srt = cuesToSrt(offsetClipCues(input.clipCues!, clips, order))
-          else if (!srt) return input.subtitles && extname(input.subtitles).toLowerCase() === '.ass' ? input.subtitles : undefined
-          const key = `${style}|${hasClipCues ? order.join('-') : ''}`
+          let key = `${style}|`
+          if (hasClipCues) {
+            srt = cuesToSrt(offsetClipCues(plan.clips.map((k) => input.clipCues![k]), seq, seq.map((_, i) => i)))
+            key += plan.segments.map((s) => `${s.index}:${s.duration}`).join('-')
+          } else if (vo?.cues?.length) {
+            srt = cuesToSrt(vo.cues)
+            key += `vo:${vos.indexOf(vo)}`
+          } else if (!srt) return input.subtitles && extname(input.subtitles).toLowerCase() === '.ass' ? input.subtitles : undefined
           if (!assFiles.has(key)) {
             const f = join(outDir, `.${prefix}_${stamp}_${style}_${assFiles.size}.ass`)
             await writeFile(f, srtToAss(srt, style, ctx.settings.subtitleFont, size.width, size.height), 'utf8')
@@ -318,16 +392,18 @@ export default definePlugin({
         const items: MixResult[] = []
         try {
           for (let v = 0; v < n; v++) {
-            const order = orders[v]
+            const plan = plans[v]
+            const vo = vos.length ? vos[v % vos.length] : undefined
+            const seq: ResolvedClip[] = plan.segments.map((s) => ({ ...clips[s.index], duration: s.duration }))
             const spec = {
-              clips: order.map((k) => clips[k]) as ResolvedClip[],
+              clips: seq,
               intro,
               outro,
               bgm: bgms.length ? bgms[v % bgms.length] : undefined,
               bgmVolume: input.bgmVolume,
               keepOriginalAudio: input.keepOriginalAudio,
-              subtitles: await subFor(styles[v % styles.length], order),
-              voiceover: input.voiceover,
+              subtitles: await subFor(styles[v % styles.length], seq, plan, vo),
+              voiceover: vo?.path,
               voiceoverMode: input.voiceoverMode,
               voiceoverVolume: input.voiceoverVolume,
               ...size,
@@ -336,6 +412,14 @@ export default definePlugin({
               output: join(outDir, `${prefix}_${stamp}_v${v + 1}.mp4`),
             }
             const duration = totalDuration(spec)
+            const warnings: string[] = []
+            if (plan.looped) {
+              const all = clips.reduce((a, c) => a + c.duration, 0)
+              warnings.push(`素材总长 ${all.toFixed(1)} 秒不够 ${plan.duration.toFixed(1)} 秒，已循环使用`)
+            }
+            const voLen = vo ? voDur[v % vos.length] : 0
+            const mainLen = duration - (intro?.duration ?? 0) - (outro?.duration ?? 0)
+            if (vo && voLen - mainLen > 0.05) warnings.push(`配音比画面长 ${(voLen - mainLen).toFixed(1)} 秒，超出部分被截断；可打开「画面长度跟随配音」`)
             await runFfmpeg(buildMixCommand(spec), {
               ffmpegPath: ffmpeg,
               duration,
@@ -350,9 +434,12 @@ export default definePlugin({
               path: spec.output,
               cover,
               duration,
-              order,
+              order: plan.clips,
+              clips: plan.clips,
               style: spec.subtitles ? styles[v % styles.length] : undefined,
               bgm: spec.bgm,
+              voiceover: vo?.path,
+              warning: warnings.length ? warnings.join('；') : undefined,
             })
             ctx.progress(taskId, (v + 1) / n, `已导出 ${v + 1}/${n}`)
           }
@@ -360,6 +447,24 @@ export default definePlugin({
           await Promise.all([...assFiles.values()].map((f) => rm(f, { force: true })))
         }
         return { outputs: items.map((i) => i.path), items }
+      },
+    }),
+    defineTool<ScanFolderInput, ScanFolderResult>({
+      name: 'editor.scanFolder',
+      description:
+        '扫描本地素材文件夹：视频 / 图片 → 片段，音频 → BGM，.srt/.ass → 字幕；第一层子目录 片头 / 片尾 / BGM / 字幕（intro / outro / music / subtitles）自动归类，自然排序',
+      parameters: {
+        type: 'object',
+        properties: {
+          dir: { type: 'string', description: '文件夹路径' },
+          recursive: { type: 'boolean', default: true, description: '是否扫描子目录' },
+          maxFiles: { type: 'number', default: 500, description: '最多收录的文件数' },
+          exclude: { type: 'array', items: { type: 'string' }, description: '额外跳过的目录' },
+        },
+        required: ['dir'],
+      },
+      async run(i, ctx) {
+        return scanFolder({ ...i, exclude: [...(i.exclude ?? []), join(ctx.dataDir, 'exports')] })
       },
     }),
     defineTool<CopywriteInput, CopywriteResult>({
@@ -395,42 +500,4 @@ function decodeText(buf: Buffer) {
   } catch {
     return utf8
   }
-}
-
-/** 生成 n 个尽量互不相同的片段顺序（可复现的伪随机） */
-export function makeOrders(len: number, n: number, keepFirst: boolean, seed: number) {
-  const rnd = mulberry32(seed >>> 0)
-  const base = Array.from({ length: len }, (_, i) => i)
-  const seen = new Set<string>()
-  const out: number[][] = []
-  for (let v = 0; v < n; v++) {
-    let o = base
-    if (!(v === 0 && keepFirst)) {
-      for (let tries = 0; tries < 30; tries++) {
-        o = shuffle(base, rnd)
-        if (!seen.has(o.join())) break
-      }
-    }
-    seen.add(o.join())
-    out.push(o)
-  }
-  return out
-}
-
-function mulberry32(a: number) {
-  return () => {
-    a = (a + 0x6d2b79f5) | 0
-    let t = Math.imul(a ^ (a >>> 15), 1 | a)
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
-  }
-}
-
-function shuffle<T>(a: T[], rnd: () => number) {
-  const b = [...a]
-  for (let i = b.length - 1; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1))
-    ;[b[i], b[j]] = [b[j], b[i]]
-  }
-  return b
 }
