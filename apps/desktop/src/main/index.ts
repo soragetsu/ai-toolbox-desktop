@@ -68,6 +68,8 @@ function createWindow() {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+const EXE = process.platform === 'win32' ? '.exe' : ''
+
 async function initCore() {
   const cloudFetch = async (path: string, init: RequestInit = {}) => {
     // 离线体验模式：不发起任何云端请求，直接给出明确提示（插件 / 页面会把它显示为错误信息）
@@ -83,9 +85,9 @@ async function initCore() {
     // 同一个对象原地更新：插件每次读取 ctx.settings 都拿到最新设置
     settings: {
       ...userSettings,
-      // 打包后使用内置的 resources/bin/ffmpeg.exe / ffprobe.exe（见 scripts/fetch-ffmpeg.ps1）
-      ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffmpeg.exe') : 'ffmpeg',
-      ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffprobe.exe') : 'ffprobe',
+      // 打包后使用内置的 resources/bin/ffmpeg(.exe) / ffprobe(.exe)（见 scripts/fetch-ffmpeg.ps1、fetch-ffmpeg-mac.sh）
+      ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffmpeg${EXE}`) : 'ffmpeg',
+      ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffprobe${EXE}`) : 'ffprobe',
     },
     log: (...a) => console.log('[plugin]', ...a),
     progress: (taskId, value, note) => win?.webContents.send('task:progress', { taskId, value, note }),
