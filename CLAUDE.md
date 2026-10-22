@@ -19,6 +19,7 @@
 | `feat/leads-capture` | 获客浏览器 v2 · R：网络数据识别 + 诊断导出 + 选择器校准：`main/douyin-capture.ts`、`preload/douyin-view.ts`、`browser/rules.ts`、`/v1/leads/browser-rules` | 已合并（随 feat/leads-browser-v2），待真机联调 |
 | `feat/grsai-byok` | 生图 / 生视频「使用自己的 grsai Key」直连：`plugins/image`（`grsai-direct.ts` 等）、`main/grsai.ts`、设置页「生图 / 生视频 · grsai」分区（`components/GrsaiSettings.tsx`）、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
 | `feat/asset-library` | 生图 / 生视频共用素材库（全部 / 图片 / 视频）、生视频从素材库选图、文生 / 首帧 / 多图参考模式：`components/AssetLibrary.tsx`、`AssetPreview.tsx`、`pages/Image.tsx`、`pages/Video.tsx`、`plugins/image`（`video.ts`、`grsai-direct.ts`、`grsai-models.ts`）、`server/src/grsai.ts` 的生视频映射 | 进行中 |
+| `feat/assistant-sidebar-entry` | AI 助手「专家团」侧栏入口：删除旧 AI 助手侧栏面板与右下角胶囊；`components/Sidebar.tsx` 的入口卡 `assistant/ExpertEntry.tsx`、`App.tsx` 的 Shell 状态、`assistant/ExpertHall.tsx` 的大厅定位与动画；见 #21 之后的后续 | 进行中（基于 feat/assistant-experts-ui） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

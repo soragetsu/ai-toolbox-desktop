@@ -1,15 +1,14 @@
-import { PanelRight, Zap } from 'lucide-react'
+import { Zap } from 'lucide-react'
 import { TrafficLights } from './TrafficLights'
-import clsx from 'clsx'
 import { motion } from 'framer-motion'
 import { THEMES, themeSwatch, useAppearance } from '../lib/appearance'
 import { SPRING } from '../lib/motion'
 
 /**
- * 隐藏原生标题栏后的自绘标题栏：整条可拖拽（双击由系统最大化 / 还原），右侧为主题快速切换与 AI 助手开关。
+ * 隐藏原生标题栏后的自绘标题栏：整条可拖拽（双击由系统最大化 / 还原），右侧为主题快速切换。
  * 窗口控制为苹果红绿灯：主界面在侧边栏左上角；brand（登录页等没有侧边栏的场景）时放在标题栏左上角并显示 Logo。
  */
-export function TitleBar({ brand, assistant }: { brand?: boolean; assistant?: { open: boolean; toggle: () => void } }) {
+export function TitleBar({ brand }: { brand?: boolean }) {
   return (
     <div className="drag relative z-10 flex h-9 shrink-0 items-center gap-2 pl-1">
       {brand && <TrafficLights className="ml-1.5 mr-3" />}
@@ -21,12 +20,6 @@ export function TitleBar({ brand, assistant }: { brand?: boolean; assistant?: { 
       )}
       <div className="ml-auto flex items-center gap-2">
         <ThemeDots />
-        {assistant && (
-          <button title={assistant.open ? '收起 AI 助手' : '打开 AI 助手'} onClick={assistant.toggle} data-testid="toggle-assistant"
-            className={clsx('no-drag grid h-8 w-8 place-items-center rounded-[10px] transition active:scale-95', assistant.open ? 'bg-fg/[0.1] text-ink' : 'text-sub-2 hover:bg-fg/[0.07] hover:text-ink')}>
-            <PanelRight size={16} strokeWidth={1.7} />
-          </button>
-        )}
       </div>
     </div>
   )
