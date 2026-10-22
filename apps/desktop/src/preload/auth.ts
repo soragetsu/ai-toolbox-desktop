@@ -12,6 +12,8 @@ export const authApi = {
   enterOffline: (): Promise<AuthState> => ipcRenderer.invoke('auth:enterOffline'),
   login: (account: string, password: string): Promise<AccountUser> => ipcRenderer.invoke('auth:login', account, password),
   register: (account: string, password: string, code?: string): Promise<AccountUser> => ipcRenderer.invoke('auth:register', account, password, code),
+  /** 当前云端是否要求注册必须带卡密（读 /health，失败时为 false） */
+  serverInfo: (): Promise<{ requireLicenseToRegister: boolean }> => ipcRenderer.invoke('auth:serverInfo'),
   logout: (): Promise<void> => ipcRenderer.invoke('auth:logout'),
   redeem: (code: string): Promise<{ kind: 'credits' | 'vip'; amount: number; user: AccountUser }> => ipcRenderer.invoke('auth:redeem', code),
   me: (): Promise<AccountUser | null> => ipcRenderer.invoke('auth:me'),

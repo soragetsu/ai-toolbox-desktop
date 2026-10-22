@@ -23,6 +23,14 @@ export function LoginPage() {
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  /** 云端是否要求注册必填卡密：切到「注册」时查一次 /health */
+  const [licenseRequired, setLicenseRequired] = useState(false)
+
+  function switchMode(m: 'login' | 'register') {
+    setMode(m)
+    setError('')
+    if (m === 'register') window.toolbox.auth.serverInfo().then((i) => setLicenseRequired(i.requireLicenseToRegister), () => setLicenseRequired(false))
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
@@ -30,6 +38,7 @@ export function LoginPage() {
     if (mode === 'register') {
       if (password.length < 8) return setError('密码至少 8 位')
       if (password !== confirm) return setError('两次输入的密码不一致')
+      if (licenseRequired && !code.trim()) return setError('请输入卡密')
     }
     setBusy(true)
     try {
@@ -77,7 +86,7 @@ export function LoginPage() {
         <form onSubmit={submit} className="flex flex-col p-10">
           <h2 className="text-[20px] font-bold tracking-tight">{mode === 'login' ? '欢迎回来' : '创建账号'}</h2>
           <p className="mb-5 mt-1 text-xs text-sub">{mode === 'login' ? '登录后同步积分、云端生图与 AI 助手' : '注册即可领取体验积分'}</p>
-          <Segmented className="mb-5" value={mode} onChange={(m) => { setMode(m); setError('') }}
+          <Segmented className="mb-5" value={mode} onChange={switchMode}
             options={[{ value: 'login', label: '登录' }, { value: 'register', label: '注册' }]} />
 
           <div className="space-y-3">
@@ -87,7 +96,7 @@ export function LoginPage() {
               {mode === 'register' && (
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
                   {field(<Lock size={16} />, <input className={clsx(inputCls, 'pl-9')} type="password" placeholder="确认密码" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />)}
-                  {field(<Ticket size={16} />, <input className={clsx(inputCls, 'pl-9 uppercase')} placeholder="卡密（选填，注册后自动兑换）" value={code} onChange={(e) => setCode(e.target.value)} />)}
+                  {field(<Ticket size={16} />, <input className={clsx(inputCls, 'pl-9 uppercase')} placeholder={licenseRequired ? '卡密（注册必填）' : '卡密（选填，注册后自动兑换）'} value={code} onChange={(e) => setCode(e.target.value)} />)}
                 </motion.div>
               )}
             </AnimatePresence>

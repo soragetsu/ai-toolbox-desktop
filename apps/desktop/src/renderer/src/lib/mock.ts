@@ -122,6 +122,7 @@ export function installMock() {
       ledger: async () => ({ balance: user?.credits ?? 0, items: ledger }),
       onChange: (cb: any) => unsub(authSubs, cb),
       onCredits: (cb: any) => unsub(creditSubs, cb),
+      serverInfo: async () => ({ requireLicenseToRegister: false }),
     },
     update: {
       status: async () => ({ state: 'idle', version: '0.0.0-preview' }),
