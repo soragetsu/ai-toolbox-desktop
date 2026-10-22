@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, PanelRight, Play, Plus, Square } from 'lucide-react'
+import { ChevronDown, ChevronLeft, Play, Plus, Square, UserPlus } from 'lucide-react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
 import { EASE, motionSkipped } from '../../lib/motion'
@@ -8,9 +8,9 @@ import { useAccount } from '../../lib/account'
 import { AssetPreview } from '../AssetPreview'
 import { Avatar, flyAvatar } from './Avatar'
 import { Composer, type ComposerHandle } from './Composer'
-import { hostOf, useExperts } from './experts'
+import { ExpertEditor } from './ExpertEditor'
+import { snapshotExpert, withRetired, type ExpertSnapshot } from '@toolbox/agent/src/experts'
 import { Thread } from './Thread'
-import { useThreads, workingExperts } from './useThreads'
 import type { Expert, Item, ThreadId } from './types'
 
 const ROUND = 26
@@ -18,35 +18,44 @@ const greet = () => {
   const h = new Date().getHours()
   return (h < 6 ? '夜深了' : h < 11 ? '早上好' : h < 13 ? '中午好' : h < 18 ? '下午好' : '晚上好') + '，今天想做点什么？'
 }
-const clipOf = (r: DOMRect | null, H: DOMRect) => r
-  ? `inset(${r.top - H.top}px ${H.right - r.right}px ${H.bottom - r.bottom}px ${r.left - H.left}px round ${ROUND}px)`
-  : `inset(0px 0px 0px 0px round ${ROUND}px)`
+/** 裁剪起点取侧栏入口卡的位置；入口在大厅外面时夹到 0，避免负的 inset */
+const clipOf = (r: DOMRect | null, H: DOMRect) => {
+  if (!r) return `inset(0px 0px 0px 0px round ${ROUND}px)`
+  const c = (v: number) => Math.max(0, v)
+  return `inset(${c(r.top - H.top)}px ${c(H.right - r.right)}px ${c(H.bottom - r.bottom)}px ${c(r.left - H.left)}px round ${ROUND}px)`
+}
+/** 大厅只覆盖主区域：侧栏宽 224 + 主区 p-3 的 12，上下右各 12 */
+const HALL_LEFT = 236
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * AI 助手「专家团」：右下角胶囊（收起）→ 盖在主界面上的大厅（展开）。
+ * AI 助手「专家团」大厅：从侧栏入口卡展开，盖在主区域上（侧栏保持可见）。
  * 大厅左栏是专家，主区是 Grok 式群聊；点头像可看偏好提示词、@TA 或进入私聊。
+ * 会话状态由 App 提供，侧栏入口卡和大厅读的是同一份。
  */
-export function ExpertHall({ open, onOpenChange, hideCapsule, onSidePanel }: {
+export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, threads, busy, working, send, forward, reset }: {
   open: boolean
   onOpenChange(open: boolean): void
-  hideCapsule?: boolean
-  /** 切换到窄侧栏（原 AI 助手面板） */
-  onSidePanel?(): void
+  /** 侧栏入口卡：大厅从它的位置展开，收起时回到它 */
+  origin: React.RefObject<HTMLElement>
+  experts: Expert[]
+  reload(): Promise<void>
+  host?: Expert
+  threads: Record<string, Item[]>
+  busy: Record<string, boolean>
+  working: Set<string>
+  send(tid: ThreadId, text: string, mentions?: string[]): Promise<void>
+  forward(expert: string, item: Item): void
+  reset(): void
 }) {
-  const experts = useExperts()
-  const host = hostOf(experts)
-  const { threads, busy, send, forward, reset } = useThreads(host)
-  const working = useMemo(() => workingExperts(threads), [threads])
-  const anyBusy = Object.values(busy).some(Boolean)
-  const capsule = useRef<HTMLButtonElement>(null)
-  const [capRect, setCapRect] = useState<DOMRect | null>(null)
+  // 已删除的自建角色：会话还在内存里，旧消息按删除前的名字和头像显示
+  const [retired, setRetired] = useState<Record<string, ExpertSnapshot>>({})
+  const shown = useMemo(() => withRetired(experts, retired), [experts, retired])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
-        if (!open) setCapRect(capsule.current?.getBoundingClientRect() ?? null)
         onOpenChange(!open)
       }
     }
@@ -54,42 +63,32 @@ export function ExpertHall({ open, onOpenChange, hideCapsule, onSidePanel }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onOpenChange])
 
-  const host_ = experts.find((e) => e.id === host)
   return (
     <>
       <AnimatePresence>
-        {!open && !hideCapsule && (
-          <motion.button ref={capsule} key="capsule" data-testid="experts-capsule" aria-label="打开专家团（Ctrl 或 ⌘ + K）"
-            initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1, transition: { delay: 0.2, type: 'spring', stiffness: 420, damping: 28 } }} exit={{ opacity: 0, scale: 0.92, transition: { duration: 0.18 } }}
-            whileHover={{ y: -2 }}
-            onClick={() => { setCapRect(capsule.current?.getBoundingClientRect() ?? null); onOpenChange(true) }}
-            className={clsx('xp-capsule fixed bottom-[22px] right-[22px] z-40 flex h-[52px] items-center gap-2.5 rounded-[26px] pl-2 pr-4', anyBusy && 'xp-busy')}>
-            <span className="flex">
-              {experts.slice(0, 5).map((e, i) => <Avatar key={e.id} expert={e} size={32} className={clsx('xp-stack', i > 0 && '-ml-2.5')} />)}
-            </span>
-            <span className="whitespace-nowrap text-[13px] font-semibold text-ink">{anyBusy ? '专家工作中…' : '问专家团'}</span>
-            <span className="xp-kbd">⌘K</span>
-          </motion.button>
-        )}
-      </AnimatePresence>
-      <AnimatePresence>
         {open && (
-          <motion.div key="scrim" className="xp-scrim fixed inset-0 z-[39]" onClick={() => onOpenChange(false)}
+          <motion.div key="scrim" className="xp-scrim fixed bottom-0 right-0 top-0 z-[39]" style={{ left: HALL_LEFT - 12 }} onClick={() => onOpenChange(false)}
             initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { duration: 0.5, ease: EASE } }} exit={{ opacity: 0, transition: { duration: 0.4 } }} />
         )}
         {open && (
-          <Hall key="hall" experts={experts} host={host_} capRect={capRect} threads={threads} busy={busy} working={working}
-            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)} onSidePanel={onSidePanel} />
+          <Hall key="hall" experts={experts} shown={shown} reload={reload} host={host} origin={origin} threads={threads} busy={busy} working={working}
+            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)}
+            onRetire={(e) => setRetired((r) => ({ ...r, [e.id]: snapshotExpert(e) }))} />
         )}
       </AnimatePresence>
     </>
   )
 }
 
-function Hall({ experts, host, capRect, threads, busy, working, send, forward, reset, onClose, onSidePanel }: {
+function Hall({ experts, shown, reload, host, origin, threads, busy, working, send, forward, reset, onClose, onRetire }: {
   experts: Expert[]
+  /** 消息列表用：当前名单 + 已删除角色的展示信息 */
+  shown: Expert[]
+  reload(): Promise<void>
+  /** 删除自建角色前记下它的展示信息 */
+  onRetire(e: Expert): void
   host?: Expert
-  capRect: DOMRect | null
+  origin: React.RefObject<HTMLElement>
   threads: Record<string, Item[]>
   busy: Record<string, boolean>
   working: Set<string>
@@ -97,7 +96,6 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
   forward(expert: string, item: Item): void
   reset(): void
   onClose(): void
-  onSidePanel?(): void
 }) {
   const { localMode } = useAccount()
   const hall = useRef<HTMLDivElement>(null)
@@ -105,11 +103,14 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
   const body = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle>(null)
   const dmComposer = useRef<ComposerHandle>(null)
-  // 大厅是 fixed inset-3，尺寸可直接由窗口算出（首帧就要用于 clip-path 起点）
-  const [H] = useState(() => new DOMRect(12, 12, window.innerWidth - 24, window.innerHeight - 24))
+  // 大厅是 fixed，尺寸可直接由窗口算出（首帧就要用于 clip-path 起点）
+  const [H] = useState(() => new DOMRect(HALL_LEFT, 12, window.innerWidth - HALL_LEFT - 12, window.innerHeight - 24))
+  const [from] = useState(() => clipOf(origin.current?.getBoundingClientRect() ?? null, H))
   const [sensed, setSensed] = useState<string[]>([])
   const [card, setCard] = useState<{ id: string; top: number } | null>(null)
   const [dm, setDm] = useState<string | null>(null)
+  /** 角色编辑器：新建 / 复制内置（无 id）/ 编辑自建 */
+  const [editing, setEditing] = useState<Partial<Expert> | null>(null)
   const [preview, setPreview] = useState<{ paths: string[]; index: number } | null>(null)
   const [demo, setDemo] = useState(false)
   const demoRun = useRef(0)
@@ -118,13 +119,14 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
   const chatting = group.length > 0
   const dmTid = dm ? (`dm:${dm}` as ThreadId) : null
 
-  // 输入框从胶囊飞到中央
+  // 输入框从入口卡飞到中央
   useLayoutEffect(() => {
     const el = composer.current?.root()
-    if (!el || !capRect || motionSkipped()) return
+    const cap = origin.current?.getBoundingClientRect()
+    if (!el || !cap || motionSkipped()) return
     const K = el.getBoundingClientRect()
     el.animate([
-      { transform: `translate(${capRect.left - K.left}px, ${capRect.top - K.top}px) scale(${capRect.width / K.width}, ${capRect.height / K.height})`, transformOrigin: '0 0', opacity: 0.4 },
+      { transform: `translate(${cap.left - K.left}px, ${cap.top - K.top}px) scale(${cap.width / K.width}, ${cap.height / K.height})`, transformOrigin: '0 0', opacity: 0.4 },
       { transform: 'none', transformOrigin: '0 0', opacity: 1 },
     ], { duration: 620, delay: 60, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })
     composer.current?.focus()
@@ -132,14 +134,14 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || preview) return
+      if (e.key !== 'Escape' || preview || editing) return
       if (card) return setCard(null)
       if (dm) return setDm(null)
       onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [card, dm, preview, onClose])
+  }, [card, dm, preview, editing, onClose])
 
   // 新消息时跟随到底部
   const stick = useRef(true)
@@ -192,16 +194,16 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
     if (isMock() && new URLSearchParams(location.search).get('experts') === 'demo') void runDemo()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const from = clipOf(capRect, H)
   const to = `inset(0px 0px 0px 0px round ${ROUND}px)`
   return (
     <motion.section ref={hall} aria-label="专家团" data-testid="experts-hall" data-busy={busy.group ? 'group' : undefined}
-      initial={capRect && !motionSkipped() ? { clipPath: from } : { opacity: 0 }}
+      initial={!motionSkipped() ? { clipPath: from } : { opacity: 0 }}
       animate={{ clipPath: to, opacity: 1, transition: { duration: 0.56, ease: EASE } }}
       exit={{ clipPath: from, opacity: 0.6, transition: { duration: 0.42, ease: EASE } }}
-      className="xp-hall fixed inset-3 z-40 grid grid-cols-[92px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[26px]">
+      style={{ left: HALL_LEFT }}
+      className="xp-hall fixed bottom-3 right-3 top-3 z-40 grid grid-cols-[92px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[20px]">
       {/* 左栏：专家 */}
-      <nav className="relative z-[3] flex flex-col items-center gap-1.5 border-r border-line py-[18px]">
+      <nav className="relative z-[3] flex min-h-0 flex-col items-center gap-1.5 overflow-y-auto overscroll-contain border-r border-line py-[18px]">
         <div className="mb-1.5 text-[11px] tracking-[.08em] text-faint">专家团</div>
         {experts.map((e, i) => {
           const on = stage.includes(e.id), sense = sensed.includes(e.id)
@@ -218,6 +220,11 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
             </motion.button>
           )
         })}
+        <button onClick={() => { setCard(null); setEditing({}) }} data-testid="expert-new" title="新角色"
+          className="mt-1 flex w-[76px] shrink-0 flex-col items-center gap-[5px] rounded-[14px] px-1 py-2 text-sub transition-colors hover:bg-fg/[0.06] hover:text-ink">
+          <span className="grid h-10 w-10 place-items-center rounded-full ring-1 ring-inset ring-[var(--line)]"><UserPlus size={17} /></span>
+          <span className="whitespace-nowrap text-[11.5px]">新角色</span>
+        </button>
       </nav>
 
       {/* 主区 */}
@@ -235,7 +242,6 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
             </button>
           )}
           <IconBtn title="新对话" onClick={() => { demoRun.current++; setDemo(false); reset(); setDm(null) }}><Plus size={16} /></IconBtn>
-          {onSidePanel && <IconBtn title="切换到侧栏" onClick={onSidePanel}><PanelRight size={16} /></IconBtn>}
           <IconBtn title="收起（Esc）" onClick={onClose}><ChevronDown size={17} /></IconBtn>
         </motion.header>
 
@@ -243,7 +249,7 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
           {chatting ? (
             <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
               onScroll={(e) => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60 }}>
-              <Thread items={group} experts={experts} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })} />
+              <Thread items={group} experts={shown} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })} />
             </div>
           ) : (
             <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0, transition: { delay: 0.3, duration: 0.38, ease: EASE } }}
@@ -284,13 +290,21 @@ function Hall({ experts, host, capRect, threads, busy, working, send, forward, r
               onForward={(item) => { forward(dm, item); setDm(null) }} onOpenImage={(paths, index) => setPreview({ paths, index })} />
           )}
         </AnimatePresence>
+        <AnimatePresence>
+          {editing && (
+            <ExpertEditor key={editing.id ?? 'new'} draft={editing} onCancel={() => setEditing(null)}
+              onSaved={() => { setEditing(null); void reload() }} />
+          )}
+        </AnimatePresence>
       </div>
 
       {/* 专家卡片：挂在大厅顶层，始终在私聊房间之上 */}
       <AnimatePresence>
         {card && byId(card.id) && (
           <ExpertCard key={card.id} expert={byId(card.id)!} top={card.top} onClose={() => setCard(null)}
-            onAt={() => atExpert(card.id)} onDm={() => { setCard(null); setDm(card.id) }} />
+            onAt={() => atExpert(card.id)} onDm={() => { setCard(null); setDm(card.id) }}
+            onEdit={(draft) => { setCard(null); setEditing(draft) }}
+            onDelete={async () => { const e = byId(card.id)!; setCard(null); if (dm === e.id) setDm(null); await window.toolbox.agent.deleteExpert(e.id); onRetire(e); await reload() }} />
         )}
       </AnimatePresence>
       <AssetPreview items={(preview?.paths ?? []).map((path) => ({ path }))} index={preview?.index ?? null}
@@ -306,8 +320,14 @@ function IconBtn({ title, onClick, children }: { title: string; onClick(): void;
   )
 }
 
-function ExpertCard({ expert, top, onClose, onAt, onDm }: { expert: Expert; top: number; onClose(): void; onAt(): void; onDm(): void }) {
+function ExpertCard({ expert, top, onClose, onAt, onDm, onEdit, onDelete }: {
+  expert: Expert; top: number; onClose(): void; onAt(): void; onDm(): void
+  /** 内置专家传去掉 id 的副本（复制为我的角色），自建角色传自身 */
+  onEdit(draft: Partial<Expert>): void
+  onDelete(): void
+}) {
   const ref = useRef<HTMLDivElement>(null)
+  const [confirming, setConfirming] = useState(false)
   useEffect(() => {
     const onDown = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as Element).closest?.('[data-testid^="rail-"]')) onClose() }
     document.addEventListener('mousedown', onDown)
@@ -321,12 +341,29 @@ function ExpertCard({ expert, top, onClose, onAt, onDm }: { expert: Expert; top:
         <Avatar expert={expert} size={36} />
         <div className="leading-tight"><b className="block text-[14px] text-ink">{expert.name}</b><span className="text-[12px] text-sub">{expert.role} · 在线</span></div>
       </div>
-      <div className="rounded-[10px] bg-fg/[0.06] px-2.5 py-2 text-[12px] leading-relaxed text-ink-2">
+      <div className="line-clamp-6 rounded-[10px] bg-fg/[0.06] px-2.5 py-2 text-[12px] leading-relaxed text-ink-2">
         <em className="mb-0.5 block text-[11px] not-italic tracking-[.04em] text-faint">偏好提示词</em>{expert.prompt}
       </div>
       <div className="flex gap-2">
         <button onClick={onAt} className="pill pill-quiet !h-8 !px-3 !text-[12.5px]">在群里 @TA</button>
         <button onClick={onDm} data-testid="expert-dm" className="pill !h-8 !bg-primary !px-3 !text-[12.5px] !text-on-primary">私聊</button>
+      </div>
+      <div className="flex gap-1 border-t border-line pt-2">
+        {expert.builtin ? (
+          <button onClick={() => { const { id: _id, builtin: _b, ...rest } = expert; onEdit({ ...rest, name: '' }) }} data-testid="expert-copy"
+            className="pill pill-quiet !h-7 !px-2.5 !text-[12px]">复制为我的角色</button>
+        ) : confirming ? (
+          <>
+            <span className="self-center px-1 text-[12px] text-sub">删除「{expert.name}」？</span>
+            <button onClick={onDelete} data-testid="expert-delete-confirm" className="pill pill-quiet pill-danger !h-7 !px-2.5 !text-[12px]">删除</button>
+            <button onClick={() => setConfirming(false)} className="pill pill-quiet !h-7 !px-2.5 !text-[12px]">取消</button>
+          </>
+        ) : (
+          <>
+            <button onClick={() => onEdit(expert)} data-testid="expert-edit" className="pill pill-quiet !h-7 !px-2.5 !text-[12px]">编辑</button>
+            <button onClick={() => setConfirming(true)} data-testid="expert-delete" className="pill pill-quiet pill-danger !h-7 !px-2.5 !text-[12px]">删除</button>
+          </>
+        )}
       </div>
     </motion.div>
   )
@@ -360,7 +397,7 @@ function DmRoom({ expert, experts, main, items, busy, working, composerRef, onSe
           <b className="text-[16px] text-ink">{expert.name}</b>
           <div className="text-[12px] text-sub">私聊 · {expert.role} · 只有你和 TA</div>
         </div>
-        <div className="ml-auto hidden max-w-[340px] rounded-[14px] bg-fg/[0.06] px-3 py-1.5 text-[12px] text-ink-2 md:block">偏好：{expert.prompt}</div>
+        <div className="ml-auto hidden max-h-[3.4em] max-w-[340px] overflow-hidden rounded-[14px] bg-fg/[0.06] px-3 py-1.5 text-[12px] text-ink-2 md:block">偏好：{expert.prompt}</div>
       </div>
       <div ref={scroller} className="min-h-0 overflow-y-auto overscroll-contain pt-3">
         <Thread items={welcome} experts={experts} working={working} onOpenImage={onOpenImage} onForward={onForward} />

@@ -1,16 +1,19 @@
 import { forwardRef, type CSSProperties } from 'react'
 import clsx from 'clsx'
 import { motionSkipped } from '../../lib/motion'
+import { assetUrl } from '../AssetPreview'
 import type { Expert } from './types'
 
-/** 专家头像：主题色渐变圆 + 白色图形；working 时外圈转动 */
+/** 专家头像：主题色渐变圆 + 白色图形（自建角色可用生成的图片）；working 时外圈转动 */
 export const Avatar = forwardRef<HTMLSpanElement, { expert?: Expert; size?: number; working?: boolean; className?: string; style?: CSSProperties; railId?: string }>(
   function Avatar({ expert, size = 28, working, className, style, railId }, ref) {
     const c = expert?.color ?? '#888', c2 = expert?.color2 ?? '#bbb'
     return (
       <span ref={ref} data-rail-av={railId} className={clsx('xp-av relative grid shrink-0 place-items-center rounded-full', working && 'xp-work', className)}
         style={{ width: size, height: size, background: `linear-gradient(135deg, ${c}, ${c2})`, ['--c' as any]: c, ...style }}>
-        <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[62%] w-[62%]" dangerouslySetInnerHTML={{ __html: expert?.glyph ?? '' }} />
+        {expert?.avatar
+          ? <img src={assetUrl(expert.avatar)} alt="" draggable={false} className="h-full w-full rounded-full object-cover" />
+          : <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[62%] w-[62%]" dangerouslySetInnerHTML={{ __html: expert?.glyph ?? '' }} />}
       </span>
     )
   },

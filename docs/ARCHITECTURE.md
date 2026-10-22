@@ -43,6 +43,7 @@ interface LlmProvider {
 - 交接：群聊里给专家注入 `handoff_to({ expert, reason })`，调用后中止本段（`AbortSignal`，DirectAdapter 在工具批次后停止），发 `handoff` + `speaker` 事件，换下一位的提示词和工具子集继续，本轮已产出的摘要带给下一位；每轮最多 3 次。
 - 事件：`speaker` 之后的 text / tool 事件都属于该专家；界面把 assistant 消息的 `name` 设为专家 id 回传，用于粘性发言和标注其他专家的发言。
 - 工具子集按轮传给适配器（`AgentCore.chat(..., { tools })`）。dsh 在启动时注册全部工具、换工具要重启，不支持按轮工具，所以专家团的对话一律走 DirectAdapter（不算降级）；不在专家工具集里的调用由 DirectAdapter 返回「未知工具」，不会执行。
+- 自建角色：存在 `settings['assistant.experts']`（只存自建，`builtin: false`，id 以 `u_` 开头），主进程 `agent:saveExpert` / `agent:deleteExpert` 用 `sanitizeExpert` 校验（长度、重名、工具只能从四个插件里勾、头像图形只能选 `EXPERT_GLYPHS` 预设、头像图片只认素材目录内的文件）。`mergeExperts` 把内置与自建合并，坏数据跳过；自建角色和内置专家一样进入交接名单。
 
 ## 安全
 - exe 不内置任何 API Key，官方云端的付费调用经 `server` 鉴权、扣积分后转发
