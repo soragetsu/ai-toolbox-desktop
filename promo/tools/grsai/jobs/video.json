@@ -1,0 +1,79 @@
+[
+ {
+  "name": "V1_agnes2k",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A0_2k.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "镜头极其缓慢地向前推进，杯口的热气袅袅上升、轻轻旋转飘散，奶泡表面微微反光，侧逆光在杯沿上缓缓流动，画面稳定，商业广告质感",
+   "aspectRatio": "16:9",
+   "resolution": "2k",
+   "duration": 5
+  }
+ },
+ {
+  "name": "V1_minimax1080",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A0_2k.jpg",
+  "body": {
+   "model": "minimax-h3",
+   "prompt": "镜头极其缓慢地向前推进，杯口的热气袅袅上升、轻轻旋转飘散，奶泡表面微微反光，侧逆光在杯沿上缓缓流动，画面稳定，商业广告质感",
+   "aspectRatio": "landscape",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ },
+ {
+  "name": "C1",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A2_916.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "平静的黑色水面泛起一圈圈涟漪，细小水珠缓缓落下，金色轮廓光沿香水瓶身慢慢扫过，镜头缓慢推近，高级商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ },
+ {
+  "name": "C2",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A4_916.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "茶杯上的热气缓缓升起，桂花枝轻轻摇曳，月光微微闪烁，镜头缓慢横移，温暖的中秋氛围，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ },
+ {
+  "name": "C3",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A5_916.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "跑鞋在空中缓慢旋转，水花在慢动作中四溅飞散，侧光在鞋面上流动，超高速摄影慢镜头，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ },
+ {
+  "name": "C4",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A6_916.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "冰块在杯中轻轻碰撞，细密气泡缓缓上升，杯壁水珠慢慢滑落，逆光透过茶饮闪闪发亮，镜头缓慢推近，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ },
+ {
+  "name": "C5",
+  "images_from": "/tmp/claude-0/-root-projects/82ae139e-eb5f-45d5-99af-abf17df754b2/scratchpad/ff/A7_916.jpg",
+  "body": {
+   "model": "agnes-video-2.5",
+   "prompt": "聚光灯下钻石戒指缓缓转动，钻石折射出闪烁的彩色火彩，镜头缓慢环绕，背景深邃，奢华商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5
+  }
+ }
+]

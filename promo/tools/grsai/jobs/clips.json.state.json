@@ -1,0 +1,102 @@
+{
+ "C1": {
+  "id": "14-6c3eebeb-c111-46ec-8d95-9d79846007c5",
+  "status": "succeeded",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "平静的黑色水面泛起一圈圈涟漪，细小水珠缓缓落下，金色轮廓光沿香水瓶身慢慢扫过，镜头缓慢推近，高级商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5,
+   "firstFrame": "A2_916.jpg"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file4.aitohumanize.com/file/f58a40bc05ba4aae9953deb0d9a88455.mp4"
+  ],
+  "files": [
+   "C1.mp4"
+  ]
+ },
+ "C2": {
+  "id": "11-173d7693-c9d1-4e0b-aa1c-7b757df43440",
+  "status": "succeeded",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "茶杯上的热气缓缓升起，桂花枝轻轻摇曳，月光微微闪烁，镜头缓慢横移，温暖的中秋氛围，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5,
+   "firstFrame": "A4_916.jpg"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/223cd9ef49f3480aa3c89f7435fc9be4.mp4"
+  ],
+  "files": [
+   "C2.mp4"
+  ]
+ },
+ "C3": {
+  "id": "1-e51bd3cd-0f8e-4be1-864a-12763f565b13",
+  "status": "succeeded",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "跑鞋在空中缓慢旋转，水花在慢动作中四溅飞散，侧光在鞋面上流动，超高速摄影慢镜头，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5,
+   "firstFrame": "A5_916.jpg"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file2.aitohumanize.com/file/2a65ad68328f4947bd4208b2abaafd53.mp4"
+  ],
+  "files": [
+   "C3.mp4"
+  ]
+ },
+ "C4": {
+  "id": "1-17487700-70be-4453-a015-f8053b5a28df",
+  "status": "succeeded",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "冰块在杯中轻轻碰撞，细密气泡缓缓上升，杯壁水珠慢慢滑落，逆光透过茶饮闪闪发亮，镜头缓慢推近，商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5,
+   "firstFrame": "A6_916.jpg"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/db6ffeda39a74b409d1f3da558b7f6ec.mp4"
+  ],
+  "files": [
+   "C4.mp4"
+  ]
+ },
+ "C5": {
+  "id": "9-048d571e-ea0f-4af9-93a1-241922a0fc36",
+  "status": "succeeded",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "聚光灯下钻石戒指缓缓转动，钻石折射出闪烁的彩色火彩，镜头缓慢环绕，背景深邃，奢华商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "1080p",
+   "duration": 5,
+   "firstFrame": "A7_916.jpg"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/c807d5683a3a4afd907ed8bc4048115d.mp4"
+  ],
+  "files": [
+   "C5.mp4"
+  ]
+ }
+}

@@ -1,0 +1,14 @@
+[
+  { "name": "小鱼", "avatarChar": "小", "text": "月亮拍得好美", "intent": false, "score": 12 },
+  { "name": "林小满", "avatarChar": "林", "text": "这个流心看着太馋了，多少钱一盒？", "intent": true, "score": 93, "reason": "明确询价" },
+  { "name": "大熊", "avatarChar": "大", "text": "又到了一年吃月饼的季节", "intent": false, "score": 8 },
+  { "name": "柚子", "avatarChar": "柚", "text": "我还是喜欢五仁的哈哈", "intent": false, "score": 15 },
+  { "name": "周周", "avatarChar": "周", "text": "能寄到成都吗？想给爸妈订两盒", "intent": true, "score": 90, "reason": "询问配送，有购买意向" },
+  { "name": "一一", "avatarChar": "一", "text": "背景音乐叫什么", "intent": false, "score": 5 },
+  { "name": "阿杰", "avatarChar": "阿", "text": "公司要订 80 盒做员工福利，有团购价吗", "intent": true, "score": 96, "reason": "团购询价，量大" },
+  { "name": "老陈", "avatarChar": "老", "text": "去年买过，蛋黄很足", "intent": false, "score": 30 },
+  { "name": "糖糖", "avatarChar": "糖", "text": "有没有低糖款？家里老人在控糖", "intent": true, "score": 78, "reason": "询问产品规格" },
+  { "name": "七七", "avatarChar": "七", "text": "中秋快乐！", "intent": false, "score": 3 },
+  { "name": "Momo", "avatarChar": "M", "text": "礼盒能印公司 logo 吗？", "intent": true, "score": 85, "reason": "定制需求" },
+  { "name": "小雨", "avatarChar": "雨", "text": "看饿了……", "intent": false, "score": 10 }
+]

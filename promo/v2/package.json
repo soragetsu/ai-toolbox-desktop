@@ -1,0 +1,23 @@
+{
+  "name": "helabogen-promo-v2",
+  "private": true,
+  "version": "2.0.0",
+  "description": "Helabogen 60 秒宣传片 v2（Three.js 渲染工程）",
+  "scripts": {
+    "preview": "node server.js",
+    "still": "node render.js --still",
+    "render": "node render.js",
+    "render:1080p30": "node render.js --res 1080p --fps 30",
+    "render:1080p60": "node render.js --res 1080p --fps 60",
+    "render:2k60": "node render.js --res 2k --fps 60",
+    "render:4k60": "node render.js --res 4k --fps 60"
+  },
+  "dependencies": {
+    "polygon-clipping": "0.15.7",
+    "three": "0.160.0"
+  },
+  "optionalDependencies": {
+    "ffmpeg-static": "5.2.0",
+    "playwright": "1.48.2"
+  }
+}

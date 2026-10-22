@@ -1,0 +1,20 @@
+{
+ "A8_p_4": {
+  "id": "3-2fbf49b3-0fde-4118-9594-39b90ad45178",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/723c22140c26427aa1105b73a6a5c492.png"
+  ],
+  "files": [
+   "A8_p_4.png"
+  ]
+ }
+}

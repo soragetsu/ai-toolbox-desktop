@@ -1,0 +1,611 @@
+{
+ "seed": 7298,
+ "items": [
+  {
+   "nn": "01",
+   "duration": 8,
+   "style": "classic",
+   "segments": [
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 13,
+     "source": "A2_l 横移",
+     "theme": "香水",
+     "subtitle": "香气，是最安静的告白"
+    },
+    {
+     "index": 1,
+     "source": "C1 2.55–5.1s",
+     "theme": "香水",
+     "subtitle": "你的气味，就是你的名片"
+    }
+   ]
+  },
+  {
+   "nn": "02",
+   "duration": 8,
+   "style": "yellow",
+   "segments": [
+    {
+     "index": 17,
+     "source": "A6_p 慢拉",
+     "theme": "茶饮",
+     "subtitle": "清清爽爽，刚刚好"
+    },
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 15,
+     "source": "A4_l 横移",
+     "theme": "月饼",
+     "subtitle": "月圆人团圆，礼到心意到"
+    }
+   ]
+  },
+  {
+   "nn": "03",
+   "duration": 8,
+   "style": "box",
+   "segments": [
+    {
+     "index": 2,
+     "source": "C2 0–2.55s",
+     "theme": "月饼",
+     "subtitle": "流心蛋黄，是团圆的味道"
+    },
+    {
+     "index": 16,
+     "source": "A5_l 横移",
+     "theme": "跑鞋",
+     "subtitle": "每一步，都有回弹"
+    },
+    {
+     "index": 10,
+     "source": "V1 2.55–5.1s",
+     "theme": "咖啡",
+     "subtitle": "每一杯，都是现做的认真"
+    }
+   ]
+  },
+  {
+   "nn": "04",
+   "duration": 8,
+   "style": "title",
+   "segments": [
+    {
+     "index": 13,
+     "source": "A2_l 横移",
+     "theme": "香水",
+     "subtitle": "香气，是最安静的告白"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    },
+    {
+     "index": 6,
+     "source": "C4 2.55–5.1s",
+     "theme": "茶饮",
+     "subtitle": "真果肉，看得见的新鲜"
+    }
+   ]
+  },
+  {
+   "nn": "05",
+   "duration": 8,
+   "style": "minimal",
+   "segments": [
+    {
+     "index": 3,
+     "source": "C2 2.55–5.1s",
+     "theme": "月饼",
+     "subtitle": "这个中秋，把月亮带回家"
+    },
+    {
+     "index": 15,
+     "source": "A4_l 横移",
+     "theme": "月饼",
+     "subtitle": "月圆人团圆，礼到心意到"
+    },
+    {
+     "index": 2,
+     "source": "C2 0–2.55s",
+     "theme": "月饼",
+     "subtitle": "流心蛋黄，是团圆的味道"
+    }
+   ]
+  },
+  {
+   "nn": "06",
+   "duration": 8,
+   "style": "classic",
+   "segments": [
+    {
+     "index": 0,
+     "source": "C1 0–2.55s",
+     "theme": "香水",
+     "subtitle": "一滴琥珀香，留住整晚的目光"
+    },
+    {
+     "index": 11,
+     "source": "V1_minimax1080 0.5–3.5s",
+     "theme": "咖啡",
+     "subtitle": "慢下来，喝一杯好咖啡"
+    },
+    {
+     "index": 1,
+     "source": "C1 2.55–5.1s",
+     "theme": "香水",
+     "subtitle": "你的气味，就是你的名片"
+    }
+   ]
+  },
+  {
+   "nn": "07",
+   "duration": 8,
+   "style": "yellow",
+   "segments": [
+    {
+     "index": 5,
+     "source": "C4 0–2.55s",
+     "theme": "茶饮",
+     "subtitle": "冰爽一夏，一口解腻"
+    },
+    {
+     "index": 18,
+     "source": "A7_l 横移",
+     "theme": "珠宝",
+     "subtitle": "把光，戴在手上"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    }
+   ]
+  },
+  {
+   "nn": "08",
+   "duration": 8,
+   "style": "box",
+   "segments": [
+    {
+     "index": 1,
+     "source": "C1 2.55–5.1s",
+     "theme": "香水",
+     "subtitle": "你的气味，就是你的名片"
+    },
+    {
+     "index": 15,
+     "source": "A4_l 横移",
+     "theme": "月饼",
+     "subtitle": "月圆人团圆，礼到心意到"
+    },
+    {
+     "index": 11,
+     "source": "V1_minimax1080 0.5–3.5s",
+     "theme": "咖啡",
+     "subtitle": "慢下来，喝一杯好咖啡"
+    }
+   ]
+  },
+  {
+   "nn": "09",
+   "duration": 8,
+   "style": "title",
+   "segments": [
+    {
+     "index": 15,
+     "source": "A4_l 横移",
+     "theme": "月饼",
+     "subtitle": "月圆人团圆，礼到心意到"
+    },
+    {
+     "index": 17,
+     "source": "A6_p 慢拉",
+     "theme": "茶饮",
+     "subtitle": "清清爽爽，刚刚好"
+    },
+    {
+     "index": 7,
+     "source": "C5 0–2.55s",
+     "theme": "珠宝",
+     "subtitle": "一束光，一生的承诺"
+    }
+   ]
+  },
+  {
+   "nn": "10",
+   "duration": 8,
+   "style": "minimal",
+   "segments": [
+    {
+     "index": 0,
+     "source": "C1 0–2.55s",
+     "theme": "香水",
+     "subtitle": "一滴琥珀香，留住整晚的目光"
+    },
+    {
+     "index": 3,
+     "source": "C2 2.55–5.1s",
+     "theme": "月饼",
+     "subtitle": "这个中秋，把月亮带回家"
+    },
+    {
+     "index": 18,
+     "source": "A7_l 横移",
+     "theme": "珠宝",
+     "subtitle": "把光，戴在手上"
+    }
+   ]
+  },
+  {
+   "nn": "11",
+   "duration": 8,
+   "style": "classic",
+   "segments": [
+    {
+     "index": 15,
+     "source": "A4_l 横移",
+     "theme": "月饼",
+     "subtitle": "月圆人团圆，礼到心意到"
+    },
+    {
+     "index": 2,
+     "source": "C2 0–2.55s",
+     "theme": "月饼",
+     "subtitle": "流心蛋黄，是团圆的味道"
+    },
+    {
+     "index": 5,
+     "source": "C4 0–2.55s",
+     "theme": "茶饮",
+     "subtitle": "冰爽一夏，一口解腻"
+    }
+   ]
+  },
+  {
+   "nn": "12",
+   "duration": 8,
+   "style": "yellow",
+   "segments": [
+    {
+     "index": 0,
+     "source": "C1 0–2.55s",
+     "theme": "香水",
+     "subtitle": "一滴琥珀香，留住整晚的目光"
+    },
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 19,
+     "source": "A8_p 慢拉",
+     "theme": "新能源车",
+     "subtitle": "安静，是最好的驾驶体验"
+    }
+   ]
+  },
+  {
+   "nn": "13",
+   "duration": 8,
+   "style": "box",
+   "segments": [
+    {
+     "index": 6,
+     "source": "C4 2.55–5.1s",
+     "theme": "茶饮",
+     "subtitle": "真果肉，看得见的新鲜"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    },
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    }
+   ]
+  },
+  {
+   "nn": "14",
+   "duration": 8,
+   "style": "title",
+   "segments": [
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    },
+    {
+     "index": 14,
+     "source": "A3_p 慢拉",
+     "theme": "护肤",
+     "subtitle": "一滴精华，水润一整天"
+    },
+    {
+     "index": 3,
+     "source": "C2 2.55–5.1s",
+     "theme": "月饼",
+     "subtitle": "这个中秋，把月亮带回家"
+    }
+   ]
+  },
+  {
+   "nn": "15",
+   "duration": 8,
+   "style": "minimal",
+   "segments": [
+    {
+     "index": 8,
+     "source": "C5 2.55–5.1s",
+     "theme": "珠宝",
+     "subtitle": "火彩璀璨，只为懂你的人"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    },
+    {
+     "index": 19,
+     "source": "A8_p 慢拉",
+     "theme": "新能源车",
+     "subtitle": "安静，是最好的驾驶体验"
+    }
+   ]
+  },
+  {
+   "nn": "16",
+   "duration": 8,
+   "style": "classic",
+   "segments": [
+    {
+     "index": 3,
+     "source": "C2 2.55–5.1s",
+     "theme": "月饼",
+     "subtitle": "这个中秋，把月亮带回家"
+    },
+    {
+     "index": 5,
+     "source": "C4 0–2.55s",
+     "theme": "茶饮",
+     "subtitle": "冰爽一夏，一口解腻"
+    },
+    {
+     "index": 11,
+     "source": "V1_minimax1080 0.5–3.5s",
+     "theme": "咖啡",
+     "subtitle": "慢下来，喝一杯好咖啡"
+    }
+   ]
+  },
+  {
+   "nn": "17",
+   "duration": 8,
+   "style": "yellow",
+   "segments": [
+    {
+     "index": 0,
+     "source": "C1 0–2.55s",
+     "theme": "香水",
+     "subtitle": "一滴琥珀香，留住整晚的目光"
+    },
+    {
+     "index": 2,
+     "source": "C2 0–2.55s",
+     "theme": "月饼",
+     "subtitle": "流心蛋黄，是团圆的味道"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    }
+   ]
+  },
+  {
+   "nn": "18",
+   "duration": 8,
+   "style": "box",
+   "segments": [
+    {
+     "index": 18,
+     "source": "A7_l 横移",
+     "theme": "珠宝",
+     "subtitle": "把光，戴在手上"
+    },
+    {
+     "index": 9,
+     "source": "V1 0–2.55s",
+     "theme": "咖啡",
+     "subtitle": "热气升起的那一刻，就想喝"
+    },
+    {
+     "index": 6,
+     "source": "C4 2.55–5.1s",
+     "theme": "茶饮",
+     "subtitle": "真果肉，看得见的新鲜"
+    }
+   ]
+  },
+  {
+   "nn": "19",
+   "duration": 8,
+   "style": "title",
+   "segments": [
+    {
+     "index": 5,
+     "source": "C4 0–2.55s",
+     "theme": "茶饮",
+     "subtitle": "冰爽一夏，一口解腻"
+    },
+    {
+     "index": 10,
+     "source": "V1 2.55–5.1s",
+     "theme": "咖啡",
+     "subtitle": "每一杯，都是现做的认真"
+    },
+    {
+     "index": 9,
+     "source": "V1 0–2.55s",
+     "theme": "咖啡",
+     "subtitle": "热气升起的那一刻，就想喝"
+    },
+    {
+     "index": 7,
+     "source": "C5 0–2.55s",
+     "theme": "珠宝",
+     "subtitle": "一束光，一生的承诺"
+    }
+   ]
+  },
+  {
+   "nn": "20",
+   "duration": 8,
+   "style": "minimal",
+   "segments": [
+    {
+     "index": 0,
+     "source": "C1 0–2.55s",
+     "theme": "香水",
+     "subtitle": "一滴琥珀香，留住整晚的目光"
+    },
+    {
+     "index": 5,
+     "source": "C4 0–2.55s",
+     "theme": "茶饮",
+     "subtitle": "冰爽一夏，一口解腻"
+    },
+    {
+     "index": 14,
+     "source": "A3_p 慢拉",
+     "theme": "护肤",
+     "subtitle": "一滴精华，水润一整天"
+    }
+   ]
+  },
+  {
+   "nn": "21",
+   "duration": 8,
+   "style": "classic",
+   "segments": [
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 14,
+     "source": "A3_p 慢拉",
+     "theme": "护肤",
+     "subtitle": "一滴精华，水润一整天"
+    },
+    {
+     "index": 18,
+     "source": "A7_l 横移",
+     "theme": "珠宝",
+     "subtitle": "把光，戴在手上"
+    }
+   ]
+  },
+  {
+   "nn": "22",
+   "duration": 8,
+   "style": "yellow",
+   "segments": [
+    {
+     "index": 11,
+     "source": "V1_minimax1080 0.5–3.5s",
+     "theme": "咖啡",
+     "subtitle": "慢下来，喝一杯好咖啡"
+    },
+    {
+     "index": 6,
+     "source": "C4 2.55–5.1s",
+     "theme": "茶饮",
+     "subtitle": "真果肉，看得见的新鲜"
+    },
+    {
+     "index": 10,
+     "source": "V1 2.55–5.1s",
+     "theme": "咖啡",
+     "subtitle": "每一杯，都是现做的认真"
+    }
+   ]
+  },
+  {
+   "nn": "23",
+   "duration": 8,
+   "style": "box",
+   "segments": [
+    {
+     "index": 17,
+     "source": "A6_p 慢拉",
+     "theme": "茶饮",
+     "subtitle": "清清爽爽，刚刚好"
+    },
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    }
+   ]
+  },
+  {
+   "nn": "24",
+   "duration": 8,
+   "style": "title",
+   "segments": [
+    {
+     "index": 4,
+     "source": "C3 0–2.8s（后段有模型编造标记，弃用）",
+     "theme": "跑鞋",
+     "subtitle": "轻一点，才能跑得更远"
+    },
+    {
+     "index": 12,
+     "source": "A1_p 慢推",
+     "theme": "咖啡",
+     "subtitle": "一口醇香，唤醒整个清晨"
+    },
+    {
+     "index": 8,
+     "source": "C5 2.55–5.1s",
+     "theme": "珠宝",
+     "subtitle": "火彩璀璨，只为懂你的人"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "A1_p_1": {
+  "id": "6-0d726e2c-f396-4f58-8b16-4d2644b55b67",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file2.aitohumanize.com/file/329bea71e0b1481094f503879f24179b.png"
+  ],
+  "files": [
+   "A1_p_1.png"
+  ]
+ }
+}

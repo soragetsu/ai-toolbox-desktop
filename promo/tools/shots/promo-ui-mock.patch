@@ -1,0 +1,209 @@
+From b9a594882285d423de8c0a6d40442ab57e1d9411 Mon Sep 17 00:00:00 2001
+From: local <local@local>
+Date: Fri, 23 Oct 2026 05:11:20 +0900
+Subject: [PATCH] =?UTF-8?q?chore(promo):=20=E6=9C=AC=E5=9C=B0=E6=88=AA?=
+ =?UTF-8?q?=E5=9B=BE=E5=88=86=E6=94=AF=EF=BC=8Cmock=20=E6=8D=A2=E6=88=90?=
+ =?UTF-8?q?=E5=AE=A3=E4=BC=A0=E7=89=87=E7=9C=9F=E5=AE=9E=E7=B4=A0=E6=9D=90?=
+ =?UTF-8?q?=EF=BC=88=E4=B8=8D=E6=8E=A8=E9=80=81=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/desktop/src/renderer/src/lib/mock.ts     | 89 +++++++++++++++----
+ .../src/renderer/src/lib/promo-data.ts        |  4 +
+ 2 files changed, 74 insertions(+), 19 deletions(-)
+ create mode 100644 apps/desktop/src/renderer/src/lib/promo-data.ts
+
+diff --git a/apps/desktop/src/renderer/src/lib/mock.ts b/apps/desktop/src/renderer/src/lib/mock.ts
+index 007c356..0b57775 100644
+--- a/apps/desktop/src/renderer/src/lib/mock.ts
++++ b/apps/desktop/src/renderer/src/lib/mock.ts
+@@ -8,6 +8,8 @@ import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
+ import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
+ import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
+ import { RATIO_SIZES } from './mock-data'
++import { PROMO_CLIP_W, PROMO_MIX, PROMO_T1 } from './promo-data'
++let emit2: (taskId: string, value: number, note?: string) => void = () => {}
+ import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection } from '@toolbox/agent/src/llm/presets'
+ import { DEFAULT_EXPERT, mergeExperts, sanitizeExpert, type Expert } from '@toolbox/agent/src/experts'
+ import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
+@@ -38,19 +40,44 @@ export function mockImage(i: number, _label: string, w = 768, h = 768) {
+ 
+ const SAMPLE_PROMPTS = ['极简风咖啡店海报，暖色调，晨光', '赛博朋克城市夜景，霓虹灯', '国潮风格月饼礼盒包装', '清新日系护肤品主图', '3D 卡通吉祥物，圆润可爱', '高级感香水电商主图']
+ 
++// ── 宣传片截图（local/promo-ui，仅本地）：素材全部换成 grsai 真实生成的海报 / 视频（public/promo/） ──
++export const PROMO_POSTERS = [
++  { id: 'A4', prompt: '精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识' },
++  { id: 'A2', prompt: '一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识' },
++  { id: 'A5', prompt: '一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识' },
++  { id: 'A6', prompt: '一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识' },
++  { id: 'A7', prompt: '一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识' },
++  { id: 'A3', prompt: '一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识' },
++  { id: 'A8', prompt: '一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识' },
++  { id: 'A1', prompt: '一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识' },
++]
++export const PROMO_V1_PROMPT = '镜头极其缓慢地向前推进，杯口的热气袅袅上升、轻轻旋转飘散，奶泡表面微微反光，侧逆光在杯沿上缓缓流动，画面稳定，商业广告质感'
++const PROMO_VIDEOS = [
++  { path: 'promo/V1.webm', prompt: PROMO_V1_PROMPT, ratio: '16:9', model: 'agnes-video-2.5' },
++  { path: 'promo/C2.webm', prompt: '茶杯上的热气缓缓升起，桂花枝轻轻摇曳，月光微微闪烁，镜头缓慢横移，温暖的中秋氛围，商业广告质感', ratio: '9:16', model: 'agnes-video-2.5' },
++  { path: 'promo/C1.webm', prompt: '平静的黑色水面泛起一圈圈涟漪，细小水珠缓缓落下，金色轮廓光沿香水瓶身慢慢扫过，镜头缓慢推近，高级商业广告质感', ratio: '9:16', model: 'agnes-video-2.5' },
++]
++
+ export function installMock() {
+   if ((window as any).toolbox) return
+   const progressSubs = new Set<(p: { taskId: string; value: number; note?: string }) => void>()
+   const emit = (p: { taskId: string; value: number; note?: string }) => progressSubs.forEach((f) => f(p))
++  emit2 = (taskId, value, note) => emit({ taskId, value, note })
+   const now = Date.now()
+-  const assets: Asset[] = SAMPLE_PROMPTS.map((prompt, i) => ({
+-    path: mockImage(i, prompt.slice(0, 8)),
+-    name: `toolbox_${String(i + 1).padStart(5, '0')}_.png`,
++  const assets: Asset[] = PROMO_POSTERS.map(({ id, prompt }, i) => ({
++    path: `promo/${id}_p.jpg`,
++    name: `${id}_p.jpg`,
+     kind: 'image',
+-    size: 1_200_000,
++    size: 1_600_000,
+     mtime: now - (i + 1) * 3_600_000,
+-    meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
++    meta: { prompt, seed: 0, width: 3584, height: 4779, ratio: '3:4', model: 'nano-banana-pro', provider: 'grsai' },
+   }))
++  // A0：开场提示词的成图（= A1 横版），作为 V1 的首帧
++  assets.unshift({ path: 'promo/A0.jpg', name: 'A0.jpg', kind: 'image', size: 1_600_000, mtime: now - 1_800_000,
++    meta: { prompt: PROMO_POSTERS.find((x) => x.id === 'A1')!.prompt, seed: 0, width: 5461, height: 3072, ratio: '16:9', model: 'nano-banana-pro', provider: 'grsai' } })
++  // 素材库里另有 3 条真实生成的视频（V1 / C1 / C2）
++  assets.splice(2, 0, ...PROMO_VIDEOS.map((v, i) => ({ path: v.path, name: v.path.slice(6), kind: 'video' as const, size: 3_000_000, mtime: now - (2.5 + i) * 3_600_000,
++    meta: { kind: 'video', prompt: v.prompt, mode: 'i2v', refMode: 'first', ratio: v.ratio, seconds: 5, model: v.model, provider: 'grsai' } })))
+   let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false, llmDefault: { providerId: 'cloud' }, llmFeatures: {} }
+   let savedRaw: Record<string, unknown> = { llmDefault: settings.llmDefault }
+   try { savedRaw = JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}'); settings = { ...settings, ...savedRaw } } catch {}
+@@ -77,7 +104,8 @@ export function installMock() {
+       await sleep(120)
+     }
+     const seed = input?.seed ?? Math.floor(Math.random() * 2 ** 32)
+-    const images = Array.from({ length: n }, (_, i) => mockImage(assets.length + i, String(input?.prompt ?? '').slice(0, 8), input?.width ?? 768, input?.height ?? 768))
++    const pr = String(input?.prompt ?? '')
++    const images = pr.includes('月') ? ['promo/A4_p.jpg', 'promo/A4_l.jpg'].slice(0, n) : Array.from({ length: n }, (_, i) => `promo/${PROMO_POSTERS[i % PROMO_POSTERS.length].id}_p.jpg`)
+     const grsai = settings.imageMode === 'grsai'
+     const meta = { ...input, seed, ...(grsai ? { model: input?.model ?? DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' } : {}) }
+     images.forEach((p, i) => assets.unshift({ path: p, name: `mock_${Date.now()}_${i}.png`, kind: 'image', size: 0, mtime: Date.now(), meta }))
+@@ -101,7 +129,7 @@ export function installMock() {
+   async function generateVideo(i: any) {
+     const taskId = i.taskId ?? 'video'
+     for (let k = 0; k <= 10; k++) { emit({ taskId, value: k / 10, note: k < 10 ? '生成中' : '完成' }); await sleep(120) }
+-    const path = `mock_video_${Date.now()}.mp4`
++    const path = 'promo/V1.webm'
+     const refs = i.mode === 't2v' ? [] : [i.image, ...(i.images ?? [])].filter(Boolean)
+     assets.unshift({ path, name: 'video.mp4', kind: 'video', size: 0, mtime: Date.now(), meta: { kind: 'video', prompt: i.prompt, mode: refs.length ? 'i2v' : 't2v', refMode: i.mode, ratio: i.ratio, seconds: i.seconds, model: i.model, provider: i.provider ?? 'grsai' } })
+     return path
+@@ -208,6 +236,24 @@ export function installMock() {
+           tuo: () => stream('这条差评下面有 **4 条**同城评论在问「还值不值得去」，这是机会。建议先公开回复，我再私信这 4 位送新客券。'),
+         }
+         for (const e of team) if (!REPLY[e.id]) REPLY[e.id] = () => stream(`我是${e.name}（${e.role}），这是你创建的角色。\n\n这是**浏览器预览模式**，没有连接真实的 AI 内核；在桌面端我会按你写的偏好提示词回答。`)
++        // 宣传片 T1（示例文本，非真实运行）：小管 → 小雅 → 阿剪 → 阿拓
++        if (last.includes('中秋') && !opts?.expert && !opts?.mentions?.length) {
++          const [g, y, j, t] = PROMO_T1
++          speak('guan'); await stream(g.text)
++          handoff('guan', 'ya', '出中秋主视觉')
++          await stream(y.text.split('两张')[0])
++          const input = { prompt: '精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月', ratio: '3:4', count: 2 }
++          onEvent({ type: 'tool_call', id: 'promo_1', name: 'image.generate', input })
++          onEvent({ type: 'tool_result', id: 'promo_1', name: 'image.generate', output: { images: ['promo/A4_p.jpg', 'promo/A4_l.jpg'], seed: 0 } })
++          await stream('两张' + y.text.split('两张')[1])
++          handoff('ya', 'jian', '图出好了，剪成竖屏短视频')
++          await stream(j.text)
++          onEvent({ type: 'tool_call', id: 'promo_2', name: 'editor.batchMix', input: { variants: 24, ratio: '9:16', pick: { seconds: 8 } } })
++          onEvent({ type: 'tool_result', id: 'promo_2', name: 'editor.batchMix', output: { outputs: PROMO_MIX.outputs } })
++          handoff('jian', 'tuo', '视频发出后盯评论区')
++          await stream(t.text)
++          return onEvent({ type: 'done' })
++        }
+         const hits = team.filter((e) => e.keywords.some((k) => last.includes(k))).map((e) => e.id)
+         if (opts?.expert) {
+           speak(opts.expert)
+@@ -292,12 +338,12 @@ export function installMock() {
+         const files = pick[o?.kind ?? ''] ?? []
+         return o?.multiple === false ? files.slice(0, 1) : files
+       },
+-      pickDir: async () => null,
++      pickDir: async () => 'D:/Helabogen素材/中秋批量混剪',
+       pathOf: (f: File) => f.name,
+       showInFolder: async () => {},
+       openPath: async () => '',
+       // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
+-      mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
++      mediaUrl: (p: string) => (/^(data:|https?:|blob:|promo\/)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
+       isDir: async (p: string) => !/\.\w+$/.test(p),
+     },
+     agentStatus: {
+@@ -334,14 +380,19 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
+   ]
+   let config = { persona: '你是「小助手」，语气亲切专业', welcome: '您好，有什么可以帮您？', handoffKeywords: ['人工', '投诉'], handoffReply: '已为您转接人工客服，请稍候～', fallbackReply: '这个问题我需要确认一下，稍后人工客服会联系您。', autoReply: true, maxChars: 200 }
+   const convs = new Map<string, any>()
++  // 宣传片：与 v2/assets/L1.json 一致（示例评论，非真实数据）
++  const vt = '这个中秋，把月亮带回家 | 流心月饼礼盒'
+   const leads = [
+-    { id: 'l1', kind: 'comment', user: '小鹿', text: '多少钱？怎么买？', score: 92, reason: '明确询价', status: 'new', time: now - 600_000 },
+-    { id: 'l2', kind: 'message', user: '阿杰', text: '可以加盟吗，想了解一下', score: 85, reason: '合作意向', status: 'new', time: now - 1_800_000 },
+-    { id: 'l3', kind: 'comment', user: 'Momo', text: '已下单，期待！', score: 40, reason: '已成交客户', status: 'replied', time: now - 7_200_000, replyText: '感谢支持～' },
+-    { id: 's1', kind: 'search', user: '抖音用户', text: '这款扫地机器人多少钱？哪里能买', score: 90, reason: '明确询价', status: 'new', time: now - 900_000, keyword: '扫地机器人', videoTitle: '2026 扫地机器人横评，这三款闭眼入', videoUrl: null },
++    { id: 'l1', kind: 'comment', user: '阿杰', text: '公司要订 80 盒做员工福利，有团购价吗', score: 96, reason: '团购询价，量大', status: 'new', time: now - 300_000, videoTitle: vt },
++    { id: 'l2', kind: 'comment', user: '林小满', text: '这个流心看着太馋了，多少钱一盒？', score: 93, reason: '明确询价', status: 'new', time: now - 900_000, videoTitle: vt },
++    { id: 's1', kind: 'search', user: '周周', text: '能寄到成都吗？想给爸妈订两盒', score: 90, reason: '询问配送，有购买意向', status: 'new', time: now - 1_500_000, keyword: '中秋月饼', videoTitle: vt, videoUrl: null },
++    { id: 'l3', kind: 'comment', user: '糖糖', text: '有没有低糖款？家里老人在控糖', score: 78, reason: '询问产品规格', status: 'new', time: now - 2_400_000, videoTitle: vt },
++    { id: 'l4', kind: 'comment', user: 'Momo', text: '礼盒能印公司 logo 吗？', score: 85, reason: '定制需求', status: 'replied', time: now - 5_400_000, replyText: '可以的～起订量和打样时间私信发您了', videoTitle: vt },
++    { id: 'l5', kind: 'comment', user: '老陈', text: '去年买过，蛋黄很足', score: 30, reason: '老客好评，无新需求', status: 'lost', time: now - 7_200_000, videoTitle: vt },
++    { id: 'l6', kind: 'comment', user: '柚子', text: '我还是喜欢五仁的哈哈', score: 15, reason: '闲聊', status: 'lost', time: now - 8_000_000, videoTitle: vt },
+   ]
+   const keywords: any[] = [
+-    { id: 'k1', keyword: '扫地机器人', autoReply: false, minScore: 70, patrol: true, createdAt: now - 86_400_000, lastRunAt: now - 900_000, lastResult: { videos: 10, comments: 236, added: 1, replied: 0 } },
++    { id: 'k1', keyword: '中秋月饼', autoReply: false, minScore: 70, patrol: true, createdAt: now - 86_400_000, lastRunAt: now - 900_000, lastResult: { videos: 10, comments: 212, added: 5, replied: 1 } },
+   ]
+   const upsertKw = (i: any) => {
+     let t = keywords.find((k) => k.keyword === i.keyword)
+@@ -369,10 +420,10 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
+       return { videos: [path], provider: 'grsai', model, seconds: i.seconds, resolution: i.resolution }
+     },
+     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
+-    'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
+-    'editor.batchMix': async () => { await sleep(600); throw new Error('浏览器预览模式无法调用 ffmpeg，请在桌面端使用') },
++    'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => { const w = PROMO_CLIP_W[path.split('/').pop()!] ?? [1080, 1920, 3]; return { path, duration: w[2], width: w[0], height: w[1], hasVideo: true, hasAudio: false, isImage: false, rotation: 0 } }) }),
++    'editor.batchMix': async () => { for (let k = 0; k <= 24; k++) { emit2('editor', k / 24, `已导出 ${k}/24`); await sleep(40) } return PROMO_MIX },
+     'editor.scanFolder': async (i) => (await sleep(300), {
+-      dir: i.dir, clips: ['开箱', '细节', '上身'].map((n) => `${i.dir}/示例片段-${n}.mp4`), intros: [], outros: [], bgms: [`${i.dir}/BGM/示例BGM-轻快.mp3`], subtitles: [], skipped: 0, truncated: false,
++      dir: i.dir, clips: Object.keys(PROMO_CLIP_W).map((n) => `${i.dir}/${n}`), intros: [], outros: [], bgms: [`${i.dir}/BGM/promo60.m4a`], subtitles: [], skipped: 0, truncated: false,
+     }),
+     'editor.copywrite': async (i) => {
+       await sleep(800)
+@@ -389,7 +440,7 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
+       return { scripts, model: '预览示例' }
+     },
+     // 缩略图：返回一个 .jpg 路径，预览模式下 mediaUrl 会换成占位图
+-    'editor.thumbs': async (i) => (await sleep(150), { items: (i.paths ?? []).map((path: string) => ({ path, thumb: `thumbs/${path.split(/[\\/]/).pop()}.jpg` })) }),
++    'editor.thumbs': async (i) => (await sleep(150), { items: (i.paths ?? []).map((path: string) => ({ path, thumb: `promo/thumbs/${path.split(/[\\/]/).pop()!.replace(/\.\w+$/, '')}.jpg` })) }),
+     'service.listKnowledge': async () => ({ docs }),
+     'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
+     'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },
+@@ -420,7 +471,7 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
+       if (c && i.action === 'reply') c.messages.push({ id: `h${Date.now()}`, role: 'human', text: i.text, at: Date.now() })
+       return { conversation: c }
+     },
+-    'leads.accounts': async () => ({ accounts: [{ openId: 'mock-open-id', nickname: '示例门店', avatar: null, status: 'active', expiresAt: now + 10 * 86_400_000 }] }),
++    'leads.accounts': async () => ({ accounts: [{ openId: 'mock-open-id', nickname: '月圆食品旗舰店', avatar: null, status: 'active', expiresAt: now + 10 * 86_400_000 }] }),
+     'leads.list': async () => ({ leads }),
+     'leads.sync': async () => (await sleep(400), { added: 0, leads }),
+     'leads.authorize': async () => { throw new Error('浏览器预览模式不支持抖音授权') },
+diff --git a/apps/desktop/src/renderer/src/lib/promo-data.ts b/apps/desktop/src/renderer/src/lib/promo-data.ts
+new file mode 100644
+index 0000000..5fa8d20
+--- /dev/null
++++ b/apps/desktop/src/renderer/src/lib/promo-data.ts
+@@ -0,0 +1,4 @@
++/** 宣传片截图（local/promo-ui 本地分支）用的真实素材数据，由 scratchpad 脚本生成 */
++export const PROMO_CLIP_W: Record<string, number[]> = {"C1.mp4": [1080, 1920, 5.17], "C2.mp4": [1080, 1920, 5.17], "C3.mp4": [1080, 1920, 5.17], "C4.mp4": [1080, 1920, 5.17], "C5.mp4": [1080, 1920, 5.17], "V1.mp4": [2560, 1440, 5.17], "V1_minimax1080.mp4": [1920, 1056, 5.17], "A1_p_kb.mp4": [1080, 1920, 3], "A2_l_pan.mp4": [1080, 1920, 3], "A3_p_kb.mp4": [1080, 1920, 3], "A4_l_pan.mp4": [1080, 1920, 3], "A5_l_pan.mp4": [1080, 1920, 3], "A6_p_kb.mp4": [1080, 1920, 3], "A7_l_pan.mp4": [1080, 1920, 3], "A8_p_kb.mp4": [1080, 1920, 3]}
++export const PROMO_MIX = {"outputs": ["D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v1.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v2.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v3.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v4.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v5.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v6.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v7.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v8.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v9.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v10.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v11.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v12.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v13.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v14.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v15.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v16.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v17.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v18.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v19.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v20.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v21.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v22.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v23.mp4", "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v24.mp4"], "items": [{"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v1.mp4", "cover": "promo/V2/01.jpg", "duration": 8, "order": [4, 13, 1], "clips": [4, 13, 1], "style": "classic", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v2.mp4", "cover": "promo/V2/02.jpg", "duration": 8, "order": [17, 4, 15], "clips": [17, 4, 15], "style": "yellow", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v3.mp4", "cover": "promo/V2/03.jpg", "duration": 8, "order": [2, 16, 10], "clips": [2, 16, 10], "style": "box", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v4.mp4", "cover": "promo/V2/04.jpg", "duration": 8, "order": [13, 12, 6], "clips": [13, 12, 6], "style": "title", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v5.mp4", "cover": "promo/V2/05.jpg", "duration": 8, "order": [3, 15, 2], "clips": [3, 15, 2], "style": "minimal", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v6.mp4", "cover": "promo/V2/06.jpg", "duration": 8, "order": [0, 11, 1], "clips": [0, 11, 1], "style": "classic", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v7.mp4", "cover": "promo/V2/07.jpg", "duration": 8, "order": [5, 18, 12], "clips": [5, 18, 12], "style": "yellow", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v8.mp4", "cover": "promo/V2/08.jpg", "duration": 8, "order": [1, 15, 11], "clips": [1, 15, 11], "style": "box", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v9.mp4", "cover": "promo/V2/09.jpg", "duration": 8, "order": [15, 17, 7], "clips": [15, 17, 7], "style": "title", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v10.mp4", "cover": "promo/V2/10.jpg", "duration": 8, "order": [0, 3, 18], "clips": [0, 3, 18], "style": "minimal", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v11.mp4", "cover": "promo/V2/11.jpg", "duration": 8, "order": [15, 2, 5], "clips": [15, 2, 5], "style": "classic", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v12.mp4", "cover": "promo/V2/12.jpg", "duration": 8, "order": [0, 4, 19], "clips": [0, 4, 19], "style": "yellow", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v13.mp4", "cover": "promo/V2/13.jpg", "duration": 8, "order": [6, 12, 4], "clips": [6, 12, 4], "style": "box", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v14.mp4", "cover": "promo/V2/14.jpg", "duration": 8, "order": [12, 14, 3], "clips": [12, 14, 3], "style": "title", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v15.mp4", "cover": "promo/V2/15.jpg", "duration": 8, "order": [8, 12, 19], "clips": [8, 12, 19], "style": "minimal", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v16.mp4", "cover": "promo/V2/16.jpg", "duration": 8, "order": [3, 5, 11], "clips": [3, 5, 11], "style": "classic", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v17.mp4", "cover": "promo/V2/17.jpg", "duration": 8, "order": [0, 2, 12], "clips": [0, 2, 12], "style": "yellow", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v18.mp4", "cover": "promo/V2/18.jpg", "duration": 8, "order": [18, 9, 6], "clips": [18, 9, 6], "style": "box", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v19.mp4", "cover": "promo/V2/19.jpg", "duration": 8, "order": [5, 10, 9, 7], "clips": [5, 10, 9, 7], "style": "title", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v20.mp4", "cover": "promo/V2/20.jpg", "duration": 8, "order": [0, 5, 14], "clips": [0, 5, 14], "style": "minimal", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v21.mp4", "cover": "promo/V2/21.jpg", "duration": 8, "order": [4, 14, 18], "clips": [4, 14, 18], "style": "classic", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v22.mp4", "cover": "promo/V2/22.jpg", "duration": 8, "order": [11, 6, 10], "clips": [11, 6, 10], "style": "yellow", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v23.mp4", "cover": "promo/V2/23.jpg", "duration": 8, "order": [17, 4, 12], "clips": [17, 4, 12], "style": "box", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}, {"path": "D:/Helabogen素材/中秋批量混剪/导出/V2_20261022192728_v24.mp4", "cover": "promo/V2/24.jpg", "duration": 8, "order": [4, 12, 8], "clips": [4, 12, 8], "style": "title", "bgm": "D:/Helabogen素材/中秋批量混剪/BGM/promo60.m4a"}]}
++export const PROMO_T1 = [{"expert": "小管", "id": "guan", "role": "管家", "color": "#6c5ce7", "text": "收到。中秋方案拆成三步：小雅出主视觉，阿剪剪成短视频，阿拓盯评论区的意向客户。先请小雅出图。"}, {"expert": "小雅", "id": "ya", "role": "视觉设计师", "color": "#f43f74", "text": "主视觉走「流心月饼 + 圆月」的暖金调：竖版 3:4 发小红书，横版 16:9 放门店屏。两张都出好了，交给阿剪。"}, {"expert": "阿剪", "id": "jian", "role": "剪辑师", "color": "#e58a00", "text": "前 3 秒用切开的流心特写抓眼球，再接圆月和茶。一次导出 24 条竖屏，每条换顺序和字幕样式，主字幕「这个中秋，把月亮带回家」。"}, {"expert": "阿拓", "id": "tuo", "role": "获客顾问", "color": "#0a84ff", "text": "视频发出后我来盯评论区：问价格、问能不能寄、要团购的优先跟进。意向分 70 以上的，我先起草回复，等你确认再发。"}]
+-- 
+2.47.3
+

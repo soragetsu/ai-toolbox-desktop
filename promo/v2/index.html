@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Helabogen 宣传片 v2</title>
+<style>
+  /* 字体：开发时在 ../fonts，渲染包里拷到同一相对位置；第二个地址是兜底 */
+  @font-face { font-family: 'Noto Sans SC'; src: url(../fonts/NotoSansSC.ttf) format('truetype'), url(fonts/NotoSansSC.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: 'Inter'; src: url(../fonts/Inter.ttf) format('truetype'), url(fonts/Inter.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  :root { --ink: #18181B; --ink-deep: #0B0B0C; --paper: #F2EDE4; --paper-hi: #FDFAF4; --cinnabar: #B8432B; --cinnabar-lit: #E0674B; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body { width: 1920px; height: 1080px; overflow: hidden; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; transform-origin: 0 0; }
+  #gl { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
+  #layer { position: absolute; inset: 0; pointer-events: none; }
+  .cap { position: absolute; white-space: nowrap; line-height: 1.05; letter-spacing: -0.02em;
+    font-family: 'Inter', 'Noto Sans SC', sans-serif; font-feature-settings: 'ss01', 'cv11'; }
+  .cap span { display: inline-block; will-change: transform, opacity, filter; }
+  .cap .zh { font-family: 'Noto Sans SC', sans-serif; }
+  .ui { position: absolute; }
+  #dip { position: absolute; inset: 0; pointer-events: none; display: none; }
+  #tc { position: fixed; left: 12px; bottom: 10px; font: 500 14px/1 Inter, monospace; color: #888; display: none; z-index: 9; }
+  body.preview { width: auto; height: auto; background: #000; }
+  body.preview #tc { display: block; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./node_modules/three/build/three.module.js",
+  "three/addons/": "./node_modules/three/examples/jsm/"
+} }
+</script>
+<script src="./node_modules/polygon-clipping/dist/polygon-clipping.umd.min.js"></script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="gl" width="1920" height="1080"></canvas>
+  <div id="layer"></div>
+  <div id="dip"></div>
+</div>
+<div id="tc"></div>
+<script type="module">
+import { boot } from './lib/stage.js'
+
+const Q = new URLSearchParams(location.search)
+window.ready = boot().then(() => true)
+
+// 预览模式：index.html?preview —— 时间取自音频时钟（不是 rAF），空格暂停，← → 跳 2 秒
+if (Q.has('preview')) {
+  document.body.classList.add('preview')
+  const st = document.getElementById('stage')
+  const fit = () => { const k = Math.min(innerWidth / 1920, innerHeight / 1080); st.style.transform = `scale(${k})` }
+  addEventListener('resize', fit); fit()
+  const au = new Audio()
+  au.src = Q.get('audio') || '../audio/promo60.m4a'
+  let triedLocal = false
+  au.onerror = () => { if (!triedLocal) { triedLocal = true; au.src = 'audio/promo60.m4a' } }
+  let playing = false
+  const tick = async () => {
+    if (!playing) return
+    await window.__seek(au.currentTime)
+    if (au.ended) playing = false
+    setTimeout(tick, 0)
+  }
+  window.ready.then(() => {
+    addEventListener('click', () => { if (!playing) { au.play(); playing = true; tick() } })
+    addEventListener('keydown', (e) => {
+      if (e.code === 'Space') { if (au.paused) { au.play(); playing = true; tick() } else { au.pause(); playing = false } }
+      if (e.code === 'ArrowRight') { au.currentTime = Math.min(59.9, au.currentTime + 2); window.__seek(au.currentTime) }
+      if (e.code === 'ArrowLeft') { au.currentTime = Math.max(0, au.currentTime - 2); window.__seek(au.currentTime) }
+    })
+  })
+}
+</script>
+</body>
+</html>

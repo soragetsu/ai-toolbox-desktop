@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AI 工具箱宣传片</title>
+<style>
+  @font-face { font-family: 'Noto Sans SC'; src: url(fonts/NotoSansSC.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: 'Inter'; src: url(fonts/Inter.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #000; }
+  body { width: 1920px; height: 1080px; overflow: hidden; font-family: 'Inter', 'Noto Sans SC', sans-serif; -webkit-font-smoothing: antialiased; }
+  #stage { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #000; }
+  .scene { position: absolute; inset: 0; display: none; overflow: hidden; }
+  .abs { position: absolute; }
+  .center { left: 50%; top: 50%; }
+  .title { position: absolute; left: 0; right: 0; text-align: center; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; white-space: nowrap; }
+  .title span { display: inline-block; }
+  .grad { background: linear-gradient(90deg, #7aa7ff, #b28cff 50%, #ff8fb1); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grad-dark { background: linear-gradient(90deg, #2f62ff, #8a3dff 50%, #ff3d7f); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .grad-warm { background: linear-gradient(90deg, #ffd27a, #ff8a5c 50%, #ff5c9a); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .win { position: absolute; border-radius: 18px; overflow: hidden; box-shadow: 0 50px 120px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.10); }
+  .win img { display: block; width: 100%; height: 100%; }
+  #preload { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; font-weight: 200; }
+  #preload b { font-weight: 900; } #preload i { font-weight: 600; font-style: normal; } #preload u { font-weight: 400; text-decoration: none; }
+
+  /* ---------- S1 开场 ---------- */
+  #s1 { background: #000; perspective: 2000px; }
+  #sweep { left: 0; top: 520px; width: 1600px; height: 220px; margin: -110px 0 0 -800px;
+    background: radial-gradient(ellipse at center, rgba(255,255,255,.9) 0%, rgba(160,180,255,.35) 18%, rgba(120,90,255,.08) 45%, transparent 70%); }
+  #s1glow { left: 50%; top: 56%; width: 1800px; height: 1100px; margin: -550px 0 0 -900px;
+    background: radial-gradient(ellipse at center, rgba(98,84,255,.55) 0%, rgba(60,40,180,.25) 35%, transparent 68%); }
+  #s1title { top: 470px; font-size: 112px; color: #fff; font-weight: 600; }
+  #s1win { left: 50%; top: 50%; width: 1240px; height: 775px; margin: -387px 0 0 -620px; transform-style: preserve-3d; }
+  #s1shade { position: absolute; inset: 0; background: #000; }
+  #s1white { position: absolute; inset: 0; background: #fff; opacity: 0; }
+
+  /* ---------- S2 生图 ---------- */
+  #s2 { background: linear-gradient(135deg, #dfe8ff 0%, #f3e6f7 50%, #ffeedd 100%); }
+  .blob { position: absolute; border-radius: 50%; }
+  #s2b1 { left: -200px; top: -300px; width: 1100px; height: 1100px; background: radial-gradient(circle, rgba(140,170,255,.55), transparent 65%); }
+  #s2b2 { right: -300px; bottom: -400px; width: 1300px; height: 1300px; background: radial-gradient(circle, rgba(255,170,200,.5), transparent 65%); }
+  #s2white { position: absolute; inset: 0; background: #fff; }
+  #prompt { left: 50%; top: 50%; width: 1120px; height: 250px; margin: -125px 0 0 -560px; background: rgba(255,255,255,.92); border-radius: 34px;
+    box-shadow: 0 30px 90px rgba(70,70,140,.20), 0 0 0 1px rgba(20,20,60,.05); padding: 34px 40px; color: #111; }
+  #prompt .hd { display: flex; align-items: center; gap: 14px; font-size: 26px; font-weight: 700; }
+  #prompt .ic { width: 44px; height: 44px; border-radius: 13px; background: #111; display: grid; place-items: center; }
+  #prompt .chip { margin-left: 8px; font-size: 18px; font-weight: 600; color: #555; background: #f1f1f5; padding: 6px 14px; border-radius: 99px; }
+  #prompt .box { margin-top: 26px; height: 96px; border-radius: 20px; border: 2px solid #8fb0ff; box-shadow: 0 0 0 5px rgba(80,130,255,.15);
+    padding: 22px 26px; font-size: 40px; font-weight: 500; letter-spacing: .01em; white-space: nowrap; }
+  .caret { display: inline-block; width: 3px; height: 44px; background: #2f62ff; vertical-align: -6px; margin-left: 3px; }
+  #genbtn { position: absolute; right: 40px; top: 30px; height: 54px; padding: 0 28px; border-radius: 99px; background: #111; color: #fff;
+    font-size: 22px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
+  .poster { position: absolute; width: 250px; height: 333px; border-radius: 18px; overflow: hidden; box-shadow: 0 24px 60px rgba(40,30,90,.25); }
+  .poster .cap { position: absolute; left: 0; right: 0; text-align: center; }
+  #s2title { top: 905px; font-size: 76px; color: #111; }
+
+  /* 主视觉海报：咖啡（S2 → S3 共用，按容器尺寸自适应） */
+  #hero { position: absolute; border-radius: 18px; overflow: hidden; container-type: size; box-shadow: 0 30px 80px rgba(60,30,10,.30); }
+  #hero .bg { position: absolute; inset: -6%; background: linear-gradient(180deg, #ffe2b8 0%, #f5b27a 52%, #a8552e 100%); }
+  #hero .rays { position: absolute; left: 50%; top: 34%; width: 260cqmax; height: 260cqmax; margin: -130cqmax 0 0 -130cqmax;
+    background: repeating-conic-gradient(rgba(255,255,255,.16) 0 6deg, transparent 6deg 18deg); border-radius: 50%;
+    -webkit-mask-image: radial-gradient(circle, #000 0%, transparent 55%); mask-image: radial-gradient(circle, #000 0%, transparent 55%); }
+  #hero .sun { position: absolute; left: 50%; top: 34%; width: 40cqmin; height: 40cqmin; margin: -20cqmin 0 0 -20cqmin; border-radius: 50%;
+    background: radial-gradient(circle at 45% 40%, #fffaf0 0%, #ffe3a0 45%, #ffbf63 100%); box-shadow: 0 0 12cqmin rgba(255,220,150,.9); }
+  #hero .hill { position: absolute; left: -10%; right: -10%; bottom: -8%; height: 44%; border-radius: 50% 50% 0 0 / 40% 40% 0 0;
+    background: linear-gradient(180deg, #c06a3c, #6e3018); }
+  #hero .cup { position: absolute; left: 50%; bottom: calc(10% + 9cqmin); width: 28cqmin; height: 20cqmin; margin-left: -14cqmin; background: linear-gradient(90deg, #f7efe6, #fff 40%, #e8d9c8);
+    border-radius: 0 0 9cqmin 9cqmin; box-shadow: 0 2cqmin 4cqmin rgba(60,20,0,.35); }
+  #hero .cup::after { content: ''; position: absolute; right: -6.5cqmin; top: 3cqmin; width: 8cqmin; height: 9cqmin; border: 2.2cqmin solid #f1e6da; border-left: none; border-radius: 0 5cqmin 5cqmin 0; }
+  #hero .cup::before { content: ''; position: absolute; left: 1.6cqmin; right: 1.6cqmin; top: 0; height: 3.2cqmin; background: radial-gradient(ellipse at center, #7a3e1c, #4a220c); border-radius: 50%; }
+  #hero svg.steam { position: absolute; left: 50%; bottom: calc(10% + 28cqmin); width: 22cqmin; height: 22cqmin; margin-left: -11cqmin; overflow: visible; }
+  #hero .t1 { position: absolute; left: 0; right: 0; top: 7%; text-align: center; font-family: Inter; font-weight: 600; font-size: 4.2cqmin; letter-spacing: .5em; color: rgba(90,40,10,.75); }
+  #hero .t2 { position: absolute; left: 0; right: 0; bottom: 4.5%; text-align: center; font-weight: 900; font-size: 9cqmin; color: #fff; letter-spacing: .08em; text-shadow: 0 1cqmin 3cqmin rgba(80,30,0,.35); }
+
+  /* ---------- S3 生视频 ---------- */
+  #s3 { background: linear-gradient(135deg, #dfe8ff 0%, #f3e6f7 50%, #ffeedd 100%); }
+  #s3dark { position: absolute; inset: 0; background: #000; }
+  #vchip { left: 320px; top: 34px; height: 48px; padding: 0 20px; border-radius: 99px; background: rgba(255,255,255,.9); color: #111; font-size: 20px; font-weight: 700;
+    display: flex; align-items: center; gap: 10px; box-shadow: 0 10px 30px rgba(60,60,120,.15); }
+  #vchip .dot { width: 10px; height: 10px; border-radius: 50%; background: #ff3b30; }
+  #vbar { left: 320px; width: 1280px; top: 832px; height: 6px; border-radius: 6px; background: rgba(0,0,0,.12); overflow: hidden; }
+  #vbar i { display: block; height: 100%; background: linear-gradient(90deg, #2f62ff, #8a3dff, #ff3d7f); border-radius: 6px; }
+  #vtime { left: 320px; width: 1280px; top: 850px; font-family: Inter; font-size: 20px; font-weight: 600; color: #333; display: flex; justify-content: space-between; }
+  #s3title { top: 905px; font-size: 76px; color: #111; }
+  #s3flash { position: absolute; inset: 0; background: #fff; opacity: 0; }
+
+  /* ---------- S4 剪辑 ---------- */
+  #s4 { background: #04050a; perspective: 1800px; }
+  #s4g1 { left: 900px; top: -300px; width: 1500px; height: 1300px; background: radial-gradient(circle, rgba(70,60,255,.45), transparent 62%); }
+  #s4g2 { left: -400px; top: 500px; width: 1200px; height: 1000px; background: radial-gradient(circle, rgba(170,40,200,.35), transparent 62%); }
+  #wall { left: 760px; top: 40px; width: 2000px; height: 1100px; transform-style: preserve-3d; transform-origin: 30% 50%; }
+  .tile { position: absolute; width: 230px; height: 130px; border-radius: 14px; overflow: hidden; box-shadow: 0 12px 30px rgba(0,0,0,.5); }
+  .tile .hl { position: absolute; inset: 0; background: radial-gradient(ellipse at 30% 25%, rgba(255,255,255,.35), transparent 55%); }
+  .tile .dur { position: absolute; right: 8px; bottom: 8px; font-family: Inter; font-size: 13px; font-weight: 700; color: #fff; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 6px; }
+  .tile .ok { position: absolute; left: 8px; top: 8px; width: 28px; height: 28px; border-radius: 50%; background: #30d158; display: grid; place-items: center; }
+  #s4title { left: 150px; top: 330px; text-align: left; font-size: 92px; color: #fff; line-height: 1.22; }
+  #s4title span { display: block; }
+  #s4sub { left: 154px; top: 600px; font-size: 26px; color: rgba(255,255,255,.62); font-weight: 500; letter-spacing: .04em; }
+  #cw { left: 1000px; top: 250px; width: 700px; padding: 34px 36px; border-radius: 30px; background: rgba(22,22,34,.88);
+    box-shadow: 0 40px 100px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.12); color: #fff; }
+  #cw .hd { display: flex; align-items: center; gap: 12px; font-size: 24px; font-weight: 700; }
+  #cw .hd small { margin-left: auto; font-size: 18px; font-weight: 500; color: rgba(255,255,255,.55); }
+  #cw .ln { margin-top: 18px; height: 64px; border-radius: 16px; background: rgba(255,255,255,.06); padding: 0 22px; display: flex; align-items: center; gap: 16px; font-size: 26px; font-weight: 500; }
+  #cw .ln b { font-family: Inter; font-size: 18px; color: rgba(255,255,255,.4); width: 20px; }
+  #cw .ex { margin-top: 26px; }
+  #cw .exrow { display: flex; align-items: baseline; justify-content: space-between; font-size: 22px; font-weight: 600; color: rgba(255,255,255,.8); }
+  #cw .num { font-family: Inter; font-size: 56px; font-weight: 800; color: #fff; letter-spacing: -0.02em; }
+  #cw .bar { margin-top: 14px; height: 10px; border-radius: 10px; background: rgba(255,255,255,.1); overflow: hidden; }
+  #cw .bar i { display: block; height: 100%; border-radius: 10px; background: linear-gradient(90deg, #5b8cff, #b28cff, #ff8fb1); }
+
+  /* ---------- S5 专家团 ---------- */
+  #s5 { background: #06040f; }
+  #s5g { left: 50%; top: 46%; width: 2000px; height: 1300px; margin: -650px 0 0 -1000px; background: radial-gradient(ellipse, rgba(120,80,255,.40), rgba(60,30,160,.12) 40%, transparent 66%); }
+  #ask { left: 50%; top: 120px; transform: translateX(-50%); }
+  #ask .bub { height: 72px; padding: 0 34px; border-radius: 99px; background: #fff; color: #111; font-size: 30px; font-weight: 600; display: flex; align-items: center; gap: 14px; white-space: nowrap; }
+  .ex-av { position: absolute; top: 330px; width: 220px; margin-left: -110px; text-align: center; color: #fff; }
+  .ex-av .c { width: 136px; height: 136px; border-radius: 50%; margin: 0 auto; display: grid; place-items: center; position: relative; }
+  .ex-av .c svg { width: 68px; height: 68px; }
+  .ex-av .ring { position: absolute; inset: -14px; border-radius: 50%; border: 3px solid rgba(255,255,255,.6); }
+  .ex-av .nm { margin-top: 22px; font-size: 32px; font-weight: 700; }
+  .ex-av .rl { margin-top: 4px; font-size: 21px; color: rgba(255,255,255,.55); font-weight: 500; }
+  .ex-av .st { margin: 20px auto 0; display: inline-flex; align-items: center; gap: 8px; height: 42px; padding: 0 16px; border-radius: 99px; background: rgba(255,255,255,.1);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.14); font-size: 19px; font-weight: 600; white-space: nowrap; }
+  .ex-av .st i { width: 20px; height: 20px; border-radius: 50%; background: #30d158; display: grid; place-items: center; }
+  #s5title { top: 840px; font-size: 84px; color: #fff; }
+
+  /* ---------- S6 获客 ---------- */
+  #s6 { background: #030a10; }
+  #s6g { left: -300px; top: -200px; width: 1500px; height: 1400px; background: radial-gradient(circle, rgba(0,160,170,.30), transparent 62%); }
+  #s6g2 { right: -400px; top: 100px; width: 1400px; height: 1200px; background: radial-gradient(circle, rgba(10,132,255,.28), transparent 62%); }
+  #cmt { left: 200px; top: 90px; width: 640px; height: 900px; border-radius: 36px; background: rgba(20,24,30,.92); box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.1); overflow: hidden; }
+  #cmt .hd { position: absolute; left: 0; right: 0; top: 0; height: 90px; display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 700; color: #fff;
+    background: rgba(20,24,30,1); z-index: 2; border-bottom: 1px solid rgba(255,255,255,.08); }
+  #cmt .list { position: absolute; left: 0; right: 0; top: 90px; }
+  .row { position: relative; height: 104px; padding: 18px 28px; display: flex; gap: 18px; align-items: flex-start; }
+  .row .av { width: 52px; height: 52px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 22px; font-weight: 700; color: #fff; }
+  .row .nm { font-size: 19px; color: rgba(255,255,255,.5); font-weight: 500; }
+  .row .tx { margin-top: 6px; font-size: 25px; color: #fff; font-weight: 500; white-space: nowrap; }
+  .row .hi { position: absolute; inset: 6px 12px; border-radius: 18px; background: rgba(48,209,88,.14); box-shadow: 0 0 0 2px rgba(48,209,88,.7), 0 0 40px rgba(48,209,88,.35); opacity: 0; }
+  .row .badge { position: absolute; right: 26px; top: 30px; height: 40px; padding: 0 16px; border-radius: 99px; background: #30d158; color: #002b0c; font-size: 19px; font-weight: 800;
+    display: flex; align-items: center; gap: 6px; opacity: 0; }
+  .row .reply { position: absolute; right: 28px; top: 74px; font-size: 16px; color: #64d2ff; font-weight: 600; opacity: 0; white-space: nowrap; }
+  #s6title { left: 1000px; top: 380px; text-align: left; font-size: 104px; color: #fff; line-height: 1.2; }
+  #s6title span { display: block; }
+  #board { left: 980px; top: 120px; width: 760px; padding: 32px 34px; border-radius: 32px; background: rgba(20,24,30,.9); box-shadow: 0 40px 120px rgba(0,0,0,.6), 0 0 0 1px rgba(255,255,255,.1); color: #fff; }
+  #board .hd { display: flex; align-items: baseline; gap: 16px; font-size: 26px; font-weight: 700; }
+  #board .hd .num { margin-left: auto; font-family: Inter; font-size: 60px; font-weight: 800; color: #30d158; letter-spacing: -0.02em; }
+  #board .hd small { font-size: 20px; color: rgba(255,255,255,.5); font-weight: 500; }
+  .lead { margin-top: 16px; height: 86px; border-radius: 18px; background: rgba(255,255,255,.06); display: flex; align-items: center; gap: 18px; padding: 0 22px; }
+  .lead .av { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 20px; flex: none; }
+  .lead .mid { flex: 1; min-width: 0; }
+  .lead .mid b { display: block; font-size: 21px; } .lead .mid span { display: block; margin-top: 2px; font-size: 18px; color: rgba(255,255,255,.55); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .lead .sc { font-family: Inter; font-size: 26px; font-weight: 800; color: #30d158; width: 48px; text-align: right; }
+  .lead .dm { height: 36px; padding: 0 14px; border-radius: 99px; background: rgba(100,210,255,.16); color: #64d2ff; font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+
+  /* ---------- S7 主题 ---------- */
+  #s7 { perspective: 2200px; }
+  #s7bg { position: absolute; inset: 0; }
+  #s7win { left: 50%; top: 92px; width: 1230px; height: 769px; margin-left: -615px; }
+  #s7win img { position: absolute; inset: 0; opacity: 0; }
+  #s7title { top: 900px; font-size: 76px; }
+  #dots { left: 50%; top: 1010px; transform: translateX(-50%); display: flex; gap: 16px; }
+  #dots i { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(255,255,255,.0); }
+
+  /* ---------- S8 结尾 ---------- */
+  #s8 { background: #000; }
+  #s8g { left: 50%; top: 40%; width: 1400px; height: 1000px; margin: -500px 0 0 -700px; background: radial-gradient(ellipse, rgba(110,90,255,.45), rgba(60,40,200,.12) 40%, transparent 66%); }
+  #logo { left: 50%; top: 250px; width: 210px; height: 210px; margin-left: -105px; border-radius: 58px; background: #fff; display: grid; place-items: center;
+    box-shadow: 0 0 120px rgba(150,130,255,.55); }
+  #s8name { top: 520px; font-size: 128px; color: #fff; font-weight: 800; letter-spacing: -0.01em; }
+  #s8slogan { top: 720px; font-size: 56px; font-weight: 600; color: #fff; }
+  #s8sub { top: 830px; font-size: 26px; color: rgba(255,255,255,.5); font-weight: 500; letter-spacing: .3em; }
+  #fade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+
+  <!-- S1 -->
+  <div class="scene" id="s1">
+    <div class="abs" id="s1glow"></div>
+    <div class="abs" id="sweep"></div>
+    <div class="title" id="s1title"><span>营销，</span><span>本该很简单。</span></div>
+    <div class="win" id="s1win"><img src="shots/home-night.png"><div id="s1shade"></div></div>
+    <div id="s1white"></div>
+  </div>
+
+  <!-- S2 -->
+  <div class="scene" id="s2">
+    <div class="blob" id="s2b1"></div><div class="blob" id="s2b2"></div>
+    <div class="abs" id="prompt">
+      <div class="hd"><span class="ic"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 15l-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg></span>AI 生图<span class="chip">grsai 云端模型</span></div>
+      <div class="box"><span id="ptext"></span><span class="caret" id="pcaret"></span></div>
+      <div id="genbtn"><svg width="22" height="22" viewBox="0 0 24 24" fill="#fff"><path d="M12 2l1.9 5.6L19.5 9.5 13.9 11.4 12 17l-1.9-5.6L4.5 9.5l5.6-1.9z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>生成</div>
+    </div>
+    <div id="posters"></div>
+    <div class="title" id="s2title"><span>一句话。</span><span class="grad-dark">一组海报。</span></div>
+    <div id="s2white"></div>
+  </div>
+
+  <!-- S3 -->
+  <div class="scene" id="s3">
+    <div class="blob" style="left:-200px;top:-300px;width:1100px;height:1100px;background:radial-gradient(circle,rgba(140,170,255,.55),transparent 65%)"></div>
+    <div class="blob" style="right:-300px;bottom:-400px;width:1300px;height:1300px;background:radial-gradient(circle,rgba(255,170,200,.5),transparent 65%)"></div>
+    <div id="s3dark"></div>
+    <div class="abs" id="vchip"><span class="dot"></span>AI 生视频 · 首帧生成</div>
+    <div class="abs" id="vbar"><i></i></div>
+    <div class="abs" id="vtime"><span id="vt">00:00</span><span>00:05</span></div>
+    <div class="title" id="s3title"><span>让画面，</span><span class="grad-dark">动起来。</span></div>
+  </div>
+
+  <!-- 主视觉海报（S2/S3 共用） -->
+  <div id="hero" style="display:none">
+    <div class="bg"></div>
+    <div class="rays"></div>
+    <div class="sun"></div>
+    <div class="hill"></div>
+    <svg class="steam" viewBox="0 0 100 100"><g fill="none" stroke="rgba(255,255,255,.85)" stroke-width="4" stroke-linecap="round">
+      <path id="st1" d="M35 100 C 25 80, 45 65, 35 45 S 45 15, 38 0"/>
+      <path id="st2" d="M50 100 C 40 80, 60 65, 50 45 S 60 15, 53 0"/>
+      <path id="st3" d="M65 100 C 55 80, 75 65, 65 45 S 75 15, 68 0"/></g></svg>
+    <div class="cup"></div>
+    <div class="t1">MORNING BREW</div>
+    <div class="t2">晨光咖啡</div>
+  </div>
+
+  <!-- S4 -->
+  <div class="scene" id="s4">
+    <div class="abs" id="s4g1"></div><div class="abs" id="s4g2"></div>
+    <div class="abs" id="wall"></div>
+    <div class="title" id="s4title"><span>一份素材。</span><span class="grad">一百条成片。</span></div>
+    <div class="abs" id="s4sub">信息流剪辑 · AI 文案 · 字幕配音 · 批量混剪</div>
+    <div class="abs" id="cw">
+      <div class="hd"><svg width="26" height="26" viewBox="0 0 24 24" fill="#b28cff"><path d="M12 2l1.9 5.6L19.5 9.5 13.9 11.4 12 17l-1.9-5.6L4.5 9.5l5.6-1.9z"/></svg>AI 文案<small>按素材自动生成</small></div>
+      <div class="ln"><b>1</b><span id="cw1"></span></div>
+      <div class="ln"><b>2</b><span id="cw2"></span></div>
+      <div class="ln"><b>3</b><span id="cw3"></span></div>
+      <div class="ex" id="cwex">
+        <div class="exrow"><span id="cwlabel">批量混剪导出</span><span><span class="num" id="cwnum">0</span> / 100</span></div>
+        <div class="bar"><i id="cwbar"></i></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- S5 -->
+  <div class="scene" id="s5">
+    <div class="abs" id="s5g"></div>
+    <div class="abs" id="ask"><div class="bub"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round"><path d="M12 19V5M5 12l7-7 7 7"/></svg>帮我做一套中秋营销方案</div></div>
+    <div id="experts"></div>
+    <div class="title" id="s5title"><span>一支 AI 团队，</span><span class="grad">随叫随到。</span></div>
+  </div>
+
+  <!-- S6 -->
+  <div class="scene" id="s6">
+    <div class="abs" id="s6g"></div><div class="abs" id="s6g2"></div>
+    <div class="abs" id="cmt"><div class="hd">评论 2.3 万</div><div class="list" id="clist"></div></div>
+    <div class="title" id="s6title"><span>客户，</span><span class="grad">自己会来。</span></div>
+    <div class="abs" id="board">
+      <div class="hd">线索看板<small>今日新增</small><span class="num" id="bnum">0</span></div>
+      <div id="leads"></div>
+    </div>
+  </div>
+
+  <!-- S7 -->
+  <div class="scene" id="s7">
+    <div id="s7bg"></div>
+    <div class="win" id="s7win">
+      <img src="shots/home-night.png"><img src="shots/home-mist.png"><img src="shots/home-mint.png"><img src="shots/home-dawn.png"><img src="shots/home-graphite.png">
+    </div>
+    <div class="title" id="s7title"><span>你的风格，</span><span id="s7t2">随心切换。</span></div>
+  </div>
+
+  <!-- S8 -->
+  <div class="scene" id="s8">
+    <div class="abs" id="s8g"></div>
+    <div class="abs" id="logo"><svg width="108" height="108" viewBox="0 0 24 24" fill="#000"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg></div>
+    <div class="title" id="s8name">AI 工具箱</div>
+    <div class="title" id="s8slogan"><span>营销，</span><span class="grad">一个就够。</span></div>
+    <div class="title" id="s8sub">生图 · 生视频 · 剪辑 · 客服 · 获客</div>
+  </div>
+
+  <div id="fade"></div>
+</div>
+<div id="preload"></div>
+
+<script>
+// ===== 节拍网格（107.75 BPM，剪辑点都在小节线上，全片共用一套网格） =====
+const B = 60 / 107.75, B0 = 0.012
+const beat = (k) => B0 + k * B
+const bar = (m) => beat(4 * m)
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+const prog = (t, a, b) => clamp((t - a) / (b - a))
+const lerp = (a, b, x) => a + (b - a) * x
+const eo = (x) => 1 - Math.pow(1 - x, 3)
+const ei = (x) => x * x * x
+const eio = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2)
+const expo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x))
+const back = (x) => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2) }
+const $ = (s) => document.querySelector(s)
+const $$ = (s) => [...document.querySelectorAll(s)]
+
+function css(el, o) {
+  const tf = []
+  if (o.x != null || o.y != null) tf.push(`translate(${o.x || 0}px, ${o.y || 0}px)`)
+  if (o.z != null) tf.push(`translateZ(${o.z}px)`)
+  if (o.rx != null) tf.push(`rotateX(${o.rx}deg)`)
+  if (o.ry != null) tf.push(`rotateY(${o.ry}deg)`)
+  if (o.rz != null) tf.push(`rotateZ(${o.rz}deg)`)
+  if (o.s != null) tf.push(`scale(${o.s})`)
+  if (o.pre) tf.unshift(o.pre)
+  el.style.transform = tf.join(' ')
+  if (o.o != null) el.style.opacity = o.o
+  if (o.blur != null) el.style.filter = o.blur > 0.05 ? `blur(${o.blur}px)` : 'none'
+}
+
+// 苹果式文字入场：上浮 + 去模糊
+function reveal(el, t, a, out = Infinity, dur = 0.7, outDur = 0.5, rise = 36) {
+  const i = eo(prog(t, a, a + dur)), o = out === Infinity ? 1 : 1 - eio(prog(t, out, out + outDur))
+  css(el, { y: (1 - i) * rise - (1 - o) * 12, o: Math.min(i, o), blur: (1 - i) * 14 + (1 - o) * 8 })
+}
+
+const typeIn = (str, t, a, b) => str.slice(0, Math.round(prog(t, a, b) * str.length))
+const scenes = []
+function scene(id, a, b, fn) { scenes.push({ el: $('#' + id), a, b, fn }) }
+
+// ===================== S1 开场 0 – 11.71 =====================
+const T_S2 = beat(21)                                  // 11.71 音乐起势
+scene('s1', 0, T_S2, (t) => {
+  const sw = prog(t, 0.15, 2.6)
+  css($('#sweep'), { x: lerp(-400, 2400, eio(sw)), o: Math.sin(sw * Math.PI) })
+  css($('#s1glow'), { o: 0.15 + 0.85 * eo(prog(t, 5.6, 9.5)), s: lerp(0.8, 1.05, prog(t, 5.6, 11.7)) })
+  const [a1, a2] = $$('#s1title span')
+  reveal(a1, t, bar(1), 6.2, 0.9, 0.7)
+  reveal(a2, t, bar(2), 6.2, 0.9, 0.7)
+  // 窗口从黑暗中浮现，缓慢 3D 摆动，最后推近
+  const w = eo(prog(t, 6.5, 10.2)), push = ei(prog(t, bar(5) - 0.4, T_S2))
+  css($('#s1win'), {
+    y: lerp(380, 20, w) - push * 40, rx: lerp(42, 7, w) - push * 7, ry: lerp(-14, -3, prog(t, 6.5, 11)) + push * 3,
+    s: lerp(0.78, 1, w) + push * 1.6, o: eo(prog(t, 6.5, 7.6)),
+  })
+  $('#s1shade').style.opacity = 1 - eo(prog(t, 6.6, 9.8)) * 0.95
+  $('#s1white').style.opacity = ei(prog(t, T_S2 - 0.35, T_S2))
+})
+
+// ===================== S2 生图 11.71 – 17.83 =====================
+const PROMPT = '极简风咖啡店海报，暖色调，晨光'
+const T_S3 = bar(8)                                     // 17.83
+const POSTER_ROW = { y: 470, w: 250, h: 333, gap: 28 }
+const posterX = (i) => 960 - (6 * POSTER_ROW.w + 5 * POSTER_ROW.gap) / 2 + i * (POSTER_ROW.w + POSTER_ROW.gap)
+const POSTERS = [
+  null, // 0 号是主视觉 #hero
+  `<div style="position:absolute;inset:0;background:linear-gradient(180deg,#160b33,#3d1155 58%,#ff3d8b 150%)"></div>
+   <div style="position:absolute;left:50%;top:34%;width:150px;height:150px;margin-left:-75px;border-radius:50%;background:linear-gradient(180deg,#ffd36e,#ff3d8b);-webkit-mask:repeating-linear-gradient(180deg,#000 0 12px,transparent 12px 16px);box-shadow:0 0 60px #ff3d8b"></div>
+   <div style="position:absolute;left:-20%;right:-20%;bottom:0;height:38%;background:repeating-linear-gradient(90deg,rgba(255,61,200,.55) 0 2px,transparent 2px 34px),repeating-linear-gradient(180deg,rgba(255,61,200,.55) 0 2px,transparent 2px 22px);transform:perspective(200px) rotateX(55deg);transform-origin:bottom"></div>
+   <div class="cap" style="top:18px;font-family:Inter;font-weight:800;font-size:28px;letter-spacing:.12em;color:#ff7ad9;text-shadow:0 0 14px #ff3dc8">NEON CITY</div>`,
+  `<div style="position:absolute;inset:0;background:radial-gradient(circle at 50% 30%,#b22a24,#6a0d0d 75%)"></div>
+   <div style="position:absolute;left:50%;top:22%;width:170px;height:170px;margin-left:-85px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#fff1b8,#f1c255 55%,#c88a1e);box-shadow:0 0 50px rgba(255,210,120,.7)"></div>
+   <div style="position:absolute;left:50%;top:22%;width:130px;height:130px;margin:20px 0 0 -65px;border-radius:50%;border:3px dashed rgba(140,70,0,.45)"></div>
+   <div class="cap" style="bottom:30px;font-weight:900;font-size:40px;color:#ffd77a;letter-spacing:.2em">月满中秋</div>
+   <div class="cap" style="bottom:12px;font-family:Inter;font-size:11px;letter-spacing:.4em;color:rgba(255,215,122,.7)">MID-AUTUMN</div>`,
+  `<div style="position:absolute;inset:0;background:linear-gradient(165deg,#effdf8,#a6e8d6)"></div>
+   <div style="position:absolute;left:50%;top:70%;width:260px;height:70px;margin:-35px 0 0 -130px;border-radius:50%;border:2px solid rgba(15,159,143,.35)"></div>
+   <div style="position:absolute;left:50%;top:70%;width:180px;height:44px;margin:-22px 0 0 -90px;border-radius:50%;border:2px solid rgba(15,159,143,.5)"></div>
+   <div style="position:absolute;left:50%;top:20%;width:86px;height:170px;margin-left:-43px;border-radius:22px;background:linear-gradient(90deg,#fff,#f2fffb 50%,#d6f3eb);box-shadow:0 16px 30px rgba(15,120,110,.25)"></div>
+   <div style="position:absolute;left:50%;top:13%;width:52px;height:34px;margin-left:-26px;border-radius:10px;background:#14b8a6"></div>
+   <div class="cap" style="bottom:22px;font-weight:800;font-size:32px;color:#0b6e63;letter-spacing:.12em">清透水润</div>`,
+  `<div style="position:absolute;inset:0;background:linear-gradient(180deg,#ffd7e8,#ffeacb)"></div>
+   <div style="position:absolute;left:50%;top:22%;width:160px;height:150px;margin-left:-80px;border-radius:48% 52% 45% 55%;background:radial-gradient(circle at 35% 30%,#ffc48a,#ff8a3d 70%);box-shadow:0 20px 30px rgba(220,100,40,.3)"></div>
+   <div style="position:absolute;left:50%;top:36%;width:14px;height:18px;margin-left:-30px;border-radius:50%;background:#3a1a08"></div>
+   <div style="position:absolute;left:50%;top:36%;width:14px;height:18px;margin-left:16px;border-radius:50%;background:#3a1a08"></div>
+   <div style="position:absolute;left:50%;top:43%;width:20px;height:10px;margin-left:-52px;border-radius:50%;background:rgba(255,90,120,.55)"></div>
+   <div style="position:absolute;left:50%;top:43%;width:20px;height:10px;margin-left:32px;border-radius:50%;background:rgba(255,90,120,.55)"></div>
+   <div class="cap" style="bottom:26px;font-weight:900;font-size:36px;color:#e2552a">好运连连</div>`,
+  `<div style="position:absolute;inset:0;background:linear-gradient(180deg,#1c1533,#4e3b78)"></div>
+   <div style="position:absolute;left:50%;top:50%;width:200px;height:200px;margin:-140px 0 0 -100px;border-radius:50%;background:radial-gradient(circle,rgba(200,170,255,.45),transparent 70%)"></div>
+   <div style="position:absolute;left:50%;top:30%;width:110px;height:120px;margin-left:-55px;border-radius:24px;background:linear-gradient(135deg,rgba(255,255,255,.55),rgba(200,170,255,.25) 50%,rgba(255,255,255,.15));box-shadow:inset 0 0 0 2px rgba(255,255,255,.4)"></div>
+   <div style="position:absolute;left:50%;top:22%;width:44px;height:30px;margin-left:-22px;border-radius:6px;background:linear-gradient(90deg,#c9a24a,#f6dc8e,#b8902f)"></div>
+   <div class="cap" style="bottom:46px;font-family:Georgia,serif;font-size:30px;letter-spacing:.35em;color:#efe4ff">PARFUM</div>
+   <div class="cap" style="bottom:22px;font-size:15px;letter-spacing:.3em;color:rgba(239,228,255,.65)">高级感香水</div>`,
+]
+const posterEls = POSTERS.map((html, i) => {
+  if (!html) return null
+  const d = document.createElement('div'); d.className = 'poster'; d.innerHTML = html
+  d.style.left = posterX(i) + 'px'; d.style.top = POSTER_ROW.y + 'px'
+  $('#posters').appendChild(d); return d
+})
+const posterBeat = (i) => beat(26 + i)                  // 14.49 起每拍一张
+
+scene('s2', T_S2, T_S3, (t) => {
+  $('#s2white').style.opacity = 1 - eo(prog(t, T_S2, T_S2 + 0.45))
+  // 输入框：先居中打字，点「生成」后上移
+  const up = eio(prog(t, beat(25) + 0.15, beat(26) + 0.1))
+  const press = prog(t, beat(25) - 0.08, beat(25) + 0.25)
+  css($('#prompt'), { y: lerp(0, -330, up), s: lerp(1, 0.8, up) * lerp(0.94, 1, eo(prog(t, T_S2, T_S2 + 0.6))), o: eo(prog(t, T_S2, T_S2 + 0.4)) })
+  $('#ptext').textContent = typeIn(PROMPT, t, T_S2 + 0.35, beat(24) + 0.1)
+  $('#pcaret').style.opacity = t < beat(24) + 0.1 || Math.floor(t * 2.2) % 2 === 0 ? 1 : 0
+  css($('#genbtn'), { s: 1 - Math.sin(press * Math.PI) * 0.1 })
+  // 海报逐拍弹出；最后一小节其余海报散开
+  const leave = eio(prog(t, T_S3 - 0.55, T_S3))
+  posterEls.forEach((el, i) => {
+    if (!el) return
+    const k = back(prog(t, posterBeat(i), posterBeat(i) + 0.45))
+    css(el, { y: (1 - clamp(k)) * 60 + leave * 260, s: lerp(0.6, 1, k), o: clamp(prog(t, posterBeat(i), posterBeat(i) + 0.2)) * (1 - leave) })
+  })
+  const [w1, w2] = $$('#s2title span')
+  reveal(w1, t, posterBeat(2), T_S3 - 0.5, 0.7, 0.4)
+  reveal(w2, t, posterBeat(3), T_S3 - 0.5, 0.7, 0.4)
+})
+
+// 主视觉海报：S2 里是第 1 张，S3 变形成 16:9 视频画面
+const V = { x: 320, y: 100, w: 1280, h: 720 }
+function heroFrame(t) {
+  const hero = $('#hero')
+  if (t < posterBeat(0) || t >= bar(11)) { hero.style.display = 'none'; return }
+  hero.style.display = 'block'
+  const pop = back(prog(t, posterBeat(0), posterBeat(0) + 0.45))
+  const m = eio(prog(t, T_S3 - 0.55, T_S3 + 0.5))       // 海报 → 视频画面
+  const P = { x: posterX(0), y: POSTER_ROW.y, w: POSTER_ROW.w, h: POSTER_ROW.h }
+  let x = lerp(P.x, V.x, m), y = lerp(P.y, V.y, m), w = lerp(P.w, V.w, m), h = lerp(P.h, V.h, m)
+  // 起势段：画面整体推近、提亮，准备切到高潮
+  const z = ei(prog(t, bar(10), bar(11)))
+  const s = lerp(0.6, 1, pop) + z * 0.9
+  hero.style.left = x + 'px'; hero.style.top = y + 'px'; hero.style.width = w + 'px'; hero.style.height = h + 'px'
+  hero.style.borderRadius = lerp(18, 28, m) * (1 - z) + 'px'
+  css(hero, { y: (1 - clamp(pop)) * 60 + z * 30, s, o: clamp(prog(t, posterBeat(0), posterBeat(0) + 0.2)) })
+  // 画面内部动起来
+  const play = prog(t, T_S3 + 0.3, bar(11))
+  css(hero.querySelector('.sun'), { y: lerp(40, -30, eo(play)) * h / 720, s: 1 + play * 0.08 })
+  css(hero.querySelector('.rays'), { rz: play * 40, o: 0.4 + 0.6 * play })
+  css(hero.querySelector('.bg'), { s: 1 + play * 0.06 })
+  css(hero.querySelector('.hill'), { y: -play * 12 * h / 720 })
+  ;['#st1', '#st2', '#st3'].forEach((id, i) => {
+    const sway = Math.sin(t * 2.4 + i * 1.7) * 6 * play
+    hero.querySelector(id).setAttribute('transform', `translate(${sway} ${-play * 8})`)
+    hero.querySelector(id).style.opacity = 0.25 + 0.6 * play * (0.6 + 0.4 * Math.sin(t * 3 + i))
+  })
+  hero.style.zIndex = 5
+}
+
+// ===================== S3 生视频 17.83 – 24.51 =====================
+const T_S4 = bar(11)                                    // 24.51 高潮
+scene('s3', T_S3, T_S4, (t) => {
+  const ui = eo(prog(t, T_S3 + 0.4, T_S3 + 1.0)), z = ei(prog(t, bar(10), T_S4))
+  css($('#vchip'), { y: (1 - ui) * 20, o: ui * (1 - z) })
+  css($('#vbar'), { o: ui * (1 - z) }); css($('#vtime'), { o: ui * (1 - z) })
+  const pl = prog(t, T_S3 + 0.5, T_S4 - 0.4)
+  $('#vbar i').style.width = pl * 100 + '%'
+  $('#vt').textContent = '00:0' + Math.min(5, Math.floor(pl * 5))
+  const [w1, w2] = $$('#s3title span')
+  reveal(w1, t, bar(9), bar(10) + 0.6, 0.7, 0.5)
+  reveal(w2, t, bar(9) + 2 * B, bar(10) + 0.6, 0.7, 0.5)
+  $('#s3dark').style.opacity = eio(prog(t, bar(10) - 0.2, T_S4 - 0.1))
+})
+
+// ===================== S4 剪辑 24.51 – 31.19 =====================
+const T_S5 = bar(14)                                    // 31.19
+const PAL = [['#ff9a76', '#f43f74'], ['#64d2ff', '#0a84ff'], ['#a29bfe', '#6c5ce7'], ['#5eead4', '#0f9f8f'], ['#fcd34d', '#e58a00'], ['#ff8fb1', '#b13cff'], ['#9be15d', '#00b09b'], ['#ffd27a', '#ff6a3d']]
+const tiles = []
+for (let r = 0; r < 6; r++) for (let c = 0; c < 8; c++) {
+  const d = document.createElement('div'); d.className = 'tile'
+  const p = PAL[(r * 3 + c * 5) % PAL.length]
+  d.style.background = `linear-gradient(${(r * 47 + c * 31) % 360}deg, ${p[0]}, ${p[1]})`
+  d.style.left = c * 248 + 'px'; d.style.top = r * 148 + 'px'
+  d.innerHTML = `<div class="hl"></div><div class="dur">00:${String(8 + (r * 7 + c * 3) % 22).padStart(2, '0')}</div><div class="ok"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></div>`
+  $('#wall').appendChild(d); tiles.push({ el: d, r, c, ok: d.querySelector('.ok') })
+}
+const CW = ['今天给大家推荐一款好物', '限时五折，手慢无！', '点击左下角，马上下单']
+
+scene('s4', T_S4, T_S5, (t) => {
+  const drift = prog(t, T_S4, T_S5)
+  css($('#wall'), { pre: `translate(${lerp(40, -160, drift)}px, ${lerp(0, -60, drift)}px)`, rx: 30, rz: -12, ry: -14, s: lerp(1.05, 0.95, drift) })
+  const exp = prog(t, bar(12.5), bar(14) - 0.35)
+  tiles.forEach(({ el, r, c, ok }) => {
+    const d = T_S4 + (c * 0.035 + r * 0.05)
+    const k = expo(prog(t, d, d + 0.6))
+    css(el, { z: (1 - k) * 900, o: clamp(prog(t, d, d + 0.15)) })
+    const done = exp * 48 > (c * 6 + r)
+    ok.style.opacity = done ? 1 : 0
+  })
+  const [l1, l2] = $$('#s4title span')
+  reveal(l1, t, T_S4 + 0.05, Infinity, 0.6)
+  reveal(l2, t, bar(13), Infinity, 0.7)
+  reveal($('#s4sub'), t, bar(12), Infinity, 0.7)
+  // AI 文案面板
+  const pin = expo(prog(t, bar(11.5), bar(11.5) + 0.7))
+  css($('#cw'), { y: (1 - pin) * 80, s: lerp(0.92, 1, pin), o: pin })
+  CW.forEach((s, i) => { $('#cw' + (i + 1)).textContent = typeIn(s, t, bar(11.5) + 0.4 + i * 0.75, bar(11.5) + 1.05 + i * 0.75) })
+  const n = Math.round(eio(exp) * 100)
+  $('#cwnum').textContent = n
+  $('#cwbar').style.width = eio(exp) * 100 + '%'
+  $('#cwlabel').textContent = n >= 100 ? '已导出 100 条成片 ✓' : '批量混剪导出'
+  $('#cwlabel').style.color = n >= 100 ? '#30d158' : ''
+})
+
+// ===================== S5 专家团 31.19 – 37.88 =====================
+const T_S6 = bar(17)                                    // 37.88
+const EXPERTS = [
+  { nm: '小管', rl: '管家', c: ['#6c5ce7', '#a29bfe'], st: '已拆成 4 步', g: '<circle cx="12" cy="12" r="5.5" fill="none" stroke="#fff" stroke-width="2"/><circle cx="12" cy="12" r="1.8" fill="#fff"/>' },
+  { nm: '小雅', rl: '视觉设计师', c: ['#f43f74', '#ff9a76'], st: '主图 ×4', g: '<path d="M5 17L10.5 7.5 16 17z" fill="#fff"/><circle cx="16.5" cy="8.5" r="3" fill="#fff" opacity=".65"/>' },
+  { nm: '阿剪', rl: '剪辑师', c: ['#e58a00', '#fcd34d'], st: '短视频 ×10', g: '<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="7.5" cy="16.5" r="2.6"/><circle cx="16.5" cy="16.5" r="2.6"/><path d="M9.4 14.6L17 5M14.6 14.6L7 5"/></g>' },
+  { nm: '暖暖', rl: '客服主管', c: ['#0f9f8f', '#5eead4'], st: '客服话术', g: '<path d="M5 8.5A2.5 2.5 0 017.5 6h9A2.5 2.5 0 0119 8.5v5a2.5 2.5 0 01-2.5 2.5H11l-3.5 3v-3A2.5 2.5 0 015 13.5z" fill="#fff"/><path d="M12 13.2l-2.2-2a1.3 1.3 0 012.2-1 1.3 1.3 0 012.2 1z" fill="#14b8a6"/>' },
+  { nm: '阿拓', rl: '获客顾问', c: ['#0a84ff', '#64d2ff'], st: '关键词就绪', g: '<g fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="13" r="6"/><path d="M11 13l7-7M15 6h3v3"/></g><circle cx="11" cy="13" r="2" fill="#fff"/>' },
+]
+const exEls = EXPERTS.map((e, i) => {
+  const d = document.createElement('div'); d.className = 'ex-av'; d.style.left = 960 + (i - 2) * 290 + 'px'
+  d.innerHTML = `<div class="c" style="background:linear-gradient(135deg,${e.c[1]},${e.c[0]});box-shadow:0 20px 60px ${e.c[0]}88"><div class="ring"></div><svg viewBox="0 0 24 24">${e.g}</svg></div>
+    <div class="nm">${e.nm}</div><div class="rl">${e.rl}</div>
+    <div class="st"><i><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></i>${e.st}</div>`
+  $('#experts').appendChild(d); return d
+})
+
+scene('s5', T_S5, T_S6, (t) => {
+  const a = expo(prog(t, T_S5, T_S5 + 0.6))
+  css($('#ask'), { pre: 'translateX(-50%)', y: (1 - a) * 40, s: lerp(0.9, 1, a), o: a })
+  css($('#s5g'), { o: 0.4 + 0.6 * eo(prog(t, T_S5, T_S5 + 2)), s: 1 + 0.08 * Math.sin((t - T_S5) * 1.4) })
+  exEls.forEach((el, i) => {
+    const b0 = beat(57 + i), k = back(prog(t, b0, b0 + 0.5))
+    css(el, { y: (1 - clamp(k)) * 70, s: lerp(0.5, 1, k), o: clamp(prog(t, b0, b0 + 0.18)) })
+    const ring = el.querySelector('.ring'), rp = prog(t, b0, b0 + 0.9)
+    css(ring, { s: lerp(0.9, 1.5, eo(rp)), o: rp > 0 && rp < 1 ? 1 - rp : 0 })
+    const s0 = beat(63) + i * B * 0.75, sk = back(prog(t, s0, s0 + 0.4))
+    css(el.querySelector('.st'), { y: (1 - clamp(sk)) * 16, s: lerp(0.7, 1, sk), o: clamp(prog(t, s0, s0 + 0.15)) })
+  })
+  const [w1, w2] = $$('#s5title span')
+  reveal(w1, t, beat(60), Infinity, 0.7)
+  reveal(w2, t, beat(62), Infinity, 0.7)
+})
+
+// ===================== S6 获客 37.88 – 46.79 =====================
+const T_BRK = beat(70) + 2 * B                          // 38.99 音乐停住
+const T_RET = bar(19)                                   // 42.33 回归
+const T_S7 = bar(21)                                    // 46.79
+const HITS = [59.00, 59.42, 59.74].map((x) => x - 55.696 + 37.877) // 原曲加花，换算到剪辑后时间轴（≈40.18 / 40.60 / 40.92）
+const ROW_H = 104, V0 = 2600, TAU = 0.28
+const scrollY = (t) => {
+  if (t < T_BRK) return V0 * (t - T_S6)
+  return V0 * (T_BRK - T_S6) + V0 * TAU * (1 - Math.exp(-(t - T_BRK) / TAU))
+}
+const Y_END = V0 * (T_BRK - T_S6) + V0 * TAU
+const CMTS = ['好看', '第一！', '哈哈哈哈', '已关注', '太美了吧', '支持一下', '拍得真好', '这个颜色绝了', '同款同款', '路过', '学到了', '收藏了', '好有质感', '求出教程', '真不错']
+const HI = [
+  { tx: '多少钱？怎么买？', nm: '小鹿', sc: 96 },
+  { tx: '可以加盟吗，想了解一下', nm: '阿杰', sc: 92 },
+  { tx: '能发货到上海吗', nm: 'Mia', sc: 88 },
+]
+const firstVis = Math.floor(Y_END / ROW_H)
+const HI_AT = [firstVis + 1, firstVis + 3, firstVis + 6]
+const AVC = ['#f43f74', '#0a84ff', '#e58a00', '#0f9f8f', '#6c5ce7', '#ff6a3d', '#00b09b']
+const NAMES = ['小雨', '大橙子', 'Leo', '一只猫', '晴天', '阿伟', '桃子', 'Kiki', '老王', '木木', '星星', '豆豆']
+const rows = []
+for (let i = 0; i < firstVis + 10; i++) {
+  const h = HI_AT.indexOf(i), d = document.createElement('div'); d.className = 'row'
+  const nm = h >= 0 ? HI[h].nm : NAMES[i % NAMES.length], tx = h >= 0 ? HI[h].tx : CMTS[(i * 7) % CMTS.length]
+  d.innerHTML = `<div class="hi"></div><div class="av" style="background:${AVC[i % AVC.length]}">${nm[0]}</div><div><div class="nm">${nm}</div><div class="tx">${tx}</div></div>`
+    + (h >= 0 ? `<div class="badge">高意向 ${HI[h].sc}</div><div class="reply">作者：已私信你啦～</div>` : '')
+  $('#clist').appendChild(d); rows.push({ el: d, h })
+}
+const LEADS = [
+  { nm: '小鹿', tx: '多少钱？怎么买？', sc: 96 }, { nm: '阿杰', tx: '可以加盟吗，想了解一下', sc: 92 }, { nm: 'Mia', tx: '能发货到上海吗', sc: 88 },
+  { nm: '晴天', tx: '有没有同款链接', sc: 85 }, { nm: '老王', tx: '批发价怎么算', sc: 83 }, { nm: '桃子', tx: '在哪里可以买到', sc: 81 },
+  { nm: 'Kiki', tx: '求私信，想要一个', sc: 79 },
+]
+const leadEls = LEADS.map((l, i) => {
+  const d = document.createElement('div'); d.className = 'lead'
+  d.innerHTML = `<div class="av" style="background:${AVC[(i + 2) % AVC.length]}">${l.nm[0]}</div><div class="mid"><b>${l.nm}</b><span>${l.tx}</span></div>
+    <div class="dm"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#64d2ff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></svg>已私信</div><div class="sc">${l.sc}</div>`
+  $('#leads').appendChild(d); return d
+})
+
+scene('s6', T_S6, T_S7, (t) => {
+  const a = expo(prog(t, T_S6, T_S6 + 0.5))
+  css($('#cmt'), { y: (1 - a) * 80, o: a })
+  $('#clist').style.transform = `translateY(${-scrollY(t)}px)`
+  const calm = eio(prog(t, T_BRK, T_BRK + 0.8))
+  rows.forEach(({ el, h }) => {
+    if (h < 0) { el.style.opacity = 1 - calm * 0.6; return }
+    const k = back(prog(t, HITS[h], HITS[h] + 0.35))
+    el.querySelector('.hi').style.opacity = clamp(prog(t, HITS[h], HITS[h] + 0.12))
+    css(el.querySelector('.badge'), { s: lerp(0.4, 1, k), o: clamp(prog(t, HITS[h], HITS[h] + 0.1)) })
+    const rp = eo(prog(t, T_RET + h * 0.18, T_RET + h * 0.18 + 0.4))
+    css(el.querySelector('.reply'), { y: (1 - rp) * 8, o: rp })
+  })
+  const out = T_RET - 0.05
+  const [w1, w2] = $$('#s6title span')
+  reveal(w1, t, T_BRK + 0.15, out, 0.8, 0.35)
+  reveal(w2, t, T_BRK + 1.0, out, 0.8, 0.35)
+  // 回归：线索看板接住私信
+  const bi = expo(prog(t, T_RET, T_RET + 0.6))
+  css($('#board'), { x: (1 - bi) * 120, o: bi })
+  leadEls.forEach((el, i) => {
+    const b0 = T_RET + 0.15 + i * B, k = expo(prog(t, b0, b0 + 0.45))
+    css(el, { x: (1 - k) * 60, o: k })
+  })
+  $('#bnum').textContent = '+' + Math.round(eo(prog(t, T_RET, T_S7 - 0.3)) * 38)
+})
+
+// ===================== S7 主题 46.79 – 51.24 =====================
+const T_S8 = bar(23)                                    // 51.24 收尾铺底
+const THEMES = [
+  { img: 0, bg: 'radial-gradient(ellipse at 30% 20%,#2a1f7a,#0b0a1a 60%)', dark: true },
+  { img: 1, bg: 'linear-gradient(135deg,#dfe8ff,#f6e8f6 60%,#fff0e4)', dark: false },
+  { img: 2, bg: 'linear-gradient(135deg,#dff7ef,#e8f6ff)', dark: false },
+  { img: 3, bg: 'linear-gradient(135deg,#ffe6d6,#ffeef4)', dark: false },
+  { img: 4, bg: 'radial-gradient(ellipse at 50% 20%,#3a3a3e,#111113 65%)', dark: true },
+]
+const ORDER = [0, 1, 2, 3, 4, 1, 3, 0]
+const s7imgs = $$('#s7win img')
+scene('s7', T_S7, T_S8, (t) => {
+  const k = clamp(Math.floor((t - T_S7) / B), 0, ORDER.length - 1), th = THEMES[ORDER[k]]
+  $('#s7bg').style.background = th.bg
+  s7imgs.forEach((im, i) => { im.style.opacity = i === th.img ? 1 : 0 })
+  const bt = (t - T_S7) - k * B, pulse = Math.exp(-bt * 7)
+  const a = expo(prog(t, T_S7, T_S7 + 0.6))
+  css($('#s7win'), { y: (1 - a) * 60, rx: lerp(10, 3, prog(t, T_S7, T_S8)), s: (0.96 + 0.04 * a) * (1 + pulse * 0.015) })
+  const tt = $('#s7title'); tt.style.color = th.dark ? '#fff' : '#111'
+  $('#s7t2').className = th.dark ? 'grad' : 'grad-dark'
+  const [w1, w2] = $$('#s7title span')
+  reveal(w1, t, T_S7 + B, Infinity, 0.6)
+  reveal(w2, t, T_S7 + 3 * B, Infinity, 0.6)
+})
+
+// ===================== S8 结尾 51.24 – 60 =====================
+scene('s8', T_S8, 60.5, (t) => {
+  const l = expo(prog(t, T_S8, T_S8 + 1.1))
+  css($('#logo'), { s: lerp(0.6, 1, l), o: clamp(prog(t, T_S8, T_S8 + 0.3)), blur: (1 - l) * 10 })
+  css($('#s8g'), { o: eo(prog(t, T_S8, T_S8 + 2)), s: lerp(0.8, 1.1, prog(t, T_S8, 60)) })
+  reveal($('#s8name'), t, T_S8 + 0.7, Infinity, 0.9)
+  const [w1, w2] = $$('#s8slogan span')
+  reveal(w1, t, bar(24), Infinity, 0.8)
+  reveal(w2, t, bar(24) + 2 * B, Infinity, 0.8)
+  reveal($('#s8sub'), t, bar(25), Infinity, 1)
+})
+
+// ===== 渲染入口 =====
+window.seek = (t) => {
+  for (const s of scenes) {
+    const on = t >= s.a && t < s.b
+    s.el.style.display = on ? 'block' : 'none'
+    if (on) s.fn(t)
+  }
+  heroFrame(t)
+  $('#fade').style.opacity = eio(prog(t, 57.9, 59.7))
+}
+
+// 字体预加载：把所有会出现的字放进页面，避免逐帧时临时换字体
+$('#preload').innerHTML = [document.body.innerText, PROMPT, CW.join(''), '已导出 100 条成片 ✓批量混剪导出0123456789+:', CMTS.join(''), NAMES.join('')]
+  .map((s) => `<span>${s}</span><b>${s}</b><i>${s}</i><u>${s}</u>`).join('')
+window.ready = document.fonts.ready.then(() => new Promise((r) => setTimeout(r, 300)))
+const Q = new URLSearchParams(location.search)
+seek(+(Q.get('t') || 0))
+
+// 预览模式：promo.html?preview —— 跟着音乐实时播放，空格暂停，← → 跳 2 秒，自动缩放到窗口
+if (Q.has('preview')) {
+  const fit = () => { document.body.style.transform = `scale(${Math.min(innerWidth / 1920, innerHeight / 1080)})`; document.body.style.transformOrigin = '0 0' }
+  fit(); addEventListener('resize', fit)
+  const au = new Audio('audio/promo60.m4a'), hud = document.createElement('div')
+  hud.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:9;font:600 28px Inter;color:#fff;background:rgba(0,0,0,.6);padding:8px 16px;border-radius:10px'
+  hud.textContent = '点击开始（空格暂停 · ←→ 跳转）'; document.body.appendChild(hud)
+  addEventListener('click', () => au.paused ? au.play() : au.pause())
+  addEventListener('keydown', (e) => {
+    if (e.code === 'Space') au.paused ? au.play() : au.pause()
+    if (e.code === 'ArrowLeft') au.currentTime = Math.max(0, au.currentTime - 2)
+    if (e.code === 'ArrowRight') au.currentTime = Math.min(60, au.currentTime + 2)
+  })
+  const loop = () => { seek(au.currentTime); if (!au.paused) hud.textContent = au.currentTime.toFixed(2) + 's'; requestAnimationFrame(loop) }
+  loop()
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+node_modules/
+out/
+v2/out/
+*.zip
+pkg/
+frames/
+# 可由 V1.mp4 / V2 成片用 ffmpeg 重新抽帧，见 v2/assets/README.md
+v2/assets/frames/
+v2/assets/V2/*/[0-9][0-9][0-9].jpg
+# 备选原图 347MB，不进库
+v2/assets/_candidates/

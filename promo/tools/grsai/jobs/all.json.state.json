@@ -1,0 +1,862 @@
+{
+ "A1_p_1": {
+  "id": "6-0d726e2c-f396-4f58-8b16-4d2644b55b67",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file2.aitohumanize.com/file/329bea71e0b1481094f503879f24179b.png"
+  ],
+  "files": [
+   "A1_p_1.png"
+  ]
+ },
+ "A1_p_2": {
+  "id": "13-f9509369-4b2e-4ae0-baa0-a544dc3ce5fb",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/2d65bdb9c02b4e9eaddee4bf77912467.png"
+  ],
+  "files": [
+   "A1_p_2.png"
+  ]
+ },
+ "A1_p_3": {
+  "id": "11-bb0a866c-bb01-4ac5-ab9a-840516a4a699",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/4d5ded17a84e4732b16e983ab5dd8bd7.png"
+  ],
+  "files": [
+   "A1_p_3.png"
+  ]
+ },
+ "A1_l_1": {
+  "id": "1-0ebdedf2-c292-44ec-a5f5-39f13a1cb794",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/b1542d667b984fa993cdc18b62037b94.png"
+  ],
+  "files": [
+   "A1_l_1.png"
+  ]
+ },
+ "A1_l_2": {
+  "id": "1-53591af3-0215-4fa3-aebb-32fae6ac2abf",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/ee0abe347f24476fa19f6c2f34d1f05a.png"
+  ],
+  "files": [
+   "A1_l_2.png"
+  ]
+ },
+ "A1_l_3": {
+  "id": "12-af669bb3-eb40-45ec-97cd-2ca343787717",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯拿铁咖啡放在深色石材台面上，奶泡拉花细腻，杯口升起袅袅热气，侧逆光勾出杯沿亮边，温暖的暗调背景，商业棚拍质感，浅景深，画面干净，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file4.aitohumanize.com/file/fc1849c899334c7ba03b213206440be1.png"
+  ],
+  "files": [
+   "A1_l_3.png"
+  ]
+ },
+ "A2_p_1": {
+  "id": "12-a3ece3d1-5a04-436c-8ff3-ae1b9967e9a1",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/a1691b16391d401ea8124bc2eace9cc2.png"
+  ],
+  "files": [
+   "A2_p_1.png"
+  ]
+ },
+ "A2_p_2": {
+  "id": "2-56f30502-7078-4934-bf51-58ad3e9d5e0c",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/01cbdd6685a34abbbb207d1c2033160b.png"
+  ],
+  "files": [
+   "A2_p_2.png"
+  ]
+ },
+ "A2_p_3": {
+  "id": "13-3d094898-22e5-45d3-8753-7978d7550743",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/f6ff4851f7414e7bb13d5d994ed9c394.png"
+  ],
+  "files": [
+   "A2_p_3.png"
+  ]
+ },
+ "A2_l_1": {
+  "id": "2-16622558-873f-4f97-8199-81d7e7f90016",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/75e075445565430991e10ad372be9179.png"
+  ],
+  "files": [
+   "A2_l_1.png"
+  ]
+ },
+ "A2_l_2": {
+  "id": "15-cf7746b5-06aa-4301-93d2-4793e960eee2",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file2.aitohumanize.com/file/63b322f1628e469a9872be1c99e2f98b.png"
+  ],
+  "files": [
+   "A2_l_2.png"
+  ]
+ },
+ "A2_l_3": {
+  "id": "3-148b186f-9e72-4d3b-b7a0-9a91107fe188",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一瓶琥珀色玻璃香水立在平静的黑色水面上，瓶身折射出金色光芒，周围漂浮着细小水珠，侧逆光勾勒瓶身轮廓，极简暗调商业棚拍，高级质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/47ca391c8f814ecda44da979a4733ded.png"
+  ],
+  "files": [
+   "A2_l_3.png"
+  ]
+ },
+ "A3_p_1": {
+  "id": "12-472172b0-211f-4512-b626-e3d58b4e0aac",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/da955632399a4a81ae1a2a4f2fec551b.png"
+  ],
+  "files": [
+   "A3_p_1.png"
+  ]
+ },
+ "A3_p_2": {
+  "id": "16-6c87d537-864c-4303-9e35-4d2a2d4e80bc",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/dad43b5c3b994901aef551fb96c6ea39.png"
+  ],
+  "files": [
+   "A3_p_2.png"
+  ]
+ },
+ "A3_p_3": {
+  "id": "6-6dc2196d-c14d-4da9-bfb5-821bd30304ac",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/fff7e3b33429400f837a6822ba527b97.png"
+  ],
+  "files": [
+   "A3_p_3.png"
+  ]
+ },
+ "A3_l_1": {
+  "id": "13-6fbdb1ec-c3dd-458a-83a8-5ada385fc378",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/e55f7ce3ecac444a8e4ea660c3c9f48e.png"
+  ],
+  "files": [
+   "A3_l_1.png"
+  ]
+ },
+ "A3_l_2": {
+  "id": "2-7875ad9f-7a9a-482d-9ba9-20e76d1b8997",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file3.aitohumanize.com/file/7889c2197df64bc184ba9f4984c3cbaa.png"
+  ],
+  "files": [
+   "A3_l_2.png"
+  ]
+ },
+ "A3_l_3": {
+  "id": "1-2cd8314c-2612-4aa0-beda-f8d56d9619e1",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一支磨砂玻璃精华滴管瓶放在米白色石膏台阶上，旁边是清透的水波纹和一片绿叶，柔和晨光从左上方照下，投影干净，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/264e23f3f04446ea9fbcea9f0872844f.png"
+  ],
+  "files": [
+   "A3_l_3.png"
+  ]
+ },
+ "A4_p_1": {
+  "id": "15-a2d3247f-090f-46a5-bf27-f28b32654cbd",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/971f4c67b74b44858e801a5a387cdd9c.png"
+  ],
+  "files": [
+   "A4_p_1.png"
+  ]
+ },
+ "A4_p_2": {
+  "id": "11-a83079b0-7b28-4536-8fff-38c986daa4da",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/706cd56854b647edb7cf92adaa3c1206.png"
+  ],
+  "files": [
+   "A4_p_2.png"
+  ]
+ },
+ "A4_p_3": {
+  "id": "3-588c8c58-0381-4bb8-8c9a-855ab728fea0",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/d83f0dfc54a94e2db284640ef75d48a7.png"
+  ],
+  "files": [
+   "A4_p_3.png"
+  ]
+ },
+ "A4_l_1": {
+  "id": "15-46634db5-1b50-4c0a-ab09-4464eee97890",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/039b9ea6b7c944dca514c330406e6a29.png"
+  ],
+  "files": [
+   "A4_l_1.png"
+  ]
+ },
+ "A4_l_2": {
+  "id": "7-3fcfa69e-1104-4c62-a8d3-99866abb6db6",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/22c734fd1cf34e2cbcf0a44a053fef77.png"
+  ],
+  "files": [
+   "A4_l_2.png"
+  ]
+ },
+ "A4_l_3": {
+  "id": "14-733c872c-5455-401a-994e-9739edccac14",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "精致的广式月饼切开露出流油的咸蛋黄，摆在深色木托盘上，旁边一杯热茶和几枝桂花，背后一轮朦胧圆月，暖金色侧光，中秋商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/72199fedb646411196b14746e4671eb4.png"
+  ],
+  "files": [
+   "A4_l_3.png"
+  ]
+ },
+ "A5_p_1": {
+  "id": "3-4b0bd712-8eeb-4456-89d8-4415fcfa64de",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/7a83fc2c9c644ef0af3da4bdd0b5cdfd.png"
+  ],
+  "files": [
+   "A5_p_1.png"
+  ]
+ },
+ "A5_p_2": {
+  "id": "11-e51ba4b4-993c-4311-84b4-2e063ec35b13",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file4.aitohumanize.com/file/02a150c0518c4c578290e696e8e1ccda.png"
+  ],
+  "files": [
+   "A5_p_2.png"
+  ]
+ },
+ "A5_p_3": {
+  "id": "11-95633a4f-fc14-4de0-85a5-604f8bea6b2f",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file4.aitohumanize.com/file/389b75e27f0144ecb5c81a7eb98032c8.png"
+  ],
+  "files": [
+   "A5_p_3.png"
+  ]
+ },
+ "A5_l_1": {
+  "id": "3-bf7dac68-616e-4822-83b4-ee6df6a89c84",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/efe65162133c4b43aeafdfb00a881ca8.png"
+  ],
+  "files": [
+   "A5_l_1.png"
+  ]
+ },
+ "A5_l_2": {
+  "id": "11-407f22b4-d891-4088-af0b-bd26fdf1e893",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file2.aitohumanize.com/file/6eafb78c3f1b4716bac2f3007df34cd9.png"
+  ],
+  "files": [
+   "A5_l_2.png"
+  ]
+ },
+ "A5_l_3": {
+  "id": "3-33f57a2f-3dfc-4c81-8fee-fa66868b15c9",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一只白色与朱红配色的跑鞋悬浮在半空，鞋底溅起细碎水花，强烈侧光打出鞋面纹理和阴影，深灰色背景，充满动感的商业棚拍，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/349c50479b514a29bad87a64af7223bc.png"
+  ],
+  "files": [
+   "A5_l_3.png"
+  ]
+ },
+ "A6_p_1": {
+  "id": "3-3a12ea2a-98af-4342-b0fa-f634822571ed",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/9c16aa5d365f41c3a0432b672e74c163.png"
+  ],
+  "files": [
+   "A6_p_1.png"
+  ]
+ },
+ "A6_p_2": {
+  "id": "11-27b65338-9f5d-4671-8547-24a28bbf93ed",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/d22516abce944a809b61a4da786e51f1.png"
+  ],
+  "files": [
+   "A6_p_2.png"
+  ]
+ },
+ "A6_p_3": {
+  "id": "3-99429081-73e3-4bd5-90ad-fda45dfaa187",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/e09418431c464715bdc52c68c96e8b0d.png"
+  ],
+  "files": [
+   "A6_p_3.png"
+  ]
+ },
+ "A6_l_1": {
+  "id": "12-0729a667-8869-42ec-967a-f02094b910c3",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file3.aitohumanize.com/file/f7b7a62af690483eb42dff0494112d97.png"
+  ],
+  "files": [
+   "A6_l_1.png"
+  ]
+ },
+ "A6_l_2": {
+  "id": "6-7ce43c5a-7780-4313-9861-9b492d1c4088",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/23041addf3274bb493518cf56f9ead88.png"
+  ],
+  "files": [
+   "A6_l_2.png"
+  ]
+ },
+ "A6_l_3": {
+  "id": "3-9d727267-2da7-4e72-88ea-d6f3c4b434e2",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一杯冰镇水果茶装在透明玻璃杯里，杯壁挂满水珠，柠檬片和青提悬浮在冰块之间，清新的逆光，浅绿色渐变背景，商业棚拍质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file6.aitohumanize.com/file/cecffecddc6f48068703da0a64f40090.png"
+  ],
+  "files": [
+   "A6_l_3.png"
+  ]
+ },
+ "A7_p_1": {
+  "id": "1-c5764808-2be8-4a53-a7f6-f97e74f80f31",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file4.aitohumanize.com/file/0d7ac9fb1db94ea0b59fe90fa00882ef.png"
+  ],
+  "files": [
+   "A7_p_1.png"
+  ]
+ },
+ "A7_p_2": {
+  "id": "3-e614467e-f6da-4e35-b8fe-3d1c313aba20",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/8bcf40c1f5c543c6b3255c9eeed53a4a.png"
+  ],
+  "files": [
+   "A7_p_2.png"
+  ]
+ },
+ "A7_p_3": {
+  "id": "3-44dde00f-31ae-4186-b3e9-d5c032a5f1b3",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/7647480a05244cc7b9c0b84d1f2b3abc.png"
+  ],
+  "files": [
+   "A7_p_3.png"
+  ]
+ },
+ "A7_l_1": {
+  "id": "16-d1ae4f81-0e3c-4d30-849a-e4e15905a891",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file8.aitohumanize.com/file/062ba044b4f44d15b566e18835e0927f.png"
+  ],
+  "files": [
+   "A7_l_1.png"
+  ]
+ },
+ "A7_l_2": {
+  "id": "12-fa174e2e-ac55-40be-bd01-8a152462d8ac",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/61960594852a47d5bae87183e97a5873.png"
+  ],
+  "files": [
+   "A7_l_2.png"
+  ]
+ },
+ "A7_l_3": {
+  "id": "2-cd3ad05e-7249-40f6-8baa-e7f349abf9ab",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一枚钻石戒指立在黑色丝绒上，钻石折射出彩色火彩，一束聚光从上方打下，背景深邃，微距商业棚拍，奢华质感，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file3.aitohumanize.com/file/f336c4ca3c414c7db2395b7056133d7d.png"
+  ],
+  "files": [
+   "A7_l_3.png"
+  ]
+ },
+ "A8_p_1": {
+  "id": "16-0da30848-7d75-4fd4-995a-00981e9feca0",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file3.aitohumanize.com/file/e0ae13e2885e4410b303944ed313c7f7.png"
+  ],
+  "files": [
+   "A8_p_1.png"
+  ]
+ },
+ "A8_p_2": {
+  "id": "12-49231115-5853-4571-a547-315321922d9c",
+  "status": "violation",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": null,
+  "error": "我只是個語言模型，對這個內容無法了解或回應，所以無法幫上忙。",
+  "urls": [],
+  "files": []
+ },
+ "A8_p_3": {
+  "id": "7-53b47d6d-e9f0-44a1-9cb4-4ec2e31756ee",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "3:4",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file1.aitohumanize.com/file/2bd8e74d62604affb987cf74b4a78aa6.png"
+  ],
+  "files": [
+   "A8_p_3.png"
+  ]
+ },
+ "A8_l_1": {
+  "id": "1-12e4275e-64e4-4b48-8155-055e5f2f848d",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file7.aitohumanize.com/file/eda749d8a65b46eeb0c2adf2635b4827.png"
+  ],
+  "files": [
+   "A8_l_1.png"
+  ]
+ },
+ "A8_l_2": {
+  "id": "13-35ca2848-88b4-4d11-9048-1fa5e9e95892",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/69a80e62982f48a0bf2413de532f63f1.png"
+  ],
+  "files": [
+   "A8_l_2.png"
+  ]
+ },
+ "A8_l_3": {
+  "id": "3-566b9958-a0bf-4e20-a522-7b2db23f3b5c",
+  "status": "succeeded",
+  "req": {
+   "model": "nano-banana-pro",
+   "prompt": "一辆流线型的银色新能源轿车停在空旷的极简展厅里，镜面地面倒映出车身，顶部长条柔光勾勒车身线条，冷暖光对比，商业广告摄影，没有车标，不出现任何文字和品牌标识",
+   "aspectRatio": "16:9",
+   "imageSize": "4K"
+  },
+  "progress": 100,
+  "error": null,
+  "urls": [
+   "https://file5.aitohumanize.com/file/be99c506eaaf4eb1adafaf554face881.png"
+  ],
+  "files": [
+   "A8_l_3.png"
+  ]
+ }
+}

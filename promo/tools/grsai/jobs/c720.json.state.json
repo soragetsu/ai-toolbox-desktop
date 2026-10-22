@@ -1,0 +1,14 @@
+{
+ "C1_720": {
+  "id": "6-75148835-e129-485f-89f3-8ada72055980",
+  "status": "failed",
+  "req": {
+   "model": "agnes-video-2.5",
+   "prompt": "平静的黑色水面泛起一圈圈涟漪，细小水珠缓缓落下，金色轮廓光沿香水瓶身慢慢扫过，镜头缓慢推近，高级商业广告质感",
+   "aspectRatio": "9:16",
+   "resolution": "720p",
+   "duration": 5,
+   "firstFrame": "A2_916.jpg"
+  }
+ }
+}

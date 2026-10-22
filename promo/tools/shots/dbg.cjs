@@ -1,0 +1,10 @@
+const { chromium } = require('/root/.cache/pw-tool/node_modules/playwright-core')
+;(async () => {
+  const b = await chromium.launch({ executablePath: '/root/.cache/ms-playwright/chromium-1140/chrome-linux/chrome', args: ['--no-sandbox'] })
+  const page = await (await b.newContext({ viewport: { width: 1360, height: 860 } })).newPage()
+  page.on('console', (m) => console.log('C', m.text().slice(0, 200)))
+  await page.goto('http://127.0.0.1:5182/?noanim&theme=ink#/editor', { waitUntil: 'networkidle' })
+  await require('./actions.cjs').editor(page)
+  console.log(await page.evaluate(() => { const m = document.querySelector('[data-testid=page-scroll]'); return [m.scrollTop, m.scrollHeight, document.body.innerText.includes('导出结果'), [...document.querySelectorAll('img')].filter(i=>i.src.includes('V2')).length, document.body.innerText.match(/.{0,40}(失败|错误|Error).{0,40}/g)] }))
+  await b.close()
+})()
