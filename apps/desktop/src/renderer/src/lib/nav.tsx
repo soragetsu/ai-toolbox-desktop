@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react'
 import type { PageId } from '../components/Sidebar'
 
-/** 页面内跳转（例如工作台卡片上的「去生图」）与 AI 助手面板开关；query 附在 hash 上（#/video?image=…），由目标页读取一次 */
-export type Nav = { page: PageId; go: (p: PageId, query?: string) => void; assistantOpen: boolean; toggleAssistant: (open?: boolean) => void }
-export const NavCtx = createContext<Nav>({ page: 'home', go: () => {}, assistantOpen: false, toggleAssistant: () => {} })
+/** 页面内跳转（例如工作台卡片上的「去生图」）；query 附在 hash 上（#/video?image=…），由目标页读取一次 */
+export type Nav = { page: PageId; go: (p: PageId, query?: string) => void }
+export const NavCtx = createContext<Nav>({ page: 'home', go: () => {} })
 export const useNav = () => useContext(NavCtx)
 
 /** 读取并移除 hash 上的一次性参数（#/video?image=… → #/video） */
