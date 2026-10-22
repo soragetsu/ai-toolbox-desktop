@@ -85,7 +85,7 @@ export function LoginPage() {
         {/* 右侧表单 */}
         <form onSubmit={submit} className="flex flex-col p-10">
           <h2 className="text-[20px] font-bold tracking-tight">{mode === 'login' ? '欢迎回来' : '创建账号'}</h2>
-          <p className="mb-5 mt-1 text-xs text-sub">{mode === 'login' ? '登录后同步积分、云端生图与 AI 助手' : '注册即可领取体验积分'}</p>
+          <p className="mb-5 mt-1 text-xs text-sub">{mode === 'login' ? '登录后同步积分、云端生图与 AI 助手' : licenseRequired ? '凭卡密注册，卡内积分 / 会员即时到账' : '注册即可领取体验积分'}</p>
           <Segmented className="mb-5" value={mode} onChange={switchMode}
             options={[{ value: 'login', label: '登录' }, { value: 'register', label: '注册' }]} />
 
