@@ -1,4 +1,5 @@
-import { Zap } from 'lucide-react'
+import { BrandMark } from './BrandMark'
+import { BRAND } from '../../../shared/brand'
 import { TrafficLights } from './TrafficLights'
 import { motion } from 'framer-motion'
 import { THEMES, themeSwatch, useAppearance } from '../lib/appearance'
@@ -14,8 +15,8 @@ export function TitleBar({ brand }: { brand?: boolean }) {
       {brand && <TrafficLights className="ml-1.5 mr-3" />}
       {brand && (
         <div className="flex items-center gap-2.5 text-[13px] font-semibold text-ink">
-          <span className="logo-tile grid h-7 w-7 place-items-center rounded-[9px]"><Zap size={14} fill="currentColor" strokeWidth={0} /></span>
-          AI 工具箱
+          <span className="logo-tile grid h-7 w-7 place-items-center rounded-[9px]"><BrandMark size={16} /></span>
+          {BRAND.short}
         </div>
       )}
       <div className="ml-auto flex items-center gap-2">

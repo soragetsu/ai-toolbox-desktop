@@ -26,12 +26,15 @@ function publishConfig() {
 // hoisted 布局下 electron 装在仓库根 node_modules，electron-builder 不一定能自动推断版本，这里显式读取
 const electronVersion = require(require.resolve('electron/package.json', { paths: [__dirname] })).version
 
+// 产品名（暂定）只在 package.json 的 productName 里改；与 src/shared/brand.ts 的 BRAND.name 保持一致
+const { productName } = require('./package.json')
+
 /** @type {import('electron-builder').Configuration} */
 module.exports = {
   appId: 'com.toolbox.desktop',
-  productName: 'AI 工具箱',
+  productName,
   electronVersion,
-  copyright: `Copyright © ${new Date().getFullYear()} AI 工具箱`,
+  copyright: `Copyright © ${new Date().getFullYear()} ${productName}`,
   directories: { output: 'release', buildResources: 'build' },
   // 主进程 / preload / renderer 均由 electron-vite 打包到 out/；
   // 工作区 TS 插件已被打进 out/main/index.js，运行时只需 dependencies 里的 electron-updater
@@ -56,8 +59,8 @@ module.exports = {
     allowToChangeInstallationDirectory: true,
     createDesktopShortcut: true,
     createStartMenuShortcut: true,
-    shortcutName: 'AI 工具箱',
-    uninstallDisplayName: 'AI 工具箱 ${version}',
+    shortcutName: productName,
+    uninstallDisplayName: `${productName} \${version}`,
     installerIcon: 'build/icon.ico',
     uninstallerIcon: 'build/icon.ico',
     installerSidebar: 'build/installerSidebar.bmp',

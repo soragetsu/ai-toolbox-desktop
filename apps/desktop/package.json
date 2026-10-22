@@ -1,8 +1,8 @@
 {
   "name": "@toolbox/desktop",
-  "productName": "AI 工具箱",
+  "productName": "Helabogen",
   "version": "0.1.0",
-  "description": "AI 工具箱桌面端：生图、生视频、剪辑、客服、获客与 AI 助手",
+  "description": "Helabogen（原名 AI 工具箱）桌面端：生图、生视频、剪辑、客服、获客与 AI 助手",
   "author": {
     "name": "soragetsu"
   },

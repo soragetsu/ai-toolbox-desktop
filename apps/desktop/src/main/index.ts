@@ -17,6 +17,11 @@ import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
+import { BRAND } from '../shared/brand'
+
+// 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
+// 老用户的 settings.json、登录状态（auth.bin）、各类 Key、素材、localStorage 都在这里。须在 ready 前、任何 getPath('userData') 之前调用
+app.setPath('userData', join(app.getPath('appData'), BRAND.legacyName))
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
