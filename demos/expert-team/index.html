@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>专家团原型</title>
 <style>
-/* 布局：假桌面应用为底，右下角胶囊；展开后是盖在应用上的毛玻璃大厅（左窄栏专家 + 中间 Grok 式阅读栏） */
+/* 布局：假桌面应用为底，侧栏顶部是专家团入口；展开后是盖在应用上的毛玻璃大厅（左窄栏专家 + 中间 Grok 式阅读栏） */
 :root {
   --wall: #dce3f2; --blob-1: #9ec5ff; --blob-2: #ffc2d6; --blob-3: #c9b8ff; --blob-4: #ffe3a3; --blob-op: .85;
   --ink: #1d1d1f; --ink2: #3a3a3c; --sub: #6c6c72; --faint: #86868b;
@@ -80,23 +80,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
 .gallery div { aspect-ratio: 3/4; border-radius: 16px; box-shadow: var(--card-shadow); }
 
-/* ---------- 胶囊 ---------- */
-.capsule {
-  position: fixed; z-index: 30;
-  right: calc(22px + env(safe-area-inset-right, 0px)); bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-  display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px 0 8px; border-radius: 26px;
-  background: var(--pop); box-shadow: 0 0 0 1px var(--pop-ring), 0 14px 36px -12px rgba(20,20,60,.35);
-  backdrop-filter: blur(30px) saturate(180%); -webkit-backdrop-filter: blur(30px) saturate(180%);
-  transition: transform .25s var(--spring), box-shadow .25s;
-}
-.capsule:hover { transform: translateY(-2px); }
-.capsule .stack { display: flex; }
-.capsule .stack .av { width: 32px; height: 32px; box-shadow: 0 0 0 2px var(--hall-solid); }
-.capsule .stack .av + .av { margin-left: -10px; }
-.capsule .cap-text { font-size: 13px; font-weight: 600; white-space: nowrap; }
-.kbd { font-family: var(--mono); font-size: 11px; color: var(--sub); background: var(--fill); border-radius: 6px; padding: 2px 6px; white-space: nowrap; }
-.capsule.busy::after { content: ""; position: absolute; inset: -4px; border-radius: 30px; border: 2px solid var(--accent); opacity: .5; animation: breathe 1.6s ease-in-out infinite; pointer-events: none; }
-@keyframes breathe { 50% { opacity: .1; transform: scale(1.04); } }
+/* ---------- 侧栏入口：头像叠放卡（展开动画从这里长出来） ---------- */
+.hub { position: relative; display: grid; gap: 10px; width: 100%; padding: 12px; margin-bottom: 10px; border-radius: 18px; text-align: left; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring), var(--card-shadow); transition: transform .3s var(--spring), box-shadow .3s; }
+.hub:hover { transform: translateY(-1px); }
+.hub .stack { display: flex; padding-left: 2px; }
+.hub .stack .av { width: 30px; height: 30px; box-shadow: 0 0 0 2px var(--side); transition: margin .4s var(--spring); }
+.hub .stack .av + .av { margin-left: -12px; }
+.hub:hover .stack .av + .av { margin-left: 3px; }
+.hub-t { display: grid; gap: 1px; min-width: 0; }
+.hub-t b { font-size: 13px; }
+.hub-t span { font-size: 11.5px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hub-badge { position: absolute; top: 10px; right: 10px; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--ok); color: #fff; font-size: 11px; font-weight: 600; display: grid; place-items: center; }
+.hub-badge[hidden] { display: none; }
+.hub.busy::after { content: ""; position: absolute; inset: -3px; border-radius: 21px; border: 2px solid var(--accent); opacity: .5; animation: breathe 1.6s ease-in-out infinite; pointer-events: none; }
+@keyframes breathe { 50% { opacity: .1; transform: scale(1.02); } }
 
 /* ---------- 头像 ---------- */
 .av { --c: #888; --c2: #bbb; position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; background: linear-gradient(135deg, var(--c), var(--c2)); display: grid; place-items: center; }
@@ -262,14 +259,20 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
 }
 </style>
-</head>
-<body>
 
 <div class="wall" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 
+[hidden]{display:none!important}
+</head>
+<body>
 <div class="app" id="app">
   <aside class="app-side">
     <div class="app-logo"><b>AI</b>AI 工具箱</div>
+    <button class="hub" id="hub" aria-label="打开专家团（Ctrl 或 ⌘ + K）">
+      <span class="stack" id="hubStack"></span>
+      <span class="hub-t"><b>专家团</b><span id="hubSub">5 位在线</span></span>
+      <span class="hub-badge" id="hubBadge" hidden>0</span>
+    </button>
     <div class="nav">首页</div><div class="nav on">生图</div><div class="nav">生视频</div><div class="nav">剪辑</div><div class="nav">客服</div><div class="nav">获客</div><div class="nav">设置</div>
   </aside>
   <main class="app-main">
@@ -279,11 +282,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   </main>
 </div>
 
-<button class="capsule" id="capsule" aria-label="打开专家团（Ctrl 或 ⌘ + K）">
-  <span class="stack" id="capStack"></span>
-  <span class="cap-text" id="capText">问专家团</span>
-  <span class="kbd k">⌘K</span>
-</button>
 
 <section class="hall" id="hall" hidden aria-label="专家团">
   <nav class="rail" id="rail"><div class="rail-title">专家团</div></nav>
@@ -362,11 +360,11 @@ const quiet = (p) => p.catch((e) => { if (e !== CANCEL) console.error(e) })
 /* ---------- 静态内容 ---------- */
 const GAL = [['#f6d365', '#fda085'], ['#a18cd1', '#fbc2eb'], ['#84fab0', '#8fd3f4'], ['#fccb90', '#d57eeb'], ['#e0c3fc', '#8ec5fc'], ['#f093fb', '#f5576c']]
 GAL.forEach(([a, b]) => { const d = h('div'); d.style.background = `linear-gradient(150deg, ${a}, ${b})`; $('#gallery').append(d) })
-ORDER.forEach((id) => $('#capStack').append(av(id)))
+ORDER.forEach((id) => $('#hubStack').append(av(id)))
 const hr = new Date().getHours()
 $('#greet').textContent = (hr < 6 ? '夜深了' : hr < 11 ? '早上好' : hr < 13 ? '中午好' : hr < 18 ? '下午好' : '晚上好') + '，今天想做点什么？'
 
-const rail = $('#rail'), log = $('#log'), body = $('#body'), main = $('#main'), hall = $('#hall'), capsule = $('#capsule'), app = $('#app')
+const rail = $('#rail'), log = $('#log'), body = $('#body'), main = $('#main'), hall = $('#hall'), hub = $('#hub'), app = $('#app')
 const railItems = {}
 ORDER.forEach((id) => {
   const b = h('button', 'ritem'); b.setAttribute('aria-label', `${EX[id].name}（${EX[id].role}）`)
@@ -456,13 +454,13 @@ let isOpen = false, animating = false
 function clipFrom(r, H) { return `inset(${r.top - H.top}px ${H.right - r.right}px ${H.bottom - r.bottom}px ${r.left - H.left}px round 26px)` }
 async function openHall() {
   if (isOpen || animating) return
-  animating = true; isOpen = true
-  const cr = capsule.getBoundingClientRect()
+  animating = true; isOpen = true; clearBadge()
+  const cr = hub.getBoundingClientRect()
   hall.hidden = false
   const H = hall.getBoundingClientRect(), comp = $('.composer', group.root), K = comp.getBoundingClientRect()
   app.classList.add('dim')
-  capsule.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: D(200), easing: EASE, fill: 'forwards' })
-  capsule.style.pointerEvents = 'none'
+  hub.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: D(200), easing: EASE, fill: 'forwards' })
+  hub.style.pointerEvents = 'none'
   const anims = [hall.animate([{ clipPath: clipFrom(cr, H) }, { clipPath: 'inset(0 round 26px)' }], { duration: D(560), easing: EASE })]
   anims.push(comp.animate([
     { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: .4 },
@@ -479,19 +477,19 @@ async function openHall() {
 async function closeHall() {
   if (!isOpen || animating) return
   animating = true; hideCard()
-  const H = hall.getBoundingClientRect(), cr = capsule.getBoundingClientRect()
+  const H = hall.getBoundingClientRect(), cr = hub.getBoundingClientRect()
   const comp = $('.composer', room ? room.composer.root : group.root), K = comp.getBoundingClientRect()
   app.classList.remove('dim')
   const a = hall.animate([{ clipPath: 'inset(0 round 26px)', opacity: 1 }, { clipPath: clipFrom(cr, H), opacity: .6 }], { duration: D(460), easing: EASE, fill: 'forwards' })
   comp.animate([{ transform: 'none', transformOrigin: '0 0' }, { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: 0 }], { duration: D(420), easing: EASE, fill: 'forwards' })
-  capsule.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: D(300), delay: D(240), easing: SPRING, fill: 'forwards' })
+  hub.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: D(300), delay: D(240), easing: SPRING, fill: 'forwards' })
   await a.finished
   hall.hidden = true; hall.getAnimations().forEach((x) => x.cancel()); comp.getAnimations().forEach((x) => x.cancel())
-  capsule.style.pointerEvents = ''
+  hub.style.pointerEvents = ''
   isOpen = false; animating = false
-  capsule.focus({ preventScroll: true })
+  hub.focus({ preventScroll: true })
 }
-capsule.onclick = () => openHall()
+hub.onclick = () => openHall()
 $('#closeBtn').onclick = () => closeHall()
 document.addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); isOpen ? closeHall() : openHall() }
@@ -549,7 +547,7 @@ async function fly(fromEl, toEl) {
   ripple(toEl)
 }
 function setStage(ids) { ORDER.forEach((id) => railItems[id].classList.toggle('on', ids.includes(id))) }
-function setWork(id, on, avEl) { railItems[id].querySelector('.av').classList.toggle('work', on); avEl?.classList.toggle('work', on) }
+function setWork(id, on, avEl) { railItems[id].querySelector('.av').classList.toggle('work', on); avEl?.classList.toggle('work', on); if (on) $('#hubSub').textContent = `${EX[id].name} 正在工作…` }
 async function stream(el, text, cps = 55, scroller = body) {
   const step = Math.max(1, Math.round(cps / 30))
   for (let i = 0; i < text.length; i += step) { el.textContent += text.slice(i, i + step); if (i % 12 === 0) scroller.scrollTop = scroller.scrollHeight; await sleep(1000 / 30) }
@@ -666,7 +664,7 @@ async function sendGroup() {
         await speak(ids[0])
       } else await speak('guan')
     }
-  } finally { group.setBusy(false); busy(false) }
+  } finally { group.setBusy(false); busy(false); if (!isOpen) addBadge() }
 }
 async function dockComposer() {
   const r = group.root, a = r.getBoundingClientRect()
@@ -675,7 +673,11 @@ async function dockComposer() {
   await r.animate([{ transform: `translate(${a.left - b.left}px, ${a.top - b.top}px)` }, { transform: 'none' }], { duration: D(520), easing: EASE }).finished
 }
 let busyCount = 0
-function busy(on) { busyCount = Math.max(0, busyCount + (on ? 1 : -1)); capsule.classList.toggle('busy', busyCount > 0); $('#capText').textContent = busyCount > 0 ? '专家工作中…' : '问专家团' }
+function busy(on) { busyCount = Math.max(0, busyCount + (on ? 1 : -1)); hub.classList.toggle('busy', busyCount > 0); $('#hubSub').textContent = busyCount > 0 ? '专家工作中…' : '5 位在线' }
+// 大厅关着时有新结果，入口上显示未读数（和侧栏线索徽章同一套逻辑）
+let unread = 0
+function addBadge() { unread++; const b = $('#hubBadge'); b.textContent = unread; b.hidden = false }
+function clearBadge() { unread = 0; $('#hubBadge').hidden = true }
 
 /* ---------- 私聊 ---------- */
 let room = null
