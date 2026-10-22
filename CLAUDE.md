@@ -32,6 +32,7 @@
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
 | `feat/editor-folder-view` | 剪辑 · 素材文件夹视图：`plugins/editor/src/thumbs.ts`、`editor.thumbs`、`components/editor-clip-grid.tsx`、`pages/Editor.tsx` 导入区 | 已合并（#30） |
 | `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 已合并（#31） |
+| `feat/brand-hela` | 品牌更换（新风车图标 + 改名 Helabogen / 简称 Hela）：`build/icon-src/`、`build/icon.*`、安装器位图、`src/shared/brand.ts`、`components/BrandMark.tsx`、侧栏 / 标题栏 / 登录页品牌区、`package.json` 的 productName、electron-builder 的名称字段、`main/index.ts` 固定 userData | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
