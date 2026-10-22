@@ -20,10 +20,12 @@ import {
 import { parseSrt, srtToAss, SUBTITLE_STYLES, type Cue, type SubtitleStyleId } from './styles'
 import { cuesToSrt, extractAudioArgs, offsetClipCues, splitSegments } from './speech'
 import { createSpeechClient, type TtsSentence, type Voice } from './speech-client'
+import { copywrite, COPY_STYLES, type CopywriteInput, type CopywriteResult } from './copywrite'
 
 export * from './ffmpeg'
 export * from './styles'
 export * from './speech'
+export * from './copywrite'
 export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
 export interface BatchMixInput {
@@ -358,6 +360,27 @@ export default definePlugin({
           await Promise.all([...assFiles.values()].map((f) => rm(f, { force: true })))
         }
         return { outputs: items.map((i) => i.path), items }
+      },
+    }),
+    defineTool<CopywriteInput, CopywriteResult>({
+      name: 'editor.copywrite',
+      description: 'AI 写文案：按产品信息生成多条短视频口播配音文案（钩子 / 正文 / 结尾），附字数与预估时长',
+      parameters: {
+        type: 'object',
+        properties: {
+          product: { type: 'string', description: '产品 / 服务' },
+          sellingPoints: { type: 'array', items: { type: 'string' }, description: '卖点' },
+          audience: { type: 'string', description: '目标人群' },
+          style: { type: 'string', enum: Object.keys(COPY_STYLES), description: 'talk=口播 seed=种草 pain=痛点 story=剧情 promo=促销，默认 talk' },
+          seconds: { type: 'number', description: '目标时长（秒），默认 30' },
+          count: { type: 'number', description: '条数 1-5，默认 3' },
+          extra: { type: 'string', description: '补充要求' },
+          context: { type: 'string', description: '参考素材：片段文件名与片段字幕（最多 2000 字）' },
+        },
+        required: ['product'],
+      },
+      async run(i, ctx) {
+        return copywrite(i, ctx)
       },
     }),
   ],

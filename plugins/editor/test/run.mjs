@@ -2,6 +2,7 @@
  * 剪辑插件端到端测试：用 ffmpeg 生成测试素材（横/竖/方、有/无音轨、图片、BGM、SRT），
  * 放在包含特殊字符的目录里，实际跑通 editor.batchMix / editor.cover / editor.probe 并校验成片。
  * 运行：pnpm --filter @toolbox/plugin-editor test   （需要 PATH 中有 ffmpeg / ffprobe，或设置 FFMPEG_PATH）
+ * 只跑不依赖 ffmpeg 的单测：pnpm --filter @toolbox/plugin-editor test -- --unit
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -11,11 +12,13 @@ import assert from 'node:assert/strict'
 import plugin, {
   escapeFilterValue, ffprobeFrom, makeOrders, parseSrt, srtToAss, toFfmpegPath, probeMedia,
   cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand,
+  parseCopywrite, estimateSeconds, buildCopywriteMessages,
 } from '../src/index.ts'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
 const FFPROBE = ffprobeFrom(FFMPEG)
 const KEEP = process.argv.includes('--keep')
+const UNIT_ONLY = process.argv.includes('--unit')
 const root = join(tmpdir(), `toolbox-editor-test-${Date.now()}`)
 // 刻意包含空格、中文、单引号、逗号、方括号、分号、冒号（Linux/mac 允许冒号；Windows 盘符冒号走单测）
 const dir = join(root, process.platform === 'win32' ? "素材 a'b,c[1];x" : "素材 a'b,c[1];x:y")
@@ -83,6 +86,91 @@ await ok('SRT 解析 / 转 ASS', () => {
   assert.match(ass, /Style: Default,Microsoft YaHei,21,.*,8,16,16,94,1/)
   assert.match(ass, /Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,\{\\b1\}你好\{\\b0\}｛x｝\\N第二行/)
 })
+
+console.log('▶ editor.copywrite')
+/** 假的 ctx.llm：记录请求，返回给定内容 */
+const llmCtx = (content) => {
+  const calls = []
+  return {
+    calls,
+    ctx: { ...ctx, llm: async (feature, req) => (calls.push({ feature, req }), { content, provider: '测试', model: 'fake-1' }) },
+  }
+}
+const SCRIPTS = [
+  { title: '早起神器', hook: '每天早上起不来？', body: '这款咖啡三秒速溶，冷水也能冲，提神不心慌。', cta: '点击左下角，马上带走' },
+  { title: '办公室必备', hook: '打工人看过来！', body: '一盒二十条，一杯不到两块钱。', cta: '评论区扣 1 领券。' },
+  { title: '第三条', hook: '最后一条', body: '正文正文正文正文。', cta: '下单吧' },
+]
+await ok('copywrite：正常 JSON，走 ctx.llm(editor)', async () => {
+  const { calls, ctx: c } = llmCtx(JSON.stringify({ scripts: SCRIPTS }))
+  const r = await tool('editor.copywrite').run({ product: '冻干咖啡', sellingPoints: ['三秒速溶', ' '], style: 'pain', seconds: 15, count: 3, context: 'x'.repeat(3000) }, c)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].feature, 'editor')
+  const user = calls[0].req.messages[1].content
+  assert.match(user, /产品 \/ 服务：冻干咖啡/)
+  assert.match(user, /- 三秒速溶/)
+  assert.match(user, /风格：痛点/)
+  assert.ok(!user.includes('x'.repeat(2001)), 'context 应截断到 2000 字')
+  assert.equal(r.model, 'fake-1')
+  assert.equal(r.scripts.length, 3)
+  const [a] = r.scripts
+  assert.equal(a.title, '早起神器')
+  assert.equal(a.text, '每天早上起不来？\n这款咖啡三秒速溶，冷水也能冲，提神不心慌。\n点击左下角，马上带走。')
+  assert.equal(a.chars, a.text.replace(/\s/g, '').length)
+})
+await ok('copywrite：```json 包裹 / 前后有说明文字', async () => {
+  const { ctx: c } = llmCtx('好的，以下是文案：\n```json\n' + JSON.stringify({ scripts: SCRIPTS.slice(0, 2) }, null, 2) + '\n```\n希望有帮助')
+  const r = await tool('editor.copywrite').run({ product: '咖啡', count: 2 }, c)
+  assert.deepEqual(r.scripts.map((s) => s.title), ['早起神器', '办公室必备'])
+  assert.equal(r.scripts[1].cta, '评论区扣 1 领券。')
+})
+await ok('copywrite：非 JSON 按空行拆分兜底', async () => {
+  const { ctx: c } = llmCtx('1. 家人们，这款咖啡真的绝了，三秒就能冲好！\n\n2. 早上起不来？一杯冻干咖啡帮你开启元气满满的一天。\n\n好')
+  const r = await tool('editor.copywrite').run({ product: '咖啡', count: 5 }, c)
+  assert.equal(r.scripts.length, 2, '过短的段落应丢弃')
+  assert.equal(r.scripts[0].body, '家人们，这款咖啡真的绝了，三秒就能冲好！')
+  assert.equal(r.scripts[0].hook, '')
+  assert.equal(r.scripts[0].text, r.scripts[0].body)
+  assert.ok(r.scripts[0].title && r.scripts[0].title.length <= 15)
+  // 空结果报错而不是返回空列表
+  await assert.rejects(tool('editor.copywrite').run({ product: '咖啡' }, llmCtx('  ').ctx), /没有返回可用的文案/)
+  await assert.rejects(tool('editor.copywrite').run({ product: ' ' }, llmCtx('{}').ctx), /请填写产品/)
+})
+await ok('copywrite：条数截断与默认值', async () => {
+  const many = Array.from({ length: 7 }, (_, k) => ({ ...SCRIPTS[0], title: `第${k + 1}条` }))
+  const { calls, ctx: c } = llmCtx(JSON.stringify({ scripts: many }))
+  assert.equal((await tool('editor.copywrite').run({ product: '咖啡', count: 9 }, c)).scripts.length, 5)
+  assert.equal((await tool('editor.copywrite').run({ product: '咖啡' }, c)).scripts.length, 3)
+  assert.equal((await tool('editor.copywrite').run({ product: '咖啡', count: 0.2 }, c)).scripts.length, 1)
+  assert.match(calls[1].req.messages[0].content, /写 3 条/)
+  assert.equal(parseCopywrite(JSON.stringify(many), { count: 2, seconds: 30 }).length, 2, '顶层数组也能解析')
+})
+await ok('copywrite：时长估算与超长标记', () => {
+  assert.equal(estimateSeconds('一二三四五六七八'), 2)
+  assert.equal(estimateSeconds('一二 三四\n五六'), 1.5)
+  assert.equal(estimateSeconds('一二三四五六七八', 2), 1)
+  const long = '字'.repeat(80) // 20 秒
+  const [ok15, ok16] = [15, 16].map((seconds) => parseCopywrite(JSON.stringify({ scripts: [{ body: long }] }), { count: 1, seconds })[0])
+  assert.equal(ok15.estSeconds, 20.3) // 补了句号：81 字
+  assert.equal(ok15.tooLong, true)
+  assert.equal(ok16.tooLong, false)
+  assert.match(buildCopywriteMessages({ product: 'a', seconds: 60 }).messages[0].content, /约 240 字/)
+})
+await ok('copywrite：没有 ctx.llm 时经云端 /v1/llm/chat', async () => {
+  const sent = []
+  const c = { ...ctx, cloud: async (path, body) => (sent.push({ path, body }), { model: 'deepseek-chat', choices: [{ message: { content: JSON.stringify({ scripts: SCRIPTS }) } }] }) }
+  const r = await tool('editor.copywrite').run({ product: '咖啡', count: 1 }, c)
+  assert.equal(sent[0].path, '/v1/llm/chat')
+  assert.equal(sent[0].body.response_format.type, 'json_object')
+  assert.equal(r.scripts.length, 1)
+  assert.equal(r.model, 'deepseek-chat')
+})
+
+if (UNIT_ONLY) {
+  console.log(`\n单测全部通过：${pass} 项（--unit，跳过 ffmpeg 集成测试）`)
+  rmSync(root, { recursive: true, force: true })
+  process.exit(0)
+}
 
 console.log('▶ 生成测试素材 →', dir)
 const p = (n) => join(dir, n)

@@ -365,6 +365,20 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
     'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
     'editor.batchMix': async () => { await sleep(600); throw new Error('浏览器预览模式无法调用 ffmpeg，请在桌面端使用') },
+    'editor.copywrite': async (i) => {
+      await sleep(800)
+      const product = String(i.product || '这款好物')
+      const hooks = ['家人们，今天这个真的要冲！', '还在为选不到好用的发愁？', '别划走，三十秒告诉你值不值！', '同事问了我八遍链接，今天统一回答。', '限时福利，最后三天！']
+      const scripts = hooks.slice(0, Math.max(1, Math.min(5, Math.round(i.count ?? 3)))).map((hook, k) => {
+        const body = `${product}${i.sellingPoints?.filter(Boolean).length ? `，${i.sellingPoints.filter(Boolean).join('，')}` : '，好用不贵'}，用过的都说回不去了。`
+        const cta = '点击左下角链接，马上带回家！'
+        const text = [hook, body, cta].join('\n')
+        const chars = text.replace(/\s/g, '').length
+        const estSeconds = Math.round((chars / 4) * 10) / 10
+        return { title: `${product} · 示例 ${k + 1}`, hook, body, cta, text, chars, estSeconds, tooLong: estSeconds > (i.seconds ?? 30) * 1.3 }
+      })
+      return { scripts, model: '预览示例' }
+    },
     'service.listKnowledge': async () => ({ docs }),
     'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
     'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },
