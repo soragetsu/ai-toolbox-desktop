@@ -230,6 +230,8 @@ const api = {
     pathOf: (f: File) => webUtils.getPathForFile(f),
     showInFolder: (p: string) => ipcRenderer.invoke('files:showInFolder', p),
     openPath: (p: string) => ipcRenderer.invoke('files:openPath', p),
+    /** 拖入的路径是否为文件夹 */
+    isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('files:isDir', p),
     /** 本地文件 → 可在 <img>/<video> 中使用的 toolbox-media:// 地址 */
     mediaUrl: (p: string) => `toolbox-media://local/?path=${encodeURIComponent(p)}`,
   },

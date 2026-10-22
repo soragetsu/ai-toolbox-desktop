@@ -297,6 +297,7 @@ export function installMock() {
       openPath: async () => '',
       // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
       mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
+      isDir: async (p: string) => !/\.\w+$/.test(p),
     },
     agentStatus: {
       get: async () => {
@@ -369,6 +370,9 @@ function mockTools(generate: (input: any) => Promise<{ images: string[]; seed: n
     'editor.styles': async () => ({ styles: Object.values(SUBTITLE_STYLES), ratios: RATIO_SIZES }),
     'editor.probe': async (i) => ({ items: (i.paths ?? []).map((path: string) => ({ path, duration: 8, width: 1080, height: 1920, hasVideo: true, hasAudio: true, isImage: false, rotation: 0 })) }),
     'editor.batchMix': async () => { await sleep(600); throw new Error('浏览器预览模式无法调用 ffmpeg，请在桌面端使用') },
+    'editor.scanFolder': async (i) => (await sleep(300), {
+      dir: i.dir, clips: ['开箱', '细节', '上身'].map((n) => `${i.dir}/示例片段-${n}.mp4`), intros: [], outros: [], bgms: [`${i.dir}/BGM/示例BGM-轻快.mp3`], subtitles: [], skipped: 0, truncated: false,
+    }),
     'service.listKnowledge': async () => ({ docs }),
     'service.getKnowledge': async () => ({ chunks: ['七天无理由退换货，商品需保持完好、配件齐全。', '质量问题运费由商家承担。'] }),
     'service.addKnowledge': async (i) => { const d = { id: `d${Date.now()}`, title: i.title, source: '粘贴文本', type: 'text', createdAt: Date.now(), chunks: 1, chars: String(i.text).length, preview: String(i.text).slice(0, 40) }; docs.unshift(d); return d },

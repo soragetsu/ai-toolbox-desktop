@@ -87,4 +87,5 @@ export function registerMediaHandlers() {
   ipcMain.handle('files:showInFolder', (_e, p: string) => shell.showItemInFolder(p))
   ipcMain.handle('files:openPath', (_e, p: string) => shell.openPath(p))
   ipcMain.handle('files:openDir', (_e, p: string) => shell.openPath(dirname(p)))
+  ipcMain.handle('files:isDir', (_e, p: string) => stat(String(p)).then((s) => s.isDirectory(), () => false))
 }

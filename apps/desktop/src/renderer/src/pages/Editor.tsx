@@ -1,18 +1,19 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, Reorder, useDragControls } from 'framer-motion'
 import clsx from 'clsx'
 import {
-  AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
+  AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, RefreshCw, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
 import { Button, Card, Chip, IconButton, PageHeader, Stagger, inputCls } from '../components/ui'
 import {
   baseName, DropZone, errMsg, extOf, Field, fmtDur, mediaUrl, ProgressBar, SectionTitle, Segmented, Toggle, useTaskProgress, VideoModal,
 } from '../components/media'
 import { estimateAsrCredits, offsetClipCues } from '@toolbox/plugin-editor/src/speech'
+import { AUDIO_EXT, SUB_EXT, VIDEO_EXT } from '@toolbox/plugin-editor/src/ext'
 import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
 
 interface MediaInfo { path: string; duration: number; hasVideo: boolean; hasAudio: boolean; width: number; height: number; isImage: boolean }
-interface Clip { id: string; path: string; info?: MediaInfo; start: number; duration?: number; error?: string; cues?: Cue[]; asr?: 'busy' | 'error' }
+interface Clip { id: string; path: string; info?: MediaInfo; start: number; duration?: number; error?: string; cues?: Cue[]; asr?: 'busy' | 'error'; folder?: string }
 /** 字幕来源：clips=按片段识别（跟随混剪顺序）；track=整片字幕（导入 SRT / 识别指定文件 / 配音生成，可编辑）；file=ASS 原样使用 */
 type SubSource = 'clips' | 'track' | 'file'
 interface Style { id: string; name: string; desc: string; preview: { color: string; stroke?: string; bg?: string; position: 'bottom' | 'top'; bold?: boolean } }
@@ -20,10 +21,13 @@ interface MixResult { path: string; cover?: string; duration: number; order: num
 type Ratio = '9:16' | '16:9' | '1:1'
 type Fit = 'blur' | 'crop' | 'pad'
 
-const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'flv', 'png', 'jpg', 'jpeg', 'webp', 'bmp']
-const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg']
-const SUB_EXT = ['srt', 'ass']
+interface ScanResult { dir: string; clips: string[]; intros: string[]; outros: string[]; bgms: string[]; subtitles: string[]; skipped: number; truncated: boolean }
+/** 当前素材文件夹：片段 / 片头片尾以 Clip.folder 标记来源，重新扫描时只替换这些条目 */
+interface FolderState { dir: string; clips: number; bgms: number; note: string }
 const TASK = 'editor-page'
+const FOLDER_KEY = 'editor.folder'
+const PROBE_BATCH = 8
+const dirName = (d: string) => baseName(d.replace(/[\\/]+$/, '')) || d
 const uid = () => Math.random().toString(36).slice(2, 10)
 const STEPS = ['导入素材', '裁剪排序', '字幕 / BGM', '选择模板', '批量导出']
 
@@ -56,6 +60,11 @@ export function EditorPage() {
   const [err, setErr] = useState('')
   const [preview, setPreview] = useState<string | null>(null)
   const [progress, setProgress] = useTaskProgress(TASK)
+  const [folder, setFolder] = useState<FolderState | null>(null)
+  const [folderBusy, setFolderBusy] = useState(false)
+  const [lastFolder, setLastFolder] = useState<string | null>(() => { try { return localStorage.getItem(FOLDER_KEY) } catch { return null } })
+  /** 每个文件夹扫描时新加入的 BGM，重新扫描时先移除 */
+  const folderBgms = useRef<Record<string, string[]>>({})
   const set = <K extends keyof Params>(k: K, v: Params[K]) => setParamsRaw((p) => { const n = { ...p, [k]: v }; localStorage.setItem('editor.params', JSON.stringify(n)); return n })
 
   useEffect(() => { window.toolbox.tools.invoke('editor.styles', {}).then((r) => setStyles(r.styles)).catch(() => {}) }, [])
@@ -67,16 +76,79 @@ export function EditorPage() {
     return c
   }
 
+  /** 片段先占位显示，再分批探测（每批一次 editor.probe，插件内并发上限 4），几百个文件也不卡 */
+  async function probeInto(added: Clip[]) {
+    for (let k = 0; k < added.length; k += PROBE_BATCH) {
+      const chunk = added.slice(k, k + PROBE_BATCH)
+      const infos: (MediaInfo | string)[] = await window.toolbox.tools.invoke('editor.probe', { paths: chunk.map((c) => c.path) }).then(
+        (r) => r.items,
+        // 整批失败时逐个重试，找出坏文件
+        () => Promise.all(chunk.map((c) => window.toolbox.tools.invoke('editor.probe', { paths: [c.path] }).then((r) => r.items[0], errMsg))),
+      )
+      const got = new Map(chunk.map((c, j) => [c.id, infos[j]]))
+      setClips((x) => x.map((c) => {
+        const r = got.get(c.id)
+        if (r === undefined) return c
+        return typeof r === 'string' ? { ...c, error: r } : { ...c, info: r, error: r.hasVideo ? undefined : '没有画面轨' }
+      }))
+    }
+  }
+
   async function importFiles(paths: string[]) {
     const vids = paths.filter((p) => VIDEO_EXT.includes(extOf(p)))
     const auds = paths.filter((p) => AUDIO_EXT.includes(extOf(p)))
     const subs = paths.filter((p) => SUB_EXT.includes(extOf(p)))
+    const others = paths.filter((p) => !vids.includes(p) && !auds.includes(p) && !subs.includes(p))
+    const isDir = await Promise.all(others.map((p) => window.toolbox.files.isDir(p).catch(() => false)))
+    const dirs = others.filter((_, i) => isDir[i])
     if (auds.length) setBgms((b) => [...b, ...auds.filter((a) => !b.includes(a))])
     if (subs.length) void importSubtitle(subs[0])
-    const added = await Promise.all(vids.map(probeClip))
+    const added: Clip[] = vids.map((path) => ({ id: uid(), path, start: 0 }))
     setClips((c) => [...c, ...added])
-    const skipped = paths.length - vids.length - auds.length - subs.length
+    const skipped = others.length - dirs.length
     setErr(skipped > 0 ? `已忽略 ${skipped} 个不支持的文件` : '')
+    if (dirs.length) void scanDir(dirs[0], dirs.length > 1 ? `一次只扫描一个文件夹，其余 ${dirs.length - 1} 个已忽略` : '')
+    await probeInto(added)
+  }
+
+  async function pickFolder() {
+    const d = await window.toolbox.files.pickDir()
+    if (d) await scanDir(d)
+  }
+
+  /** 扫描素材文件夹：片段追加、片头 / 片尾为空时填入、BGM 去重追加、字幕为空时导入；再次扫描同一文件夹只替换上次来自它的条目 */
+  async function scanDir(dir: string, extraNote = '') {
+    setFolderBusy(true); setErr('')
+    let r: ScanResult
+    try {
+      r = await window.toolbox.tools.invoke('editor.scanFolder', { dir, exclude: params.outDir ? [params.outDir] : undefined })
+    } catch (e) { setErr(errMsg(e)); setFolderBusy(false); return }
+    const notes = extraNote ? [extraNote] : []
+    const added: Clip[] = r.clips.map((path) => ({ id: uid(), path, start: 0, folder: dir }))
+    setClips((c) => [...c.filter((x) => x.folder !== dir), ...added])
+    const prev = folderBgms.current[dir] ?? []
+    const fresh = r.bgms.filter((b) => !bgms.includes(b) || prev.includes(b))
+    folderBgms.current[dir] = fresh
+    setBgms((b) => { const kept = b.filter((x) => !prev.includes(x)); return [...kept, ...fresh.filter((x) => !kept.includes(x))] })
+    const slot = async (files: string[], cur: Clip | undefined, setter: (c: Clip | undefined) => void, label: string) => {
+      if (cur && cur.folder !== dir) { if (files.length) notes.push(`已有${label}，文件夹里的${label}未使用`); return }
+      if (!files.length) { if (cur) setter(undefined); return }
+      if (files.length > 1) notes.push(`${label}有 ${files.length} 个，只用了第一个`)
+      setter({ ...(await probeClip(files[0])), folder: dir })
+    }
+    await Promise.all([slot(r.intros, intro, setIntro, '片头'), slot(r.outros, outro, setOutro, '片尾')])
+    if (r.subtitles.length && !hasSubs) {
+      void importSubtitle(r.subtitles[0])
+      if (r.subtitles.length > 1) notes.push(`字幕有 ${r.subtitles.length} 个，只用了第一个`)
+    }
+    if (r.truncated) notes.push(`文件太多，只导入了前 ${r.clips.length + r.intros.length + r.outros.length + r.bgms.length + r.subtitles.length} 个`)
+    if (r.skipped) notes.push(`已忽略 ${r.skipped} 个不支持的文件`)
+    if (!r.clips.length) notes.push('文件夹里没有视频或图片')
+    setFolder({ dir, clips: r.clips.length, bgms: r.bgms.length, note: notes.join('；') })
+    setLastFolder(dir)
+    try { localStorage.setItem(FOLDER_KEY, dir) } catch {}
+    setFolderBusy(false)
+    await probeInto(added)
   }
 
   const used = (c?: Clip) => (!c?.info ? 0 : c.info.isImage ? c.duration || params.imageSeconds : Math.max(0, Math.min(c.duration || Infinity, c.info.duration - c.start)))
@@ -178,7 +250,7 @@ export function EditorPage() {
       <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6">
         <div className="min-w-0 space-y-6">
           <Card>
-            <SectionTitle icon={<Film size={15} />} extra={clips.length > 0 && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={() => setClips([])}>清空</button>}>
+            <SectionTitle icon={<Film size={15} />} extra={clips.length > 0 && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={() => { setClips([]); setFolder(null) }}>清空</button>}>
               视频片段 <span className="text-xs font-normal text-zinc-500">{valid.length} 段 · 预计成片 {fmtDur(total)}</span>
             </SectionTitle>
             {clips.length > 0 && (
@@ -193,10 +265,26 @@ export function EditorPage() {
             <DropZone kind="video" onFiles={importFiles} title="选择视频片段 / 图片">
               <div className={clsx('grid place-items-center text-center', clips.length ? 'py-5' : 'py-14')}>
                 <div className="grid h-12 w-12 place-items-center rounded-2xl bg-accent/15 text-accent"><Plus className="text-brand-2" /></div>
-                <p className="mt-3 text-sm text-zinc-300">点击选择，或把视频片段 / 图片 / BGM / 字幕一起拖进来</p>
+                <p className="mt-3 text-sm text-zinc-300">点击选择，或把视频片段 / 图片 / BGM / 字幕 / 整个文件夹一起拖进来</p>
                 <p className="mt-1 text-xs text-zinc-500">自动识别：音频 → BGM，.srt/.ass → 字幕；横竖屏素材会自动适配输出比例</p>
               </div>
             </DropZone>
+            <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
+              <Button variant="quiet" size="sm" disabled={folderBusy} onClick={pickFolder} title="子目录 片头 / 片尾 / BGM / 字幕 会自动归类，其余视频 / 图片都当片段">
+                {folderBusy ? <Loader2 size={14} className="animate-spin" /> : <FolderOpen size={14} />}选择素材文件夹
+              </Button>
+              {folder ? (
+                <>
+                  <span className="min-w-0 truncate text-xs text-sub" title={folder.dir}>来自：{dirName(folder.dir)} · {folder.clips} 个片段 · {folder.bgms} 首 BGM</span>
+                  <Button variant="quiet" size="sm" disabled={folderBusy} onClick={() => scanDir(folder.dir)} title="只替换上次来自该文件夹的素材，手动添加的保留"><RefreshCw size={13} />重新扫描</Button>
+                </>
+              ) : lastFolder && (
+                <Button variant="quiet" size="sm" disabled={folderBusy} onClick={() => scanDir(lastFolder)} title={lastFolder}>
+                  <span className="max-w-[220px] truncate">上次：{dirName(lastFolder)}</span>
+                </Button>
+              )}
+            </div>
+            {folder?.note && <p className="mt-1.5 px-1 text-[11px] text-sub">{folder.note}</p>}
           </Card>
 
           <div className="grid grid-cols-2 gap-6">
@@ -406,7 +494,7 @@ function ClipRow({ clip, index, onChange, onRemove, onPreview, imageSeconds }: {
         <p className="truncate text-sm" title={clip.path}>{baseName(clip.path)}</p>
         {clip.error ? <p className="text-xs text-red-400">{clip.error}</p> : (
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-[11px] tabular-nums text-zinc-500">{i?.isImage ? '图片' : fmtDur(i?.duration)} · {i?.width}×{i?.height}{i && !i.isImage && !i.hasAudio && <span className="ml-1 text-amber-400/80">无音轨</span>}</span>
+            <span className="text-[11px] tabular-nums text-zinc-500">{!i ? '读取中…' : <>{i.isImage ? '图片' : fmtDur(i.duration)} · {i.width}×{i.height}</>}{i && !i.isImage && !i.hasAudio && <span className="ml-1 text-amber-400/80">无音轨</span>}</span>
             <TrimInputs clip={clip} onChange={onChange} imageSeconds={imageSeconds} />
             {clip.cues && <Chip tone="accent"><Subtitles size={10} />字幕 {clip.cues.length} 条</Chip>}
           </div>
