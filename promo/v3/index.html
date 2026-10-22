@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Helabogen 宣传片 v3</title>
+<style>
+  @font-face { font-family: 'Noto Sans SC'; src: url(../fonts/NotoSansSC.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  @font-face { font-family: 'Inter'; src: url(../fonts/Inter.ttf) format('truetype'); font-weight: 100 900; font-display: block; }
+  * { margin: 0; padding: 0; }
+  html, body { background: #000; overflow: hidden; }
+  #gl { display: block; width: 1920px; height: 1080px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./node_modules/three/build/three.module.js" } }
+</script>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+// 时间完全确定：画面只由 window.__seek(t) 决定，不用 rAF / Date.now
+// 参数：?scale=0.5（快速自查用半分辨率）&n=12000（粒子数）&t=14.3（打开即定格）
+import { boot } from './lib/film.js'
+const Q = new URLSearchParams(location.search)
+const scale = Number(Q.get('scale') || 1)
+const canvas = document.getElementById('gl')
+canvas.style.width = 1920 * scale + 'px'; canvas.style.height = 1080 * scale + 'px'
+window.ready = boot(canvas, { scale, n: Number(Q.get('n') || 12000), sub: Number(Q.get('sub') || 4) }).then((film) => {
+  window.__seek = (t) => { film.seek(t); return t }
+  if (Q.has('t')) film.seek(Number(Q.get('t')))
+  return true
+})
+window.ready.catch((e) => console.error('启动失败：' + (e && e.stack || e)))
+</script>
+</body>
+</html>

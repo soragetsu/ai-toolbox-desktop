@@ -1,0 +1,17 @@
+{
+  "name": "helabogen-promo-v3",
+  "private": true,
+  "version": "3.0.0",
+  "description": "Helabogen 宣传片 v3（复刻参考片风格，WebGL 逐帧确定性渲染）",
+  "scripts": {
+    "preview": "node server.js",
+    "still": "node render.js --still",
+    "render": "node render.js"
+  },
+  "dependencies": {
+    "three": "0.160.0"
+  },
+  "optionalDependencies": {
+    "playwright": "1.48.2"
+  }
+}
