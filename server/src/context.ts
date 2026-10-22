@@ -7,7 +7,7 @@ import { httpError } from './http'
 import { verifyJwt } from './security'
 
 export interface UserRow {
-  id: number; phone: string | null; email: string | null; password_hash: string; credits: number; vip_until: number
+  id: number; phone: string | null; email: string | null; username: string | null; password_hash: string; credits: number; vip_until: number
   max_devices: number | null; disabled: number; created_at: number
 }
 
@@ -22,7 +22,7 @@ declare module 'fastify' {
 }
 
 export const publicUser = (u: UserRow, cfg: Config) => ({
-  id: u.id, phone: u.phone, email: u.email, credits: u.credits, vipUntil: u.vip_until, vip: u.vip_until > Date.now(),
+  id: u.id, phone: u.phone, email: u.email, username: u.username, credits: u.credits, vipUntil: u.vip_until, vip: u.vip_until > Date.now(),
   maxDevices: u.max_devices ?? cfg.maxDevices, createdAt: u.created_at,
 })
 

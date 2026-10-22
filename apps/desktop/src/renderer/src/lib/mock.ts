@@ -87,9 +87,9 @@ export function installMock() {
   // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页，带 ?offline 时直接进入离线体验模式
   const authSubs = new Set<(s: { loggedIn: boolean; user: any; localMode?: boolean }) => void>()
   const creditSubs = new Set<(c: number) => void>()
-  const mockUser = { id: 1, phone: '13800138000', email: null, credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
+  const mockUser = { id: 1, phone: null, email: null, username: 'demo', credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
   let user: typeof mockUser | null = new URLSearchParams(location.search).has('login') ? null : { ...mockUser }
-  const offlineUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+  const offlineUser = { id: 0, phone: null, email: '离线体验账号', username: null, credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
   let localMode = new URLSearchParams(location.search).has('offline')
   const authState = () => (localMode ? { loggedIn: true, user: offlineUser, localMode: true } : { loggedIn: !!user, user, localMode: false })
   const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f(authState())) }
@@ -114,8 +114,8 @@ export function installMock() {
     auth: {
       state: async () => authState(),
       enterOffline: async () => { localMode = true; setUser(null); return authState() },
-      login: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
-      register: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
+      login: async (account: string) => (await sleep(300), setUser({ ...mockUser, username: account }), user!),
+      register: async (account: string) => (await sleep(300), setUser({ ...mockUser, username: account }), user!),
       logout: async () => { localMode = false; setUser(null) },
       redeem: async () => { await sleep(300); throw new Error('浏览器预览模式不支持兑换卡密') },
       me: async () => (localMode ? offlineUser : user),
