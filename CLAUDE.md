@@ -32,6 +32,7 @@
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
 | `feat/editor-folder-view` | 剪辑 · 素材文件夹视图：`plugins/editor/src/thumbs.ts`、`editor.thumbs`、`components/editor-clip-grid.tsx`、`pages/Editor.tsx` 导入区 | 已合并（#30） |
 | `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 已合并（#31） |
+| `feat/mac-build` | macOS 打包：`electron-builder.config.cjs` 的 mac 配置、`build/entitlements.mac.plist`、`scripts/fetch-ffmpeg-mac.sh`、`release.yml` 的 build-mac / release job、`main/index.ts` 的 ffmpeg 路径；见 docs/RELEASE.md「macOS」 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
