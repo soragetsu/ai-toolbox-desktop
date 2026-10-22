@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>专家团原型</title>
 <style>
-/* 布局：假桌面应用为底，侧栏顶部是专家团入口；展开后是盖在应用上的毛玻璃大厅（左窄栏专家 + 中间 Grok 式阅读栏） */
+/* 布局：假桌面应用为底，侧栏顶部是专家团入口；展开后大厅只盖住主区域，侧栏保持可见（左窄栏专家 + 中间 Grok 式阅读栏） */
 :root {
   --wall: #dce3f2; --blob-1: #9ec5ff; --blob-2: #ffc2d6; --blob-3: #c9b8ff; --blob-4: #ffe3a3; --blob-op: .85;
   --ink: #1d1d1f; --ink2: #3a3a3c; --sub: #6c6c72; --faint: #86868b;
@@ -68,13 +68,13 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
   padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
   transition: filter .5s var(--ease), transform .5s var(--ease); transform-origin: 50% 50%;
 }
-.app.dim { filter: blur(10px) brightness(.88) saturate(1.1); transform: scale(.98); }
+.app.dim .app-main { filter: blur(10px) brightness(.88) saturate(1.1); transform: scale(.98); }
 .app-side { width: 188px; flex: none; border-radius: 20px; background: var(--side); backdrop-filter: blur(24px) saturate(160%); -webkit-backdrop-filter: blur(24px) saturate(160%); box-shadow: inset 0 0 0 1px var(--win-ring); padding: 18px 12px; display: flex; flex-direction: column; gap: 2px; }
 .app-logo { display: flex; align-items: center; gap: 10px; font-weight: 600; padding: 0 8px 14px; }
 .app-logo b { width: 28px; height: 28px; border-radius: 9px; background: var(--primary); color: var(--on-primary); display: grid; place-items: center; font-size: 13px; }
 .nav { padding: 8px 10px; border-radius: 10px; color: var(--sub); font-size: 13px; }
 .nav.on { background: var(--fill-strong); color: var(--ink); font-weight: 600; }
-.app-main { flex: 1; min-width: 0; border-radius: 20px; background: var(--win); backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%); box-shadow: inset 0 0 0 1px var(--win-ring); padding: 24px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; }
+.app-main { flex: 1; min-width: 0; border-radius: 20px; background: var(--win); backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%); box-shadow: inset 0 0 0 1px var(--win-ring); padding: 24px; display: flex; flex-direction: column; gap: 16px; overflow: hidden; transition: filter .5s var(--ease), transform .5s var(--ease); transform-origin: 50% 50%; }
 .app-main h1 { margin: 0; font-size: 22px; letter-spacing: -.01em; }
 .fake-prompt { height: 44px; border-radius: 14px; background: var(--card); box-shadow: inset 0 0 0 1px var(--card-ring); display: flex; align-items: center; padding: 0 14px; color: var(--faint); font-size: 13px; }
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
@@ -105,9 +105,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 /* ---------- 大厅 ---------- */
 .hall {
   position: fixed; z-index: 20;
-  top: calc(20px + env(safe-area-inset-top, 0px)); bottom: calc(20px + env(safe-area-inset-bottom, 0px));
-  left: calc(20px + env(safe-area-inset-left, 0px)); right: calc(20px + env(safe-area-inset-right, 0px));
-  border-radius: 26px; overflow: hidden;
+  top: 16px; bottom: 16px;
+  left: calc(16px + 212px + 12px); right: 16px;
+  border-radius: 20px; overflow: hidden;
   background: var(--hall); backdrop-filter: blur(40px) saturate(180%); -webkit-backdrop-filter: blur(40px) saturate(180%);
   box-shadow: 0 0 0 1px var(--pop-ring), 0 40px 80px -30px rgba(10,10,40,.45);
   display: grid; grid-template-columns: 92px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);
@@ -451,7 +451,7 @@ $('#heroSlot').append(group.root)
 
 /* ---------- 展开 / 收起（共享元素：胶囊变形成面板，输入框从胶囊飞到中央） ---------- */
 let isOpen = false, animating = false
-function clipFrom(r, H) { return `inset(${r.top - H.top}px ${H.right - r.right}px ${H.bottom - r.bottom}px ${r.left - H.left}px round 26px)` }
+function clipFrom(r, H) { const c = (v) => Math.max(0, v); return `inset(${c(r.top - H.top)}px ${c(H.right - r.right)}px ${c(H.bottom - r.bottom)}px ${c(r.left - H.left)}px round 26px)` }
 async function openHall() {
   if (isOpen || animating) return
   animating = true; isOpen = true; clearBadge()
@@ -459,8 +459,6 @@ async function openHall() {
   hall.hidden = false
   const H = hall.getBoundingClientRect(), comp = $('.composer', group.root), K = comp.getBoundingClientRect()
   app.classList.add('dim')
-  hub.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.92)' }], { duration: D(200), easing: EASE, fill: 'forwards' })
-  hub.style.pointerEvents = 'none'
   const anims = [hall.animate([{ clipPath: clipFrom(cr, H) }, { clipPath: 'inset(0 round 26px)' }], { duration: D(560), easing: EASE })]
   anims.push(comp.animate([
     { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: .4 },
@@ -482,10 +480,8 @@ async function closeHall() {
   app.classList.remove('dim')
   const a = hall.animate([{ clipPath: 'inset(0 round 26px)', opacity: 1 }, { clipPath: clipFrom(cr, H), opacity: .6 }], { duration: D(460), easing: EASE, fill: 'forwards' })
   comp.animate([{ transform: 'none', transformOrigin: '0 0' }, { transform: `translate(${cr.left - K.left}px, ${cr.top - K.top}px) scale(${cr.width / K.width}, ${cr.height / K.height})`, transformOrigin: '0 0', opacity: 0 }], { duration: D(420), easing: EASE, fill: 'forwards' })
-  hub.animate([{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], { duration: D(300), delay: D(240), easing: SPRING, fill: 'forwards' })
   await a.finished
   hall.hidden = true; hall.getAnimations().forEach((x) => x.cancel()); comp.getAnimations().forEach((x) => x.cancel())
-  hub.style.pointerEvents = ''
   isOpen = false; animating = false
   hub.focus({ preventScroll: true })
 }
