@@ -180,13 +180,15 @@ chromium --headless --window-size=1360,860 --screenshot=shot.png "http://127.0.0
 | 青苔 | 薄荷 + 天蓝 |
 | 夜幕（默认深色） | 深色毛玻璃 |
 | 石墨 | 纯黑实色，不使用毛玻璃（低配电脑 / 投屏推荐） |
+| 宣 | 取自图标：米白 + 墨，暖色毛玻璃，朱砂点缀（对比截图见 [docs/THEME-INK.md](docs/THEME-INK.md)） |
+| 墨 | 宣的反色，深色毛玻璃 |
 
 **切换方式**
 
 - 标题栏右上角的五个色点：一键切换（整个窗口约 0.6s 平滑过渡）
 - 设置 →「外观」：主题缩略图、**跟随系统**（系统浅色用晨雾、深色用夜幕，默认开启）、**减少透明度**（关闭模糊、提高不透明度）、**原生窗口毛玻璃**
 - 选择保存在 `settings.json`（`theme` / `reduceTransparency` / `nativeGlass`），并缓存到 localStorage，下次启动首帧即为对应主题，不闪白
-- 浏览器预览可临时覆盖（不保存）：`?theme=mist|dawn|mint|night|graphite`、`?solid`（减少透明度）；`?anim` 在无头环境下也强制播放动画
+- 浏览器预览可临时覆盖（不保存）：`?theme=mist|dawn|mint|night|graphite|paper|ink`、`?solid`（减少透明度）；`?anim` 在无头环境下也强制播放动画
 
 **原生毛玻璃（实验性，默认关闭）**：Windows 11 22H2+（build ≥ 22621）使用 `setBackgroundMaterial('acrylic')`，macOS 使用 `vibrancy`；其它系统、石墨主题或开启「减少透明度」时使用不透明窗口，应用内壁纸色块 + CSS `backdrop-filter` 模拟玻璃效果，观感一致。
 

@@ -1,5 +1,6 @@
 /*
  * 五套主题：晨雾 mist（默认）/ 暮光 dawn / 青苔 mint / 夜幕 night / 石墨 graphite
+ * 另有一对取自图标的主题：宣 paper（浅）/ 墨 ink（深），只换配色，布局与玻璃层沿用原设计。
  * 根元素 <html data-theme="..."> 切换；颜色变量 --c-* 为 RGB 通道，供 Tailwind 的 rgb(var() / alpha) 使用。
  * 数值取自已确认的设计稿 design/v2（base.css / glass.css / themes.css）。
  */
@@ -107,7 +108,8 @@
 
 /* 深色主题共用 */
 [data-theme='night'],
-[data-theme='graphite'] {
+[data-theme='graphite'],
+[data-theme='ink'] {
   color-scheme: dark;
   --c-ink: 245 245 247;
   --c-ink2: 229 229 234;
@@ -196,6 +198,95 @@
   --input-bg: rgba(255, 255, 255, 0.05);
 }
 
+/* 宣：图标的墨 #18181B 与米白 #F2EDE4，暖色玻璃，点缀色为朱砂 */
+[data-theme='paper'] {
+  --c-ink: 24 24 27;
+  --c-ink2: 58 57 54;
+  --c-sub2: 80 77 71;
+  --c-sub: 104 100 92;
+  --c-faint: 134 129 120;
+  --c-canvas: 250 247 242;
+  --c-primary: 24 24 27;
+  --c-on-primary: 242 237 228;
+  --c-accent: 184 67 43;
+  --em: #cfc6b6;
+  --line: rgba(40, 30, 20, 0.07);
+  --fill: rgba(120, 105, 85, 0.1);
+  --fill-strong: rgba(120, 105, 85, 0.16);
+  --wall: #efe8dc;
+  --blob-1: #e9d3b8;
+  --blob-2: #f0c4b2;
+  --blob-3: #d9d2c2;
+  --blob-4: #f3e2c0;
+  --win-bg: rgba(253, 250, 244, 0.3);
+  --win-ring: rgba(255, 253, 248, 0.6);
+  --side-bg: rgba(253, 250, 244, 0.42);
+  --side-ring: rgba(255, 253, 248, 0.55);
+  --card-bg: rgba(253, 250, 244, 0.64);
+  --card-ring: rgba(255, 253, 248, 0.7);
+  --card-ring-hover: rgba(255, 253, 248, 0.85);
+  --card-shadow: 0 8px 24px -12px rgba(60, 40, 20, 0.18);
+  --card-shadow-hover: 0 18px 40px -16px rgba(60, 40, 20, 0.28);
+  --pop-bg: rgba(253, 250, 244, 0.86);
+  --scrim: rgba(40, 30, 20, 0.28);
+  --ind-bg: rgba(255, 253, 248, 0.88);
+  --seg-bg: rgba(120, 105, 85, 0.12);
+  --knob: #fdfaf4;
+  --pill-bg: #fdfaf4;
+  --input-bg: rgba(255, 253, 248, 0.6);
+  --input-ring: rgba(40, 30, 20, 0.1);
+  --logo-bg: #18181b;
+  --logo-fg: #f2ede4;
+  --tl-idle: #d8d1c4;
+  --side-edge: rgba(40, 30, 20, 0.06);
+  --bar-solid: linear-gradient(90deg, #d9a48f, #e7c3a8);
+  --bar-a: #c9a27a;
+  --bar-a2: #b8432b;
+  --bar-b: #8fae96;
+  --orb: radial-gradient(circle at 30% 30%, #fdfaf4 0, #f0c4b2 40%, #c9a27a 75%, #b8432b 100%);
+}
+
+/* 墨：宣的反色，深色毛玻璃（区别于纯色的石墨） */
+[data-theme='ink'] {
+  --c-ink: 242 237 228;
+  --c-ink2: 222 216 205;
+  --c-sub2: 196 190 180;
+  --c-sub: 162 157 148;
+  --c-faint: 140 135 127;
+  --c-fg: 242 237 228;
+  --c-canvas: 30 30 33;
+  --c-primary: 242 237 228;
+  --c-on-primary: 24 24 27;
+  --c-accent: 224 103 75;
+  --em: #5c574f;
+  --line: rgba(242, 237, 228, 0.08);
+  --fill: rgba(242, 237, 228, 0.07);
+  --fill-strong: rgba(242, 237, 228, 0.12);
+  --wall: #121213;
+  --blob-1: #3a2a20;
+  --blob-2: #5a2418;
+  --blob-3: #2a2a2e;
+  --blob-4: #463a26;
+  --blob-opacity: 0.7;
+  --win-bg: rgba(20, 20, 22, 0.38);
+  --win-ring: rgba(242, 237, 228, 0.08);
+  --side-bg: rgba(14, 14, 16, 0.5);
+  --side-ring: rgba(242, 237, 228, 0.07);
+  --card-bg: rgba(34, 33, 36, 0.58);
+  --card-ring: rgba(242, 237, 228, 0.08);
+  --card-ring-hover: rgba(242, 237, 228, 0.14);
+  --card-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.5);
+  --card-shadow-hover: 0 18px 40px -16px rgba(0, 0, 0, 0.7);
+  --pop-bg: rgba(30, 30, 33, 0.86);
+  --logo-bg: #f2ede4;
+  --logo-fg: #18181b;
+  --bar-solid: linear-gradient(90deg, #8a4a38, #b0745a);
+  --bar-a: #c9a27a;
+  --bar-a2: #e0674b;
+  --bar-b: #6fa58f;
+  --orb: radial-gradient(circle at 30% 30%, #f2ede4 0, #e0674b 45%, #5a2418 80%, #2a2a2e 100%);
+}
+
 /* 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明（低配 / 可读性优先） */
 [data-reduce-transparency] {
   --win-filter: none;
@@ -203,7 +294,7 @@
   --card-filter: none;
   --blob-opacity: 0.35;
 }
-[data-reduce-transparency]:not([data-theme='night']):not([data-theme='graphite']) {
+[data-reduce-transparency]:not([data-theme='night']):not([data-theme='graphite']):not([data-theme='ink']) {
   --win-bg: rgba(255, 255, 255, 0.55);
   --side-bg: rgba(255, 255, 255, 0.8);
   --card-bg: rgba(255, 255, 255, 0.94);
@@ -244,4 +335,25 @@
   --card-ring: rgba(255, 255, 255, 0.1);
   --input-bg: rgba(28, 28, 40, 0.6);
   --pop-bg: rgba(28, 28, 40, 0.94);
+}
+[data-reduce-transparency][data-theme='paper'] {
+  --win-bg: rgba(253, 250, 244, 0.6);
+  --side-bg: rgba(247, 242, 234, 0.85);
+  --card-bg: rgba(253, 250, 244, 0.95);
+  --pop-bg: #fdfaf4;
+}
+[data-reduce-transparency][data-theme='ink'] {
+  --win-bg: rgba(20, 20, 22, 0.86);
+  --side-bg: rgba(16, 16, 18, 0.95);
+  --card-bg: rgba(34, 33, 36, 0.96);
+  --pop-bg: #222124;
+}
+[data-native-glass][data-theme='ink'] {
+  --win-bg: rgba(14, 14, 16, 0.36);
+  --side-bg: rgba(14, 14, 16, 0.42);
+  --side-ring: rgba(242, 237, 228, 0.07);
+  --card-bg: rgba(30, 30, 33, 0.76);
+  --card-ring: rgba(242, 237, 228, 0.1);
+  --input-bg: rgba(30, 30, 33, 0.6);
+  --pop-bg: rgba(30, 30, 33, 0.94);
 }
