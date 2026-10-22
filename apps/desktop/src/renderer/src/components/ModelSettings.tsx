@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
-import { BrainCircuit, Check, Download, KeyRound, Loader2, Pencil, Plus, PlugZap, ShieldAlert, Trash2, X } from 'lucide-react'
+import { BrainCircuit, Check, ChevronDown, Download, KeyRound, Loader2, Pencil, Plus, PlugZap, ShieldAlert, Trash2, X } from 'lucide-react'
 import { Button, Card, CardTitle, Chip, EmptyState, IconButton, Label, Notice, Segmented, TestLine as TestRow, inputCls } from './ui'
 import { rowIn, stagger } from '../lib/motion'
-import { CLOUD_PROVIDER_ID, LLM_PRESETS, LLM_PROTOCOLS, type LlmPreset } from '@toolbox/agent/src/llm/presets'
+import { CLOUD_PROVIDER_ID, LLM_FEATURES, LLM_PRESETS, LLM_PROTOCOLS, resolveLlmSelection, type LlmFeature, type LlmPreset } from '@toolbox/agent/src/llm/presets'
 import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult, Settings } from '../../../preload'
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -12,7 +12,7 @@ const protocolLabel = (p: string) => LLM_PROTOCOLS.find((x) => x.value === p)?.l
 type Test = { state: 'idle' | 'busy' } | ({ state: 'done' } & LlmTestResult)
 
 /**
- * 设置页「模型」分区：AI 助手 / 智能客服各选一个模型；管理自定义提供方（OpenAI 兼容 / Anthropic / Gemini）。
+ * 设置页「模型」分区：统一模型 + 按板块细分（没细分的板块跟随统一）；管理自定义提供方（OpenAI 兼容 / Anthropic / Gemini）。
  * API Key 只写不读：输入框留空表示不修改，列表里只显示主进程返回的掩码。
  */
 export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Partial<Settings>) => void; reload: () => Promise<void> }) {
@@ -45,7 +45,7 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
     await Promise.all([load(), reload()])
   }
 
-  const assistantCustom = s.llmAssistant?.providerId !== CLOUD_PROVIDER_ID
+  const assistantCustom = resolveLlmSelection(s, 'assistant', providers).selection.providerId !== CLOUD_PROVIDER_ID
 
   return (
     <Card hover={false} className="space-y-5">
@@ -56,10 +56,11 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
         </p>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <ModelSelect label="AI 助手" value={s.llmAssistant} providers={providers} onChange={(v) => patch({ llmAssistant: v })} />
-        <ModelSelect label="智能客服 · 获客" value={s.llmService} providers={providers} onChange={(v) => patch({ llmService: v })} />
+      <div>
+        <ModelSelect label="统一模型" value={s.llmDefault} providers={providers} onChange={(v) => v && patch({ llmDefault: v })} />
+        <p className="mt-1.5 px-1 text-[11px] text-sub">所有板块默认使用；需要时可在下方给个别板块单独指定。</p>
       </div>
+      <FeatureOverrides s={s} providers={providers} patch={patch} />
       {s.advancedAgent && assistantCustom && (
         <Notice tone="info">高级 Agent 模式（DeepSeek Harness）仅支持官方云端。AI 助手选择自定义模型时将使用直连模式，工具调用照常可用。</Notice>
       )}
@@ -102,7 +103,7 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
           })}
         </motion.div>
         {!providers.length && !editing && !picking && (
-          <EmptyState className="!py-6" icon={<BrainCircuit size={18} />} title="还没有自定义提供方" desc="AI 助手与智能客服均使用官方云端；添加后可分别切换到自己的模型" />
+          <EmptyState className="!py-6" icon={<BrainCircuit size={18} />} title="还没有自定义提供方" desc="所有板块均使用官方云端；添加后可切换统一模型，或按板块单独指定" />
         )}
       </div>
 
@@ -137,29 +138,90 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
   )
 }
 
-/** 功能的模型下拉：官方云端 + 每个提供方的模型 */
-function ModelSelect({ label, value, providers, onChange }: { label: string; value?: LlmSelection; providers: LlmProviderView[]; onChange: (v: LlmSelection) => void }) {
-  const sel = value ?? { providerId: CLOUD_PROVIDER_ID }
+/** 选择的显示名：官方云端 / 提供方 / 模型 */
+function selectionLabel(sel: LlmSelection, providers: LlmProviderView[]) {
   const p = providers.find((x) => x.id === sel.providerId)
-  const current = p ? `${p.id}::${sel.model || p.defaultModel || p.models[0] || ''}` : `${CLOUD_PROVIDER_ID}::`
+  return p ? `${p.name} / ${sel.model || p.defaultModel || p.models[0] || '未配置模型'}` : '官方云端'
+}
+
+/** 按板块细分：可折叠；每个板块默认跟随统一模型 */
+function FeatureOverrides({ s, providers, patch }: { s: Settings; providers: LlmProviderView[]; patch: (p: Partial<Settings>) => void }) {
+  const features = s.llmFeatures ?? {}
+  const overridden = LLM_FEATURES.filter((f) => features[f.id])
+  const [open, setOpen] = useState(overridden.length > 0)
+  const followLabel = selectionLabel(resolveLlmSelection(s, '', providers).selection, providers)
+  const set = (id: LlmFeature, v?: LlmSelection) => {
+    const next = { ...features }
+    if (v) next[id] = v
+    else delete next[id]
+    patch({ llmFeatures: next })
+  }
+  return (
+    <div className="rounded-[18px] bg-fill">
+      <div className="flex items-center gap-2 px-4 py-3">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setOpen((v) => !v)}>
+          <ChevronDown size={14} className={clsx('shrink-0 text-sub transition', !open && '-rotate-90')} />
+          <span className="text-[13px] font-semibold text-ink">按板块细分</span>
+          <span className="min-w-0 truncate text-xs text-sub">{overridden.length ? `${overridden.length} 个板块已单独指定` : '全部跟随统一模型'}</span>
+        </button>
+        {overridden.length > 0 && <Button size="sm" variant="quiet" className="shrink-0" onClick={() => patch({ llmFeatures: {} })}>全部恢复跟随</Button>}
+      </div>
+      <AnimatePresence initial={false}>
+        {open && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="divide-y divide-line border-t border-line">
+              {LLM_FEATURES.map((f) => (
+                <div key={f.id} className="flex items-center gap-4 px-4 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 text-[13px] font-semibold text-ink">
+                      <span className="truncate">{f.name}</span>
+                      {features[f.id] && <Chip tone="accent" className="shrink-0">已细分</Chip>}
+                    </div>
+                    <div className="mt-0.5 truncate text-xs text-sub" title={f.desc}>{f.desc}</div>
+                  </div>
+                  <div className="w-[52%] shrink-0">
+                    <ModelSelect value={features[f.id]} follow={followLabel} providers={providers} onChange={(v) => set(f.id, v)} />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+/**
+ * 模型下拉：官方云端 + 每个提供方的模型。
+ * 给了 follow 时第一项是「跟随统一设置」，value 为空即跟随，选中它时 onChange(undefined)。
+ */
+function ModelSelect({ label, value, follow, providers, onChange }: { label?: string; value?: LlmSelection; follow?: string; providers: LlmProviderView[]; onChange: (v: LlmSelection | undefined) => void }) {
+  const following = follow !== undefined && !value
+  const sel = value ?? { providerId: CLOUD_PROVIDER_ID }
+  const p = following ? undefined : providers.find((x) => x.id === sel.providerId)
+  const current = following ? '' : p ? `${p.id}::${sel.model || p.defaultModel || p.models[0] || ''}` : `${CLOUD_PROVIDER_ID}::`
+  const select = (
+    <select className={inputCls} value={current}
+      onChange={(e) => { if (!e.target.value) return onChange(undefined); const [providerId, model] = e.target.value.split('::'); onChange(providerId === CLOUD_PROVIDER_ID ? { providerId } : { providerId, model }) }}>
+      {follow !== undefined && <option value="">{`跟随统一设置（当前：${follow}）`}</option>}
+      <option value={`${CLOUD_PROVIDER_ID}::`}>官方云端（DeepSeek，扣积分）</option>
+      {providers.map((x) => {
+        const models = [...x.models]
+        if (x.id === p?.id && sel.model && !models.includes(sel.model)) models.unshift(sel.model)
+        return (
+          <optgroup key={x.id} label={`${x.name} · ${protocolLabel(x.protocol)}`}>
+            {models.length ? models.map((m) => <option key={m} value={`${x.id}::${m}`}>{x.name} / {m}</option>) : <option disabled value={`${x.id}::`}>（未配置模型）</option>}
+          </optgroup>
+        )
+      })}
+    </select>
+  )
+  if (!label) return select
   return (
     <div>
       <Label hint={p ? (p.hasKey ? <Chip tone="ok">自带 Key · 不扣积分</Chip> : <Chip tone="warn">未填写 Key</Chip>) : <Chip tone="mid">官方云端 · 扣积分</Chip>}>{label}</Label>
-      <div>
-        <select className={inputCls} value={current}
-          onChange={(e) => { const [providerId, model] = e.target.value.split('::'); onChange(providerId === CLOUD_PROVIDER_ID ? { providerId } : { providerId, model }) }}>
-          <option value={`${CLOUD_PROVIDER_ID}::`}>官方云端（DeepSeek，扣积分）</option>
-          {providers.map((x) => {
-            const models = [...x.models]
-            if (x.id === p?.id && sel.model && !models.includes(sel.model)) models.unshift(sel.model)
-            return (
-              <optgroup key={x.id} label={`${x.name} · ${protocolLabel(x.protocol)}`}>
-                {models.length ? models.map((m) => <option key={m} value={`${x.id}::${m}`}>{x.name} / {m}</option>) : <option disabled value={`${x.id}::`}>（未配置模型）</option>}
-              </optgroup>
-            )
-          })}
-        </select>
-      </div>
+      {select}
     </div>
   )
 }
