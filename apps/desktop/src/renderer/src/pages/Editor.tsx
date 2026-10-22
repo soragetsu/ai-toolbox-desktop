@@ -4,19 +4,20 @@ import clsx from 'clsx'
 import {
   AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
-import { Button, Card, Chip, IconButton, PageHeader, Stagger, inputCls } from '../components/ui'
+import { Button, Card, Chip, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
 import {
   baseName, DropZone, errMsg, extOf, Field, fmtDur, mediaUrl, ProgressBar, SectionTitle, Segmented, Toggle, useTaskProgress, VideoModal,
 } from '../components/media'
 import { estimateAsrCredits, offsetClipCues } from '@toolbox/plugin-editor/src/speech'
 import { AUDIO_EXT, SUB_EXT, VIDEO_EXT } from '@toolbox/plugin-editor/src/ext'
-import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
+import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useScriptVoiceovers, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
 import { clipSeconds, FolderClipGrid, forgetThumbs, isUsable, Thumb, TrimInputs, type Clip, type MediaInfo } from '../components/editor-clip-grid'
+import { activeScripts, clampVariants, mixVoiceovers, pendingScripts, scriptOfVoiceover } from '@toolbox/plugin-editor/src/voiceovers'
 
 /** 字幕来源：clips=按片段识别（跟随混剪顺序）；track=整片字幕（导入 SRT / 识别指定文件 / 配音生成，可编辑）；file=ASS 原样使用 */
 type SubSource = 'clips' | 'track' | 'file'
 interface Style { id: string; name: string; desc: string; preview: { color: string; stroke?: string; bg?: string; position: 'bottom' | 'top'; bold?: boolean } }
-interface MixResult { path: string; cover?: string; duration: number; order: number[]; clips?: number[]; style?: string; bgm?: string; voiceover?: string; warning?: string }
+interface MixResult { path: string; cover?: string; duration: number; order: number[]; clips?: number[]; style?: string; bgm?: string; voiceover?: string; warning?: string; /** 每个版本不同文案：用的是第几条（1 起） */ script?: number }
 type Ratio = '9:16' | '16:9' | '1:1'
 type Fit = 'blur' | 'crop' | 'pad'
 
@@ -54,6 +55,7 @@ export function EditorPage() {
   const [asrBusy, setAsrBusy] = useState(false)
   const [subMsg, setSubMsg] = useState('')
   const [vo, setVo] = useState<VoiceoverState>(DEFAULT_VOICEOVER)
+  const scripts = useScriptVoiceovers()
   const speech = useSpeech()
   const [styles, setStyles] = useState<Style[]>([])
   const [params, setParamsRaw] = useState<Params>(loadParams)
@@ -182,7 +184,11 @@ export function EditorPage() {
 
   // ---- 字幕：导入 / AI 识别 / 编辑 ----
   const clipCuesOn = valid.some((c) => c.cues?.length)
-  const hasSubs = subSource === 'clips' ? clipCuesOn : subSource === 'track' ? !!trackCues?.length : !!subtitles
+  // 每个版本不同文案 + 生成字幕：每条用自己的 cues，与按片段字幕互斥
+  const multiVo = scripts.perVariant
+  const multiMix = useMemo(() => mixVoiceovers(scripts.items, vo.toSubtitles), [scripts.items, vo.toSubtitles])
+  const multiSubs = multiVo && vo.enabled && vo.toSubtitles
+  const hasSubs = multiSubs ? multiMix.voiceovers.some((o) => o.cues?.length) : subSource === 'clips' ? (!multiVo && clipCuesOn) : subSource === 'track' ? !!trackCues?.length : !!subtitles
   const asrTargets = valid.filter((c) => c.info && !c.info.isImage && c.info.hasAudio)
   const asrCredits = asrTargets.reduce((t, c) => t + estimateAsrCredits(used(c)), 0)
   const updClip = useCallback((id: string, p: Partial<Clip>) => setClips((x) => x.map((y) => (y.id === id ? { ...y, ...p } : y))), [])
@@ -260,7 +266,20 @@ export function EditorPage() {
     else if (trackLabel === '配音文案') setTrackCues(null)
   }
   const introDur = used(intro)
-  const useVo = !!(vo.enabled && vo.result)
+  const scriptCount = activeScripts(scripts.items).length
+  const scriptPending = multiVo && vo.enabled ? pendingScripts(scripts.items) : 0
+  const useVo = !!vo.enabled && (multiVo ? multiMix.voiceovers.length > 0 : !!vo.result)
+  const voDurs = multiVo ? multiMix.voiceovers.map((o) => o.duration) : vo.result ? [vo.result.duration] : []
+  const voDurLabel = voDurs.length > 1 ? `${fmtDur(Math.min(...voDurs))}–${fmtDur(Math.max(...voDurs))}` : voDurs.length ? fmtDur(voDurs[0]) : ''
+  // 每个版本不同文案：版本数默认等于条数（可调大，文案轮换）
+  const prevCount = useRef(scriptCount)
+  useEffect(() => {
+    if (multiVo && scriptCount && (scriptCount !== prevCount.current || params.variants < scriptCount)) set('variants', scriptCount)
+    prevCount.current = scriptCount
+  }, [multiVo, scriptCount])
+  const variantMin = multiVo && scriptCount ? Math.min(scriptCount, 50) : 1
+  const variants = multiVo ? clampVariants(params.variants, scriptCount) : params.variants
+  const exportBlock = !valid.length ? '' : scriptPending ? `还有 ${scriptPending} 条配音未生成` : multiVo && vo.enabled && !scriptCount ? '还没有文案，请先添加或关闭「导出时使用配音」' : ''
 
   async function run() {
     setBusy(true); setErr(''); setNotice(''); setProgress({ value: 0, note: '准备中…' })
@@ -270,16 +289,21 @@ export function EditorPage() {
         bgms, keepOriginalAudio: params.keepOriginalAudio,
         // 有配音且 BGM 音量为默认值时交给插件自动降到 0.2
         bgmVolume: useVo && params.bgmVolume === DEFAULTS.bgmVolume ? undefined : params.bgmVolume,
-        subtitles: subSource === 'file' ? subtitles : undefined,
-        subtitleCues: subSource === 'track' && trackCues?.length ? trackCues : undefined,
-        clipCues: subSource === 'clips' && clipCuesOn ? valid.map((c) => c.cues ?? null) : undefined,
-        voiceover: useVo ? vo.result!.path : undefined, voiceoverMode: useVo ? vo.mode : undefined, voiceoverVolume: useVo ? vo.volume : undefined,
-        subtitleStyles: params.styles, ratio: params.ratio, fit: params.fit, variants: params.variants,
+        subtitles: !multiSubs && subSource === 'file' ? subtitles : undefined,
+        subtitleCues: !multiSubs && subSource === 'track' && trackCues?.length ? trackCues : undefined,
+        clipCues: !multiVo && subSource === 'clips' && clipCuesOn ? valid.map((c) => c.cues ?? null) : undefined,
+        voiceover: useVo && !multiVo ? vo.result!.path : undefined,
+        voiceovers: useVo && multiVo ? multiMix.voiceovers : undefined,
+        voiceoverMode: useVo ? vo.mode : undefined, voiceoverVolume: useVo ? vo.volume : undefined,
+        subtitleStyles: params.styles, ratio: params.ratio, fit: params.fit, variants,
         coverAt: params.coverAt, imageSeconds: params.imageSeconds, outDir: params.outDir ?? undefined, taskId: TASK,
         pick: params.pick === 'random' ? { seconds: params.pickSeconds } : undefined,
         fitTo: useVo && params.fitVoice ? 'voiceover' : 'clips',
       })
-      setResults((x) => [...r.items, ...x])
+      const items: MixResult[] = useVo && multiVo
+        ? r.items.map((it: MixResult) => { const k = scriptOfVoiceover(it.voiceover, multiMix); return k < 0 ? it : { ...it, script: k + 1 } })
+        : r.items
+      setResults((x) => [...items, ...x])
       const warns = [...new Set((r.items as MixResult[]).map((i) => i.warning).filter(Boolean))]
       if (warns.length) setNotice(warns.join('\n'))
     } catch (e) { setErr(errMsg(e)) } finally { setBusy(false); setTimeout(() => setProgress(null), 1200) }
@@ -365,7 +389,7 @@ export function EditorPage() {
           </div>
 
           <Card hover={false} className="space-y-3">
-            <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && <Button variant="quiet" size="sm" className="hover:!text-danger" onClick={clearSubs}><Trash2 size={13} />清空字幕</Button>}>
+            <SectionTitle icon={<Subtitles size={15} />} extra={hasSubs && !multiSubs && <Button variant="quiet" size="sm" className="hover:!text-danger" onClick={clearSubs}><Trash2 size={13} />清空字幕</Button>}>
               字幕 <span className="min-w-0 truncate text-xs font-normal text-sub">导入 SRT / ASS，或 AI 识别后逐条修改文字与时间</span>
             </SectionTitle>
             {speech.unconfigured && <SpeechNotice />}
@@ -382,9 +406,16 @@ export function EditorPage() {
               <DropZone kind="subtitle" multiple={false} onFiles={(p) => importSubtitle(p[0])} className="!rounded-full px-3.5 py-2 text-xs font-semibold text-ink-2">
                 <span className="flex items-center gap-1.5"><Plus size={14} />导入 SRT / ASS</span>
               </DropZone>
-              {hasSubs && subSource !== 'file' && <Button variant="quiet" className="ml-auto" onClick={exportSrt}><Download size={14} />导出 SRT</Button>}
+              {hasSubs && !multiSubs && subSource !== 'file' && <Button variant="quiet" className="ml-auto" onClick={exportSrt}><Download size={14} />导出 SRT</Button>}
             </div>
-            {clipCuesOn && !!trackCues?.length && (
+            {multiVo && (
+              <Notice tone="info" className="!text-[11px]">
+                {multiSubs
+                  ? `每个版本不同文案：每个版本使用自己那条配音生成的字幕（${multiMix.voiceovers.filter((o) => o.cues?.length).length} / ${scriptCount} 条已就绪），下方导入 / 识别的字幕不参与导出；按片段字幕在此模式下不可用。`
+                  : '每个版本不同文案：按片段字幕在此模式下不可用；已关闭「每条用自己的配音文案生成字幕」，导出使用下方的整片字幕。'}
+              </Notice>
+            )}
+            {!multiVo && clipCuesOn && !!trackCues?.length && (
               <Segmented value={subSource === 'file' ? 'track' : subSource} onChange={setSubSource}
                 options={[{ value: 'clips', label: '按片段字幕（跟随混剪顺序）' }, { value: 'track', label: <span className="max-w-[260px] truncate">整片字幕 · {trackLabel}</span> }]} />
             )}
@@ -404,7 +435,7 @@ export function EditorPage() {
                 <CueList cues={trackCues} onChange={setTrackCues} />
               </div>
             )}
-            {subSource === 'clips' && (clipCuesOn || asrBusy) && (
+            {subSource === 'clips' && !multiVo && (clipCuesOn || asrBusy) && (
               <div className="space-y-2">
                 {valid.filter((c) => c.cues || c.asr).map((c) => (
                   <div key={c.id} className="rounded-[18px] p-2" style={{ boxShadow: 'inset 0 0 0 1px var(--line)' }}>
@@ -419,13 +450,13 @@ export function EditorPage() {
                 ))}
               </div>
             )}
-            {!hasSubs && !asrBusy && <p className="rounded-xl bg-fill px-3 py-2.5 text-[11px] leading-5 text-sub">还没有字幕。AI 识别会把每个片段的字幕挂在片段上，打乱顺序混剪时字幕跟着片段走。</p>}
+            {!hasSubs && !asrBusy && !multiVo && <p className="rounded-xl bg-fill px-3 py-2.5 text-[11px] leading-5 text-sub">还没有字幕。AI 识别会把每个片段的字幕挂在片段上，打乱顺序混剪时字幕跟着片段走。</p>}
             {subMsg && <p className="select-text break-all px-1 text-[11px] text-sub-2">{subMsg}</p>}
           </Card>
 
           <Card hover={false}>
             <SectionTitle icon={<Mic size={15} />}>AI 配音 <span className="min-w-0 truncate text-xs font-normal text-sub">文案转语音，替换原声或与 BGM 混音</span></SectionTitle>
-            <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={useVo && params.fitVoice ? 0 : Math.max(0, total - introDur)} onSubtitles={onVoiceSubs}
+            <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={useVo && params.fitVoice ? 0 : Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} scripts={scripts}
               copyRefs={valid.map((c) => ({ name: baseName(c.path), text: c.cues?.map((x) => x.text).join(' ') }))} />
           </Card>
 
@@ -446,6 +477,7 @@ export function EditorPage() {
                           <p className="truncate text-xs" title={r.path}>{baseName(r.path)}</p>
                           <div className="flex flex-wrap gap-1 text-[10px] text-zinc-400">
                             <span className="rounded bg-fg/[0.05] px-1.5 py-0.5">顺序 {r.order.map((n) => n + 1).join('-')}</span>
+                            {r.script && <span className="rounded bg-accent/15 px-1.5 py-0.5 text-accent">文案 {r.script}</span>}
                             {r.style && <span className="rounded bg-brand/15 px-1.5 py-0.5 text-violet-300">{styles.find((s) => s.id === r.style)?.name ?? r.style}</span>}
                             {r.bgm && <span className="max-w-[100px] truncate rounded bg-brand-2/10 px-1.5 py-0.5 text-cyan-300">♪ {baseName(r.bgm)}</span>}
                           </div>
@@ -485,8 +517,8 @@ export function EditorPage() {
               </div>
               {!hasSubs && <p className="mt-1.5 text-[11px] text-zinc-500">导入或 AI 识别字幕后生效</p>}
             </Field>
-            <Field label="混剪版本数" hint={`${params.variants} 个`}>
-              <input type="range" min={1} max={20} value={params.variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-[rgb(var(--c-accent))]" />
+            <Field label="混剪版本数" hint={multiVo && scriptCount ? `${variants} 个 · ${variants > scriptCount ? `${scriptCount} 条文案轮换` : '每版一条文案'}` : `${params.variants} 个`}>
+              <input type="range" min={variantMin} max={Math.max(20, variantMin)} value={variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-[rgb(var(--c-accent))]" />
             </Field>
             <Field label="每个版本用多少素材" hint={useVo && params.fitVoice ? '跟随配音时长' : params.pick === 'all' ? '全部片段，打乱顺序' : `随机抽取约 ${params.pickSeconds} 秒`}>
               <div className={clsx('space-y-2', useVo && params.fitVoice && 'pointer-events-none opacity-50')}>
@@ -503,7 +535,7 @@ export function EditorPage() {
                 )}
               </div>
             </Field>
-            {useVo && <Toggle checked={params.fitVoice} onChange={(v) => set('fitVoice', v)} label={`画面长度跟随配音（${fmtDur(vo.result!.duration)}）`} />}
+            {useVo && <Toggle checked={params.fitVoice} onChange={(v) => set('fitVoice', v)} label={`画面长度跟随配音（${voDurLabel}）`} />}
             <div className="space-y-3 rounded-xl border border-line bg-black/10 p-3">
               <Toggle checked={params.keepOriginalAudio} onChange={(v) => set('keepOriginalAudio', v)} label="保留片段原声" />
               <Field label="BGM 音量" hint={`${Math.round(params.bgmVolume * 100)}%`}>
@@ -520,7 +552,9 @@ export function EditorPage() {
               </button>
             </Field>
             <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
-            <Button className="w-full" disabled={!valid.length || busy} onClick={run}><Scissors size={16} />{busy ? '导出中…' : `开始批量混剪 · ${params.variants} 个版本`}</Button>
+            <Button className="w-full" disabled={!valid.length || busy || !!exportBlock} onClick={run} title={exportBlock || undefined}>
+              <Scissors size={16} />{busy ? '导出中…' : exportBlock || `开始批量混剪 · ${variants} 个版本`}
+            </Button>
             {notice && <p className="flex items-start gap-1.5 whitespace-pre-wrap text-xs text-amber-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{notice}</p>}
             {err && <p className="flex items-start gap-1.5 whitespace-pre-wrap break-all text-xs text-red-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{err.slice(0, 600)}</p>}
           </Card>
