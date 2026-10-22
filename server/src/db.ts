@@ -125,8 +125,12 @@ export function openDb(path: string): DB {
   return db
 }
 
-/** 同步事务：node:sqlite 是同步 API，单进程内天然串行，BEGIN IMMEDIATE 防止多进程并发写 */
+/**
+ * 同步事务：node:sqlite 是同步 API，单进程内天然串行，BEGIN IMMEDIATE 防止多进程并发写。
+ * 可重入：已在事务内时直接执行 fn，由最外层负责提交或回滚。
+ */
 export function tx<T>(db: DB, fn: () => T): T {
+  if (db.isTransaction) return fn()
   db.exec('BEGIN IMMEDIATE')
   try {
     const r = fn()

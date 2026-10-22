@@ -13,6 +13,8 @@ cp server/.env.example server/.env
 # 编辑 server/.env：至少填 JWT_SECRET（openssl rand -hex 32）、ADMIN_TOKEN、DEEPSEEK_API_KEY、GRSAI_API_KEY（AI 生图 / 生视频）、DOMAIN
 ```
 
+生产环境（`NODE_ENV=production`，镜像默认）**默认要求卡密注册**：注册时必须填写一张有效且未使用的卡密，否则返回 400「注册需要卡密」。卡密由管理员生成（见「4. 管理员操作」）。如需开放注册，在 `server/.env` 设置 `REQUIRE_LICENSE_TO_REGISTER=0`，启动日志会打一条警告；非生产环境默认关闭，设为 `1` 可开启。
+
 ## 2. 启动
 
 ```bash
@@ -22,7 +24,7 @@ docker compose -f server/docker-compose.yml --profile https up -d --build
 # 已有 Nginx 等反向代理：只起服务（仅监听 127.0.0.1:8787），自行把 https://域名 反代过去
 docker compose -f server/docker-compose.yml up -d --build
 
-curl https://<域名>/health   # {"ok":true}
+curl https://<域名>/health   # {"ok":true,"requireLicenseToRegister":true}
 ```
 
 数据在 volume `toolbox-data`（容器内 `/data/toolbox.db`）。备份：
@@ -39,6 +41,8 @@ docker run --rm -v server_toolbox-data:/data -v $PWD:/backup alpine cp /data/too
 未部署服务时可用离线体验模式（登录页按钮，或 `TOOLBOX_OFFLINE=1` / `--offline`），见 README「离线体验模式」。
 
 ## 4. 管理员操作（ADMIN_TOKEN）
+
+开启卡密注册时，需先生成卡密再发给用户注册；注册时卡密直接兑换到新账号。
 
 ```bash
 H='x-admin-token: <ADMIN_TOKEN>'
@@ -57,11 +61,19 @@ curl -X POST https://<域名>/admin/users/1/credits -H "$H" -H 'content-type: ap
 curl -X POST https://<域名>/admin/users/1 -H "$H" -H 'content-type: application/json' -d '{"maxDevices":3,"resetDevices":true}'
 ```
 
+作废卡密暂无接口，直接删除数据库中未兑换的卡密（已兑换的不受影响）：
+
+```bash
+docker compose -f server/docker-compose.yml exec server node -e "const{DatabaseSync}=require('node:sqlite');console.log(new DatabaseSync('/data/toolbox.db').prepare('DELETE FROM licenses WHERE batch = ? AND redeemed_by IS NULL').run(process.argv[1]))" 2026-10
+# 或用 sqlite3：DELETE FROM licenses WHERE batch = '2026-10' AND redeemed_by IS NULL;
+```
+
 ## 5. 接口一览
 
 | 接口 | 鉴权 | 说明 |
 | --- | --- | --- |
-| `POST /v1/auth/register` `POST /v1/auth/login` | 无 | `{account(手机号/邮箱), password, machineId, deviceName}` → `{token, user}` |
+| `POST /v1/auth/register` `POST /v1/auth/login` | 无 | `{account(手机号/邮箱), password, machineId, deviceName}` → `{token, user}`；注册可带 `code`（卡密，开启卡密注册时必填），与注册在同一事务内兑换，无效卡密按 IP 限流 |
+| `GET /health` | 无 | `{ok, requireLicenseToRegister}` |
 | `GET /v1/me` | JWT | 用户信息与积分；所有登录接口响应头带 `x-credits-balance` |
 | `POST /v1/license/redeem` | JWT | `{code}` 兑换积分或会员时长 |
 | `GET /v1/credits/ledger` | JWT | 积分流水（`limit`、`before` 分页） |

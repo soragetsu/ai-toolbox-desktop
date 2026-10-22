@@ -43,6 +43,8 @@ export interface Config {
   maxDevices: number
   /** 新注册赠送积分 */
   signupBonus: number
+  /** 注册必须带有效卡密（REQUIRE_LICENSE_TO_REGISTER）；未设置时生产环境默认开启，其他环境默认关闭 */
+  requireLicenseToRegister: boolean
   deepseekUrl: string
   deepseekKey: string
   imageApiUrl: string
@@ -71,6 +73,11 @@ export interface Config {
 }
 
 const num = (v: string | undefined, d: number) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v))
+/** 1 / true 开启，0 / false 关闭，未设置或其他值用默认值 */
+const flag = (v: string | undefined, d: boolean) => {
+  const s = (v ?? '').trim().toLowerCase()
+  return s === '1' || s === 'true' ? true : s === '0' || s === 'false' ? false : d
+}
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Partial<Config> = {}): Config {
   const production = env.NODE_ENV === 'production'
@@ -83,6 +90,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     adminToken: env.ADMIN_TOKEN ?? '',
     maxDevices: num(env.MAX_DEVICES, 2),
     signupBonus: num(env.SIGNUP_BONUS, 0),
+    requireLicenseToRegister: flag(env.REQUIRE_LICENSE_TO_REGISTER, production),
     deepseekUrl: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
     deepseekKey: env.DEEPSEEK_API_KEY ?? '',
     imageApiUrl: env.IMAGE_API_URL ?? '',
