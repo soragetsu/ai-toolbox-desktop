@@ -139,19 +139,26 @@ export function registerAuthIpc(serverUrl: string | (() => string), win: () => B
     }
   })
 
-  const session = async (path: string, account: string, password: string) => {
-    const j = await call(path, { account, password, machineId: machineId(), deviceName: hostname() }, false)
+  const session = async (path: string, account: string, password: string, extra?: { code?: string }) => {
+    const j = await call(path, { account, password, machineId: machineId(), deviceName: hostname(), ...extra }, false)
     saveToken(j.token)
     setUser(j.user)
     return j.user as AccountUser
   }
   ipcMain.handle('auth:login', (_e, account: string, password: string) => session('/v1/auth/login', account, password))
-  ipcMain.handle('auth:register', async (_e, account: string, password: string, code?: string) => {
-    const u = await session('/v1/auth/register', account, password)
-    if (!code) return u
-    const r = await call('/v1/license/redeem', { code })
-    setUser(r.user)
-    return r.user as AccountUser
+  // 卡密随注册一并提交，服务端在同一事务里建号 + 兑换 + 绑定设备；不要再单独调用 /v1/license/redeem，否则同一张卡会兑换两次
+  ipcMain.handle('auth:register', (_e, account: string, password: string, code?: string) =>
+    session('/v1/auth/register', account, password, code ? { code } : undefined))
+  /** 云端注册开关：读 /health；连不上或旧版服务端没有该字段时按选填处理，由服务端兜底报错 */
+  ipcMain.handle('auth:serverInfo', async () => {
+    if (isOffline()) return { requireLicenseToRegister: false }
+    try {
+      const r = await fetch(`${server().replace(/\/+$/, '')}/health`, { signal: AbortSignal.timeout(5000) })
+      const j: any = await r.json().catch(() => ({}))
+      return { requireLicenseToRegister: r.ok && j?.requireLicenseToRegister === true }
+    } catch {
+      return { requireLicenseToRegister: false }
+    }
   })
   ipcMain.handle('auth:enterOffline', () => {
     setOffline(true)
