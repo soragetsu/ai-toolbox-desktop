@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { Combine, Loader2, Mic, Settings2, Trash2, Wand2 } from 'lucide-react'
+import { Combine, Loader2, Mic, Settings2, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import type { Cue } from '@toolbox/plugin-editor/src/styles'
 import { estimateTtsCredits, splitSegments } from '@toolbox/plugin-editor/src/speech'
 import { Button, IconButton, Notice, inputCls } from './ui'
 import { errMsg, Field, fmtDur, mediaUrl, Segmented, Toggle } from './media'
 import { SPEECH_SECTION_HASH, speechMissing } from './SpeechSettings'
 import type { SpeechSettingsView } from '../../../preload'
+import { CopywritePanel, type CopyRef } from './editor-copywrite'
 
 /** 剪辑页的 ASR 字幕 / TTS 配音组件 */
 export type { Cue }
@@ -83,11 +84,14 @@ export const DEFAULT_VOICEOVER: VoiceoverState = { text: '', voice: '', speed: 1
 /** 配音每句时间 → 字幕（长句再按字数拆行） */
 export const voiceoverCues = (r: VoiceoverResult) => splitSegments(r.sentences, 16)
 
-/** AI 配音卡片：文案、音色、语速、试听、替换原声 / 混音、可选生成字幕、超长提示 */
-export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles }: {
+/** AI 配音卡片：文案（可 AI 写文案）、音色、语速、试听、替换原声 / 混音、可选生成字幕、超长提示 */
+export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles, copyRefs }: {
   speech: SpeechState; vo: VoiceoverState; onChange: (v: VoiceoverState) => void; available: number; onSubtitles: (c: Cue[] | null) => void
+  /** AI 写文案的「参考素材」 */
+  copyRefs?: CopyRef[]
 }) {
   const [busy, setBusy] = useState(false)
+  const [writing, setWriting] = useState(false)
   const [err, setErr] = useState('')
   const set = (p: Partial<VoiceoverState>) => onChange({ ...vo, ...p })
   const voice = vo.voice || speech.view?.defaultVoice || ''
@@ -106,6 +110,17 @@ export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles }:
     <div className="space-y-4">
       {speech.unconfigured && <SpeechNotice />}
       <div className="space-y-3">
+        {writing ? (
+          <div className="rounded-[18px] bg-fill p-3.5">
+            <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-ink">
+              <Sparkles size={14} className="text-accent" />AI 写文案
+              <IconButton size={24} title="收起" className="ml-auto" onClick={() => setWriting(false)}><X size={14} /></IconButton>
+            </div>
+            <CopywritePanel refs={copyRefs} onPick={(s) => { set({ text: s.text }); setWriting(false) }} />
+          </div>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => setWriting(true)}><Sparkles size={13} />AI 写文案</Button>
+        )}
         <div>
           <textarea value={vo.text} onChange={(e) => set({ text: e.target.value })} maxLength={5000} rows={6}
             placeholder="输入配音文案，例如：今天给大家推荐一款好物，限时五折！点击左下角链接，马上抢购。"

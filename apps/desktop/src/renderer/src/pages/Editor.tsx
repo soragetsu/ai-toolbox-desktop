@@ -378,7 +378,8 @@ export function EditorPage() {
 
           <Card hover={false}>
             <SectionTitle icon={<Mic size={15} />}>AI 配音 <span className="min-w-0 truncate text-xs font-normal text-sub">文案转语音，替换原声或与 BGM 混音</span></SectionTitle>
-            <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={useVo && params.fitVoice ? 0 : Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} />
+            <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={useVo && params.fitVoice ? 0 : Math.max(0, total - introDur)} onSubtitles={onVoiceSubs}
+              copyRefs={valid.map((c) => ({ name: baseName(c.path), text: c.cues?.map((x) => x.text).join(' ') }))} />
           </Card>
 
           <AnimatePresence>

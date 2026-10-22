@@ -25,8 +25,8 @@
 | `feat/assistant-sidebar-entry` | AI 助手「专家团」侧栏入口：删除旧 AI 助手侧栏面板与右下角胶囊；`components/Sidebar.tsx` 的入口卡 `assistant/ExpertEntry.tsx`、`App.tsx` 的 Shell 状态、`assistant/ExpertHall.tsx` 的大厅定位与动画；见 #21 之后的后续 | 已合并（#23，随 #22） |
 | `docs/expert-team-demo` | AI 助手「专家团」交互原型（纯演示，不接代码）：`demos/` | 进行中 |
 | `feat/editor-folder` | 剪辑 · F 素材文件夹扫描与导入：`plugins/editor/src/folder.ts`、`editor.scanFolder`、`editor.probe` 并发上限、`pages/Editor.tsx` 导入区；见 docs/EDITOR-FOLDER-AI-SPLIT.md | 已合并（#28） |
-| `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 进行中 |
-| `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | M1 已合并（#26）；M2 界面待开工（等 C 合并） |
+| `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 已合并（#29） |
+| `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | M1 已合并（#26）；M2 界面可开工 |
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
