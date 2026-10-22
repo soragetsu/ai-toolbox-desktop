@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import plugin, {
   escapeFilterValue, ffprobeFrom, makeOrders, parseSrt, srtToAss, toFfmpegPath, probeMedia,
   cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand, mapLimit,
+  planVariant, planVariants, MERGE_TAIL,
 } from '../src/index.ts'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
@@ -210,6 +211,54 @@ writeFileSync(
   '\ufeff1\n00:00:00,200 --> 00:00:03,500\n今天给大家推荐一款好物，限时 5 折！\n\n2\n00:00:03,600 --> 00:00:08,000\n点击左下角[链接]，马上抢购; 数量有限\n',
   'utf8',
 )
+
+console.log('▶ planVariant')
+const durs = (a) => a.map((duration) => ({ duration }))
+const sum = (p) => p.segments.reduce((a, s) => a + s.duration, 0)
+await ok('不给目标时长：与 makeOrders 一致（旧行为不变）', () => {
+  const ps = planVariants({ clips: durs([4, 3, 2, 5]), seed: 42, keepFirstOrder: true }, 6)
+  assert.deepEqual(ps.map((p) => p.clips), makeOrders(4, 6, true, 42))
+  assert.ok(ps.every((p) => Math.abs(p.duration - 14) < 1e-6 && !p.looped))
+})
+await ok('抽片：时长误差 ≤ 1ms，末段裁剪，不超出片段时长', () => {
+  const clips = durs(Array.from({ length: 40 }, (_, i) => 1.3 + (i % 7) * 0.9))
+  for (const target of [15, 30, 60, 7.77]) {
+    for (const p of planVariants({ clips, seed: 7, target }, 5)) {
+      assert.ok(Math.abs(sum(p) - target) < 0.002, `${target}: ${sum(p)}`)
+      assert.ok(!p.looped)
+      p.segments.forEach((s, i) => assert.ok(s.duration <= clips[s.index].duration + (i === p.segments.length - 1 ? MERGE_TAIL : 0) + 1e-6))
+      assert.equal(new Set(p.clips).size, p.clips.length, '不循环时同一片段不应重复')
+    }
+  }
+})
+await ok('抽片：版本间不重复同一组合', () => {
+  const ps = planVariants({ clips: durs(Array(40).fill(3)), seed: 3, target: 15 }, 10)
+  assert.equal(new Set(ps.map((p) => p.key)).size, 10)
+  // 只有 3 个片段、每版只用 1 段：组合最多 3 种，不能死循环
+  const few = planVariants({ clips: durs([10, 10, 10]), seed: 3, target: 5, keepFirstOrder: false }, 3)
+  assert.equal(new Set(few.map((p) => p.key)).size, 3)
+})
+await ok('素材不够时循环：凑满目标并标记 looped，衔接处不连续重复', () => {
+  const clips = durs([4, 5, 3])
+  const p = planVariant({ clips, variant: 1, seed: 9, target: 20 })
+  assert.ok(p.looped)
+  assert.ok(Math.abs(sum(p) - 20) < 0.002)
+  for (let i = 1; i < p.clips.length; i++) assert.notEqual(p.clips[i], p.clips[i - 1])
+  const one = planVariant({ clips: durs([2]), variant: 0, seed: 1, target: 5 })
+  assert.ok(one.looped && Math.abs(sum(one) - 5) < 0.002)
+})
+await ok('种子可复现，不同种子 / 版本结果不同', () => {
+  const clips = durs(Array.from({ length: 20 }, (_, i) => 1 + (i % 5)))
+  const a = planVariants({ clips, seed: 123, target: 30 }, 4)
+  assert.deepEqual(planVariants({ clips, seed: 123, target: 30 }, 4), a)
+  assert.deepEqual(planVariant({ clips, seed: 123, target: 30, variant: 2, avoid: a.slice(0, 2).map((p) => p.key) }), a[2])
+  assert.notDeepEqual(planVariants({ clips, seed: 124, target: 30 }, 4).map((p) => p.key), a.map((p) => p.key))
+  assert.deepEqual(a[0].clips.slice(0, 3), [0, 1, 2], '第一个版本默认保持原始顺序')
+})
+await ok('剩余不足 MERGE_TAIL 时并入上一段', () => {
+  const p = planVariant({ clips: durs([3, 3, 3]), variant: 0, seed: 1, target: 6.1 })
+  assert.deepEqual(p.segments, [{ index: 0, duration: 3 }, { index: 1, duration: 3.1 }])
+})
 
 console.log('▶ editor.probe')
 await ok('probe：时长 / 音轨 / 图片识别', async () => {
@@ -544,6 +593,73 @@ for (const mode of ['replace', 'mix']) {
     else assert.ok(kept < orig - 6 && kept > orig - 16, `原声应降到约 0.3：${orig} → ${kept}`)
   })
 }
+
+await ok('按配音配片：配音 20s、片段共 12s → 成片 20s，配音不被截断，循环使用并提示', async () => {
+  const vo20 = p('配音20s.m4a')
+  ff('-f', 'lavfi', '-i', 'sine=frequency=1000:duration=20', '-c:a', 'aac', vo20)
+  const r = await tool('editor.batchMix').run(
+    {
+      clips: [p('横屏 有声.mp4'), { path: p('black.mp4'), duration: 4 }, p('片头 logo.png')],
+      imageSeconds: 4,
+      voiceovers: [{ path: vo20, duration: 20 }],
+      fitTo: 'voiceover',
+      variants: 2,
+      ratio: '16:9',
+      fit: 'crop',
+      seed: 5,
+      outDir: join(dir, 'fit-vo'),
+      coverAt: -1,
+    },
+    speechCtx,
+  )
+  for (const it of r.items) {
+    await check(it.path, { w: 1920, h: 1080, dur: 20 })
+    assert.ok(Math.abs(it.duration - 20) < 0.01, `计划时长 ${it.duration}`)
+    assert.ok(bandMax(it.path, 1000, 18.8, 1) > -35, '配音结尾被截断')
+    assert.equal(it.voiceover, vo20)
+    assert.ok(/循环/.test(it.warning ?? ''), `应提示循环：${it.warning}`)
+    assert.deepEqual(it.order, it.clips)
+    assert.ok(it.clips.length > 3)
+  }
+  assert.notDeepEqual(r.items[0].clips, r.items[1].clips)
+})
+
+await ok('fitTo 默认（clips）时配音比画面长：保持旧行为并返回提示', async () => {
+  const r = await tool('editor.batchMix').run(
+    { clips: [p('black.mp4')], voiceover: p('配音20s.m4a'), variants: 1, fit: 'crop', outDir: join(dir, 'vo-long'), coverAt: -1 },
+    speechCtx,
+  )
+  assert.ok(Math.abs(r.items[0].duration - 4) < 0.05)
+  assert.ok(/截断/.test(r.items[0].warning ?? ''))
+})
+
+await ok('抽片 pick：每版正片 ≈ 目标秒数，voiceovers 按版本轮换并带各自字幕', async () => {
+  const r = await tool('editor.batchMix').run(
+    {
+      clips: [p('black.mp4'), p('black3.mp4')],
+      pick: { seconds: 6 },
+      voiceovers: [
+        { path: vo, cues: [{ start: 0, end: 5, text: '第一条' }] },
+        { path: p('配音20s.m4a') },
+      ],
+      voiceoverMode: 'mix',
+      subtitleStyle: 'classic',
+      variants: 2,
+      fit: 'crop',
+      outDir: join(dir, 'pick'),
+      coverAt: -1,
+    },
+    speechCtx,
+  )
+  const [a, b] = r.items
+  await check(a.path, { w: 1080, h: 1920, dur: 6 })
+  await check(b.path, { w: 1080, h: 1920, dur: 6 })
+  assert.equal(a.voiceover, vo)
+  assert.equal(b.voiceover, p('配音20s.m4a'))
+  assert.equal(a.style, 'classic')
+  assert.ok(maxLuma(a.path, 2, 270, 480, [0.6, 0.95]) > 180, 'v1 应有本条配音的字幕')
+  assert.ok(maxLuma(b.path, 2, 270, 480, [0.6, 0.95]) < 40, 'v2 的配音没有字幕')
+})
 
 console.log(`\n全部通过：${pass} 项${KEEP ? `（产物保留在 ${root}）` : ''}`)
 if (!KEEP) rmSync(root, { recursive: true, force: true })
