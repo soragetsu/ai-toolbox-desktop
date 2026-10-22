@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { House, Image, Video, Scissors, MessageCircle, Magnet, Bot, Settings, Zap, type LucideIcon } from 'lucide-react'
+import { House, Image, Video, Scissors, MessageCircle, Magnet, Settings, Zap, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { AccountBadge } from './AccountBadge'
 import { TrafficLights } from './TrafficLights'
 import { SPRING } from '../lib/motion'
 import { useAccount } from '../lib/account'
+import { ExpertEntry } from './assistant/ExpertEntry'
+import type { Expert } from './assistant/types'
 
 export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings'
 type Item = { id: PageId; label: string; icon: LucideIcon }
@@ -29,7 +31,11 @@ function useNewLeads() {
   return n
 }
 
-export function Sidebar({ current, onChange, assistantOpen, onAssistant }: { current: PageId; onChange: (p: PageId) => void; assistantOpen: boolean; onAssistant: () => void }) {
+export function Sidebar({ current, onChange, experts, working, busy, unread, hubRef, onExperts }: {
+  current: PageId; onChange: (p: PageId) => void
+  experts: Expert[]; working: Set<string>; busy: boolean; unread: number
+  hubRef: React.RefObject<HTMLButtonElement>; onExperts(): void
+}) {
   const leads = useNewLeads()
   const badge: Partial<Record<PageId, { n: number; tone: 'v' | 'g' }>> = leads ? { leads: { n: leads, tone: 'g' } } : {}
   return (
@@ -51,8 +57,8 @@ export function Sidebar({ current, onChange, assistantOpen, onAssistant }: { cur
           {g.items.map((it) => <NavItem key={it.id} {...it} active={current === it.id} badge={badge[it.id]} onClick={() => onChange(it.id)} />)}
         </div>
       ))}
-      <NavItem id="home" label="AI 助手" icon={Bot} active={false} toggled={assistantOpen} onClick={onAssistant} testId="nav-assistant" />
       <div className="mt-auto" />
+      <ExpertEntry ref={hubRef} experts={experts} working={working} busy={busy} unread={unread} onClick={onExperts} />
       <NavItem id="settings" label="设置" icon={Settings} active={current === 'settings'} onClick={() => onChange('settings')} />
       <AccountBadge />
     </nav>

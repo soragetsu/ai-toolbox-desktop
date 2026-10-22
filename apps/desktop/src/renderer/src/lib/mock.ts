@@ -9,6 +9,8 @@ import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODEL
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
 import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig } from '@toolbox/agent/src/llm/presets'
+import { DEFAULT_EXPERT, mergeExperts, sanitizeExpert, type Expert } from '@toolbox/agent/src/experts'
+import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
 
 const PALETTES = [
   ['#8b5cf6', '#22d3ee', '#0b0b12'],
@@ -154,8 +156,13 @@ export function installMock() {
       dock: async () => {}, collapse: async () => {}, dragStart: () => {}, drag: () => {},
     },
     agent: {
-      async chat(messages: any[], onEvent: (e: any) => void) {
+      // 专家团预览：按 @ / 私聊 / 关键词模拟 speaker、handoff 事件和假回复
+      async chat(messages: any[], onEvent: (e: any) => void, opts?: ExpertChatOptions) {
+        const team = mockTeam()
+        const speak = (expert: string) => onEvent({ type: 'speaker', expert })
+        const handoff = (from: string, to: string, reason: string) => (onEvent({ type: 'handoff', from, to, reason }), speak(to))
         if (localMode) {
+          speak(opts?.expert ?? opts?.mentions?.[0] ?? DEFAULT_EXPERT)
           onEvent({ type: 'text', delta: '当前是**离线体验模式**，AI 助手需要连接云端服务才能对话。' })
           return onEvent({ type: 'done' })
         }
@@ -166,17 +173,78 @@ export function installMock() {
             await sleep(15)
           }
         }
-        if (/图|海报|画/.test(last)) {
+        const poster = async () => {
           await stream('好的，我来为你生成 **2 张**咖啡店海报：\n\n')
           const input = { prompt: '极简风咖啡店海报，暖色调，晨光，高级感', width: 896, height: 1152, count: 2 }
           onEvent({ type: 'tool_call', id: 'mock_1', name: 'image.generate', input })
           const output = await generate(input)
           onEvent({ type: 'tool_result', id: 'mock_1', name: 'image.generate', output })
-          await stream('已生成完成 ✅\n\n- 风格：极简 / 暖色调\n- 比例：`3:4`，适合朋友圈与小红书\n\n需要我再出一版 **国潮风** 的吗？')
+          await stream('已生成完成 ✅\n\n- 风格：极简 / 暖色调\n- 比例：`3:4`，适合朋友圈与小红书')
+        }
+        const cut = async (after: boolean) => {
+          await stream(after ? '收到小雅的图。我按「特写 → 产品 → 门店」排节奏，配轻快音乐和字幕。\n\n' : '好的，我来剪，默认竖屏 15 秒。\n\n')
+          const input = { clips: ['示例片段-开箱.mp4', '示例片段-细节.mp4'], duration: 15, subtitles: true }
+          onEvent({ type: 'tool_call', id: 'mock_2', name: 'editor.batchMix', input })
+          await sleep(900)
+          onEvent({ type: 'tool_result', id: 'mock_2', name: 'editor.batchMix', output: { outputs: ['示例成片-咖啡店-15s.mp4'] } })
+          await stream('成片好了，字幕已加上。想换音乐可以私聊我细调。')
+        }
+        const subtitle = async () => {
+          await stream('好，给刚才的视频加中英双语字幕，英文小一号放在下面。\n\n')
+          onEvent({ type: 'tool_call', id: 'mock_3', name: 'editor.subtitle', input: { lang: ['zh', 'en'] } })
+          await sleep(900)
+          onEvent({ type: 'tool_result', id: 'mock_3', name: 'editor.subtitle', output: { outputs: ['示例成片-咖啡店-双语字幕.mp4'] } })
+          await stream('已重新渲染，字幕时间轴和原片对齐 ✅')
+        }
+        const REPLY: Record<string, () => Promise<void>> = {
+          guan: () => stream('这是**浏览器预览模式**，没有连接真实的 AI 内核。\n\n在桌面端运行 `pnpm dev` 即可体验完整功能；也可以 @ 专家看看预览效果。'),
+          ya: poster,
+          jian: () => (opts?.expert === 'jian' && last.includes('字幕') ? subtitle() : cut(false)),
+          nuan: () => stream('先别急着解释。三句话就够：先认错，再给补偿，最后留个联系方式。\n\n> 非常抱歉这次让您失望了，这单已经给您全额退款，方便的话私信我，我当面跟进。'),
+          tuo: () => stream('这条差评下面有 **4 条**同城评论在问「还值不值得去」，这是机会。建议先公开回复，我再私信这 4 位送新客券。'),
+        }
+        for (const e of team) if (!REPLY[e.id]) REPLY[e.id] = () => stream(`我是${e.name}（${e.role}），这是你创建的角色。\n\n这是**浏览器预览模式**，没有连接真实的 AI 内核；在桌面端我会按你写的偏好提示词回答。`)
+        const hits = team.filter((e) => e.keywords.some((k) => last.includes(k))).map((e) => e.id)
+        if (opts?.expert) {
+          speak(opts.expert)
+          await (REPLY[opts.expert] ?? REPLY.guan)()
+        } else if (opts?.mentions?.length) {
+          for (const id of opts.mentions) {
+            speak(id)
+            await (REPLY[id] ?? REPLY.guan)()
+          }
+        } else if (hits.includes('ya') && hits.includes('jian')) {
+          speak('guan')
+          await stream('这件事要小雅和阿剪接力完成，我先请小雅出图。')
+          handoff('guan', 'ya', '出海报')
+          await poster()
+          handoff('ya', 'jian', '图出好了，剪成 15 秒视频')
+          await cut(true)
+        } else if (hits.length) {
+          const to = team.find((e) => e.id === hits[0])!
+          speak('guan')
+          await stream(`这是${to.role}的活，我请${to.name}来。`)
+          handoff('guan', to.id, '按需求处理')
+          await REPLY[to.id]()
         } else {
-          await stream('这是**浏览器预览模式**，没有连接真实的 AI 内核。\n\n在桌面端运行 `pnpm dev` 即可体验完整功能。')
+          const prev = [...messages].reverse().find((m) => m.role === 'assistant' && m.name)?.name
+          speak(prev && REPLY[prev] ? prev : DEFAULT_EXPERT)
+          await REPLY.guan()
         }
         onEvent({ type: 'done' })
+      },
+      experts: async () => mockTeam(),
+      async saveExpert(input: Partial<Expert>) {
+        const team = mockTeam()
+        const saved = sanitizeExpert(input, team, () => true)
+        const custom = team.filter((e) => !e.builtin)
+        const i = custom.findIndex((e) => e.id === saved.id)
+        saveMockCustom(i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved])
+        return saved
+      },
+      async deleteExpert(id: string) {
+        saveMockCustom(mockTeam().filter((e) => !e.builtin && e.id !== id))
+        return mockTeam()
       },
     },
     settings: {
@@ -530,4 +598,13 @@ function installGrsaiMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     },
     test: async () => (await sleep(400), { ok: false, error: '浏览器预览模式，无法连接 grsai' }),
   }
+}
+
+/** 专家团预览：自建角色存在 localStorage，读写失败时退回只有内置专家 */
+const MOCK_EXPERTS_KEY = 'toolbox:experts'
+function mockTeam(): Expert[] {
+  try { return mergeExperts(JSON.parse(localStorage.getItem(MOCK_EXPERTS_KEY) ?? '[]'), () => true) } catch { return mergeExperts([]) }
+}
+function saveMockCustom(list: Expert[]) {
+  try { localStorage.setItem(MOCK_EXPERTS_KEY, JSON.stringify(list)) } catch {}
 }

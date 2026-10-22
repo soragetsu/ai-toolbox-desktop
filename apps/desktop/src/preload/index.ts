@@ -2,7 +2,11 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { authApi } from './auth'
 import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult } from '@toolbox/agent/src/llm/presets'
 
+import type { Expert } from '@toolbox/agent/src/experts'
+import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
+
 export type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
+export type { Expert, ExpertChatOptions }
 
 export interface Settings {
   /** grsai：云端模型（默认）；local / cloud：本地 / 云端 ComfyUI（高级） */
@@ -142,7 +146,8 @@ const api = {
     drag: (dx: number, dy: number) => ipcRenderer.send('douyin-panel:drag', dx, dy),
   },
   agent: {
-    chat(messages: unknown[], onEvent: (e: any) => void) {
+    /** opts.expert = 私聊；opts.mentions = 群聊里 @ 的专家；都不传 = 群聊（沿用上一位发言的专家） */
+    chat(messages: unknown[], onEvent: (e: any) => void, opts?: ExpertChatOptions) {
       const id = Math.random().toString(36).slice(2)
       const ch = `agent:event:${id}`
       const listener = (_: unknown, ev: any) => {
@@ -150,8 +155,12 @@ const api = {
         if (ev.type === 'done') ipcRenderer.removeListener(ch, listener)
       }
       ipcRenderer.on(ch, listener)
-      return ipcRenderer.invoke('agent:chat', id, messages)
+      return ipcRenderer.invoke('agent:chat', id, messages, opts)
     },
+    experts: (): Promise<Expert[]> => ipcRenderer.invoke('agent:experts'),
+    /** 新建 / 更新自建角色（主进程校验，返回规整后的角色）；内置专家不能改 */
+    saveExpert: (expert: Partial<Expert>): Promise<Expert> => ipcRenderer.invoke('agent:saveExpert', expert),
+    deleteExpert: (id: string): Promise<Expert[]> => ipcRenderer.invoke('agent:deleteExpert', id),
   },
   agentStatus: {
     get: (): Promise<AgentStatusInfo> => ipcRenderer.invoke('agent:status'),

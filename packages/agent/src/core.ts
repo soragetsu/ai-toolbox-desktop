@@ -21,7 +21,21 @@ export type AgentEvent =
   /** 内核已从 from 降级到 to（例如 dsh → direct），UI 显示 message（“已切换到兼容模式”） */
   | { type: 'fallback'; from: string; to: string; reason: string; message: string }
   | { type: 'error'; message: string }
+  /** 专家团：此后的 text / tool 事件都属于该专家，直到下一个 speaker */
+  | { type: 'speaker'; expert: string }
+  /** 专家团：from 把任务交给 to，紧接着会有 speaker(to) */
+  | { type: 'handoff'; from: string; to: string; reason: string }
   | { type: 'done' }
+
+/** 单轮对话的可选参数 */
+export interface AdapterChatOptions {
+  /** 中止后适配器在当前工具批次执行完后结束本轮（不再请求模型） */
+  signal?: AbortSignal
+}
+export interface CoreChatOptions extends AdapterChatOptions {
+  /** 本轮可用的工具（默认全部插件工具） */
+  tools?: ToolDefinition[]
+}
 
 /**
  * AgentCore 是业务层唯一依赖的 Agent 接口。
@@ -30,10 +44,12 @@ export type AgentEvent =
  */
 export interface AgentAdapter {
   readonly id: string
+  /** 支持每轮传入不同的工具集合（dsh 启动时注册全部工具，换工具要重启，所以不支持） */
+  readonly perTurnTools?: boolean
   /** tools：AgentCore 当前全部工具（dsh 需要在启动时注册） */
   start(tools?: ToolDefinition[]): Promise<void>
   stop(): Promise<void>
-  chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void): Promise<void>
+  chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void, opts?: AdapterChatOptions): Promise<void>
   /** 可选：适配器在运行中失效（如子进程崩溃）时回调 */
   onUnhealthy?(listener: (reason: string) => void): () => void
 }
@@ -78,6 +94,11 @@ export class AgentCore {
 
   get tools(): ToolDefinition[] {
     return this.plugins.flatMap((p) => p.tools)
+  }
+
+  /** 指定插件（按插件 id）提供的工具 */
+  toolsOf(pluginIds: string[]): ToolDefinition[] {
+    return this.plugins.filter((p) => pluginIds.includes(p.id)).flatMap((p) => p.tools)
   }
 
   findTool(name: string) {
@@ -138,20 +159,24 @@ export class AgentCore {
     await fb.start(this.tools).catch((e) => this.ctx.log('[agent] 兜底适配器启动失败', e))
   }
 
-  async chat(messages: ChatMessage[], onEvent: (e: AgentEvent) => void) {
+  async chat(messages: ChatMessage[], onEvent: (e: AgentEvent) => void, opts: CoreChatOptions = {}) {
     const fb = this.opts.fallback
-    if (fb && this.active === this.adapter && this.opts.preferFallback?.()) {
+    const tools = opts.tools ?? this.tools
+    const run = (a: AgentAdapter, cb: (e: AgentEvent) => void) => a.chat(messages, tools, cb, { signal: opts.signal })
+    // 按轮指定工具（专家团）而首选适配器不支持时，本轮直接用兜底适配器，不视为降级
+    const needPerTurn = Boolean(opts.tools) && !this.adapter.perTurnTools && Boolean(fb?.perTurnTools)
+    if (fb && this.active === this.adapter && (this.opts.preferFallback?.() || needPerTurn)) {
       await this.startFallback()
-      return fb.chat(messages, this.tools, onEvent)
+      return run(fb, onEvent)
     }
     if (this.active !== this.adapter || !fb) {
       if (this._status.mode === 'compat') onEvent({ type: 'fallback', from: this.adapter.id, to: this.active.id, reason: this._status.reason ?? '', message: COMPAT_MODE_MESSAGE })
-      return this.active.chat(messages, this.tools, onEvent)
+      return run(this.active, onEvent)
     }
     // 首选适配器：拦截它的 error/done，出错则降级并用兜底适配器重跑
     let error: string | undefined
     let sideEffects = false
-    await this.adapter.chat(messages, this.tools, (e) => {
+    await run(this.adapter, (e) => {
       if (e.type === 'error') error = e.message
       else if (e.type === 'done') return
       else {
@@ -167,6 +192,6 @@ export class AgentCore {
       onEvent({ type: 'error', message: error })
       return onEvent({ type: 'done' })
     }
-    return this.active.chat(messages, this.tools, onEvent)
+    return run(this.active, onEvent)
   }
 }
