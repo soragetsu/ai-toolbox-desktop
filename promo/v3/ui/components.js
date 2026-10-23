@@ -2,11 +2,13 @@
 // 每个函数返回一个 HTMLElement。素材路径相对 promo/v3/ui/（经 v3/server.js 的静态服务访问）。
 import { ICONS, RAIL } from './icons.js'
 
+// 路径相对本模块解析（import.meta.url），这样 ui/*.html 和成片 index.html 里都能用
+const U = (p) => new URL(p, import.meta.url).href
 export const ASSET = {
-  mark: '../../v2/assets/mark.svg',
-  A0: './assets/A0.jpg', A4p: './assets/A4_p.jpg', A4l: './assets/A4_l.jpg', V1f: './assets/V1_f.jpg',
-  V2: ['./assets/V2_01.jpg', './assets/V2_04.jpg', './assets/V2_07.jpg'],
-  A0txt: '../../v2/assets/A0.txt', T1: '../../v2/assets/T1.json', L1: '../../v2/assets/L1.json',
+  mark: U('../../v2/assets/mark.svg'),
+  A0: U('./assets/A0.jpg'), A4p: U('./assets/A4_p.jpg'), A4l: U('./assets/A4_l.jpg'), V1f: U('./assets/V1_f.jpg'),
+  V2: ['./assets/V2_01.jpg', './assets/V2_04.jpg', './assets/V2_07.jpg'].map(U),
+  A0txt: U('../../v2/assets/A0.txt'), T1: U('../../v2/assets/T1.json'), L1: U('../../v2/assets/L1.json'),
 }
 
 export function h(tag, attrs = {}, ...kids) {
