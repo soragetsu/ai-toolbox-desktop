@@ -1,0 +1,79 @@
+<!doctype html>
+<!-- 预览页模板。改了 *.svg 后运行：node tools/build.mjs（把三个 SVG 内联进 index.html） -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hela · 品牌形象 v2 草案</title>
+<style>
+  :root{--bg:#FAFAF8;--fg:#111111;--sub:#6B6B6B;--line:#E8E8E4;--m-ink:#111111;--m-paper:#FAFAF8}
+  html[data-theme=dark]{--bg:#141414;--fg:#F2F2F2;--sub:#9A9A9A;--line:#2A2A2A;--m-ink:#F2F2F2;--m-paper:#141414}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--fg);transition:background .2s,color .2s}
+  body{font:14px/1.6 "PingFang SC","Noto Sans SC","Microsoft YaHei",system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:8px;padding:24px 40px;font-weight:600;font-size:16px;letter-spacing:.02em}
+  header svg{width:18px;height:18px;color:var(--fg)}
+  .hero{text-align:center;padding:24px 24px 8px}
+  .hero h1{margin:0;font-size:24px;font-weight:600;letter-spacing:.04em}
+  .hero p{margin:8px 0 0;color:var(--sub)}
+  .bar{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;padding:28px 24px 8px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:999px;padding:3px}
+  .seg button{all:unset;cursor:pointer;padding:6px 16px;border-radius:999px;color:var(--sub);font-size:13px;transition:background .15s,color .15s}
+  .seg button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+  main{flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;max-width:1200px;width:100%;margin:0 auto;padding:40px 40px 24px}
+  figure{margin:0;display:flex;flex-direction:column;align-items:center;text-align:center}
+  figure svg{width:min(100%,300px);height:auto;aspect-ratio:1}
+  .say{min-height:24px;margin-top:4px;font-size:15px;transition:opacity .2s}
+  figcaption{margin-top:20px}
+  figcaption b{display:block;font-size:16px;font-weight:600}
+  figcaption span{display:block;color:var(--sub);font-size:12px;margin-top:4px;max-width:300px}
+  .tag{font-style:normal;display:inline-block;margin-top:10px;font-size:12px;color:var(--sub)}
+  .tag i{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--fg);margin-right:6px;vertical-align:1px}
+  footer{text-align:center;color:var(--sub);font-size:12px;padding:16px 24px 32px}
+  @media (max-width:860px){main{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header><svg viewBox="0 0 1024 1024"><use href="#hela-a-mill" fill="currentColor"/></svg>Hela</header>
+<section class="hero">
+  <h1>转动的思想</h1>
+  <p>Helabogen 品牌形象 v2 草案 · 沉静、博学、略带神秘</p>
+</section>
+<nav class="bar">
+  <div class="seg" id="state">
+    <button data-v="idle" aria-pressed="true">待命</button>
+    <button data-v="thinking">思考</button>
+    <button data-v="working">工作中</button>
+    <button data-v="done">完成</button>
+    <button data-v="auto">轮播</button>
+  </div>
+  <div class="seg" id="theme">
+    <button data-v="light" aria-pressed="true">浅色</button>
+    <button data-v="dark">深色</button>
+  </div>
+</nav>
+<main>
+  <figure>{{A}}<div class="say"></div>
+    <figcaption><b>A · 司书</b><span>披篷捧书的学者，胸前风车扣。读书、书写、合目——知识的守持者。</span><em class="tag"><i></i>推荐</em></figcaption></figure>
+  <figure>{{B}}<div class="say"></div>
+    <figcaption><b>B · 星仪</b><span>悬浮的墨色星球与星盘，独眼的瞳孔是风车。洞察、推演——看见规律的眼。</span></figcaption></figure>
+  <figure>{{C}}<div class="say"></div>
+    <figcaption><b>C · 夜鸮</b><span>栖于古书的鸮，羽冠如笔锋，胸前风车纹。夜读、凝神——安静的智者。</span></figcaption></figure>
+</main>
+<footer>草案 · 待用户拍板 · 纯 SVG + CSS 动画，无依赖 · 黑白配色随主题反相</footer>
+<script>
+  const SAY={idle:'在这儿，静候你的问题。',thinking:'让我想一想。',working:'正在翻阅与书写……',done:'好了，请过目。'};
+  const ORDER=['idle','thinking','working','done'], HOLD={idle:3200,thinking:2600,working:2800,done:2400};
+  const svgs=[...document.querySelectorAll('main svg')], says=[...document.querySelectorAll('.say')];
+  let timer=null, cur='idle';
+  function set(s){cur=s;svgs.forEach(v=>v.setAttribute('data-state',s));says.forEach(e=>{e.style.opacity=0;setTimeout(()=>{e.textContent=SAY[s];e.style.opacity=1},150)});}
+  function press(group,v){document.querySelectorAll(`#${group} button`).forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
+  function auto(){clearTimeout(timer);const tick=()=>{const n=ORDER[(ORDER.indexOf(cur)+1)%4];set(n);timer=setTimeout(tick,HOLD[n])};timer=setTimeout(tick,HOLD[cur])}
+  document.getElementById('state').onclick=e=>{const v=e.target.dataset.v;if(!v)return;press('state',v);clearTimeout(timer);if(v==='auto'){auto()}else set(v)};
+  document.getElementById('theme').onclick=e=>{const v=e.target.dataset.v;if(!v)return;press('theme',v);document.documentElement.dataset.theme=v};
+  const q=new URLSearchParams(location.search);
+  if(q.get('theme')){document.documentElement.dataset.theme=q.get('theme');press('theme',q.get('theme'))}
+  if(q.get('state')&&SAY[q.get('state')]){press('state',q.get('state'));set(q.get('state'))}else set('idle');
+</script>
+</body>
+</html>

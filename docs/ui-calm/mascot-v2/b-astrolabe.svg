@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" class="hela-b" data-state="idle" viewBox="0 0 240 240" width="240" height="240" role="img" aria-label="Hela 方向 B · 星仪">
+  <!-- Helabogen 形象 v2 · 方向 B「星仪」：悬浮的墨色星球，一只眼，瞳孔是风车，外环为星盘刻度与轨道。状态：data-state = idle | thinking | working | done -->
+  <style>
+    .hela-b{--ink:var(--m-ink,#111111);--paper:var(--m-paper,#FAFAF8);overflow:visible}
+    .hela-b *{transform-box:view-box}
+    .hela-b .ink{fill:var(--ink)} .hela-b .paper{fill:var(--paper)}
+    .hela-b .ring{fill:none;stroke:var(--ink);stroke-width:1}
+    .hela-b .pln{fill:none;stroke:var(--paper);stroke-linecap:round}
+    .hela-b .shadow{fill:var(--ink);opacity:.07;transform-origin:120px 196px;animation:b-shadow 5.6s ease-in-out infinite}
+    .hela-b .float{animation:b-float 5.6s ease-in-out infinite}
+    .hela-b .dial{transform-origin:0 0;animation:b-turn 90s linear infinite}
+    .hela-b .scan{opacity:0;transform-origin:0 0;transition:opacity .4s}
+    .hela-b .iris{transition:transform .6s cubic-bezier(.4,0,.2,1);animation:b-drift 12s ease-in-out infinite}
+    .hela-b .mill{transform-origin:0 0}
+    .hela-b .lid{transition:transform .5s cubic-bezier(.4,0,.2,1);animation:b-blink 6s infinite}
+    .hela-b .closed{opacity:0;transition:opacity .35s .15s}
+    .hela-b .fast{opacity:0;transition:opacity .4s} .hela-b .slow{transition:opacity .4s}
+    .hela-b .stars,.hela-b .crown{opacity:0;transition:opacity .45s}
+    .hela-b .star{transform-origin:0 0}
+    .hela-b .chart{stroke-dasharray:160;stroke-dashoffset:0}
+    /* 思考：瞳中风车转动，目光上移，星座连线 */
+    .hela-b[data-state=thinking] .iris{transform:translate(4px,-3px);animation:none}
+    .hela-b[data-state=thinking] .mill{animation:b-spin 2.8s cubic-bezier(.45,0,.25,1) infinite}
+    .hela-b[data-state=thinking] .stars{opacity:1}
+    .hela-b[data-state=thinking] .chart{animation:b-draw 2.6s ease-out forwards}
+    .hela-b[data-state=thinking] .star{animation:b-twinkle 2.4s ease-in-out infinite}
+    .hela-b[data-state=thinking] g:nth-of-type(2)>.star{animation-delay:.6s}
+    .hela-b[data-state=thinking] g:nth-of-type(3)>.star{animation-delay:1.2s}
+    .hela-b[data-state=thinking] g:nth-of-type(4)>.star{animation-delay:1.8s}
+    /* 工作中：凝视收窄，刻度环与扫描弧加速，轨道星快速运行 */
+    .hela-b[data-state=working] .lid{transform:translateY(4px)}
+    .hela-b[data-state=working] .iris{transform:translate(0,1px);animation:none}
+    .hela-b[data-state=working] .mill{animation:b-spin-lin 3.2s linear infinite}
+    .hela-b[data-state=working] .dial{animation:b-turn 14s linear infinite}
+    .hela-b[data-state=working] .scan{opacity:1;animation:b-turn 2.4s cubic-bezier(.5,0,.5,1) infinite}
+    .hela-b[data-state=working] .fast{opacity:1} .hela-b[data-state=working] .slow{opacity:0}
+    /* 完成：合目，风车归位，顶上一星 */
+    .hela-b[data-state=done] .lid{transform:translateY(26px);animation:none}
+    .hela-b[data-state=done] .closed{opacity:1}
+    .hela-b[data-state=done] .mill{animation:b-settle 1.2s cubic-bezier(.2,.7,.2,1) 1 forwards}
+    .hela-b[data-state=done] .crown{opacity:1}
+    .hela-b[data-state=done] .crown .star{animation:b-rise 1.4s cubic-bezier(.2,.7,.2,1) 1 forwards,b-twinkle 3.6s ease-in-out 1.4s infinite}
+    @keyframes b-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+    @keyframes b-shadow{0%,100%{transform:scale(1);opacity:.08}50%{transform:scale(.9);opacity:.05}}
+    @keyframes b-turn{to{transform:rotate(360deg)}}
+    @keyframes b-spin{from{transform:rotate(0)}to{transform:rotate(90deg)}}
+    @keyframes b-spin-lin{to{transform:rotate(360deg)}}
+    @keyframes b-settle{from{transform:rotate(0)}to{transform:rotate(90deg)}}
+    @keyframes b-blink{0%,94%,100%{transform:translateY(0)}96.5%{transform:translateY(22px)}}
+    @keyframes b-drift{0%,35%,100%{transform:translate(0,0)}42%,55%{transform:translate(-4px,.5px)}62%,75%{transform:translate(3px,0)}82%{transform:translate(0,0)}}
+    @keyframes b-twinkle{0%,100%{transform:scale(.5);opacity:.35}50%{transform:scale(1);opacity:1}}
+    @keyframes b-draw{from{stroke-dashoffset:160}to{stroke-dashoffset:0}}
+    @keyframes b-rise{from{transform:translateY(8px) scale(.4);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}
+    .hela-b .arm,.hela-b .ctr{transform-origin:0 0;animation:b-arm 18s linear infinite}
+    .hela-b .ctr{animation-name:b-ctr}
+    .hela-b .s2{animation-delay:-9s} .hela-b .f1,.hela-b .f2{animation-duration:3.6s} .hela-b .f2{animation-delay:-1.8s}
+    @keyframes b-arm{from{transform:rotate(20deg)}to{transform:rotate(380deg)}}
+    @keyframes b-ctr{from{transform:rotate(-20deg)}to{transform:rotate(-380deg)}}
+    .hela-b .eyeg{transition:opacity .3s .25s}
+    .hela-b[data-state=done] .eyeg{opacity:0}
+  </style>
+  <defs>
+    <path id="hela-b-mill" d="M355.8 15.2C350.4 16.4 351 17 364.2 22.6C447.7 57.9 521.6 117.9 591.4 207C628.8 254.7 648.8 290.3 655.6 321.5C657.4 329.6 657.4 329.6 657.6 369.7C657.9 413.4 657.7 416.3 654.3 424C651 431.2 644.2 437.3 636.2 440.3C632.4 441.7 632.2 441.7 581.9 441.7C531.5 441.7 531.5 441.7 526.5 440.2C510.2 435.1 498 424.6 492.5 411C488.4 401 488.6 406.7 488.2 322.3C487.8 240.4 487.9 241.6 484.6 225.3C482.9 217 477.4 201 473.1 192.3C460.5 166.1 440.4 143.4 415.1 126.8C396.3 114.5 375.9 106.4 354.3 102.9C344.9 101.3 309.9 100.4 253 100.4C213.8 100.3 200.4 101.2 182.2 105.3C126.5 117.8 71.2 155.4 39 202.9C16.4 236.1 3.9 270.7 0.7 308.5C-0.3 320.1 0.2 649.4 1.3 652C2.4 655 3.2 654.3 6.4 647.4C36.8 582.5 64 540.1 102.7 497.6C152.3 443.2 211.5 400.8 295.3 359.3C343.9 335.2 353.4 332.2 362.3 338.1C367.4 341.5 367.1 337.2 367.6 406.1C367.9 465.1 368 467.7 369.3 473.4C373.8 493.3 385.6 508.8 402.7 517.2C416.5 524 406.2 523.4 517.6 523.9C615.3 524.2 615.3 524.2 620.2 525.7C635.1 530.3 646 539.6 652.5 553.2C657.9 564.3 657.5 556.7 657.5 652.2C657.5 743.8 657.6 741.7 654.1 745C652.9 746.1 652.3 746.3 651.2 745.8C650.5 745.5 645.7 740 640.5 733.7C597 680.2 579.1 665.3 548.3 657C540.8 655 540.4 654.9 521.8 654.6C509 654.5 501.7 654.6 499.2 655.2C488.3 657.4 478.9 666.6 475.6 677.9C474.1 683.3 474.3 740 475.9 750.2C479.7 774.1 485.1 791.4 495.8 813.2C527.1 876.7 581.1 918.2 643.3 926.8C649.7 927.7 661.6 927.9 720.8 928.1C791.9 928.5 805.1 928.1 821.1 926C881.2 917.6 944.1 879.2 981.3 827.8C1004.3 796.1 1017.2 763.3 1021 726.9C1022.4 713.3 1022.6 347.1 1021.2 342.4C1019.7 337.6 1018.8 338.5 1014.2 349.7C991.8 405 966.1 451.6 936.6 490.6C885.6 558 818.7 612.6 743.1 648.4C727.8 655.8 721.1 656.4 715.3 651C711.4 647.4 711.6 650.2 711.4 595.1C711.2 540.3 711.3 538.7 714.7 532.3C719.6 523 726.6 519.7 745.6 517.3C763.2 515.1 790.4 506.1 811.6 495.4C876.7 462.8 913.4 418.5 923.2 360.2C924.5 352.4 924.6 349.3 924.9 295.9C925.2 229.3 924.8 219.8 920.4 200.2C907.2 140.8 867.8 83.1 817.5 49.8C785.8 28.9 753.1 17.6 716.9 15.2C704.4 14.4 359.2 14.3 355.8 15.2ZM201.8 518.7C143.2 523.9 97.3 569.3 85.6 633.4C84.2 641.6 84.2 642.2 83.9 718.2C83.7 785 83.9 796 84.8 805.3C86 817.8 88.3 830 91.4 840.5C116.1 926.6 185.3 992.5 265.6 1006.4C283.8 1009.6 279.5 1009.6 470.8 1009.4C659 1009.2 656.8 1009.2 654.6 1006.6C654.1 1006.1 648.7 1003.3 642.4 1000.5C616.7 988.9 596.7 978.7 575.3 966.3C558 956.1 530.7 937.4 511 922C433.2 861.4 377.1 779.6 366.8 711.6C366.2 707.8 365.9 685.7 365.5 634.4C365.1 562.5 365.1 562.5 363.7 557.5C356.9 535 339.5 520.6 316.4 518.6C307.9 517.9 210.3 517.9 201.8 518.7Z"/>
+    <path id="hela-b-orbit" d="M-84 0A84 22 0 1 0 84 0 84 22 0 1 0-84 0Z"/>
+    <clipPath id="hela-b-front"><rect x="-100" y="0" width="200" height="40"/></clipPath>
+    <clipPath id="hela-b-orb"><circle r="44"/></clipPath>
+    <clipPath id="hela-b-eye"><path d="M-27 0C-15-15.5 15-15.5 27 0 15 15.5-15 15.5-27 0Z"/></clipPath>
+  </defs>
+  <ellipse class="shadow" cx="120" cy="196" rx="44" ry="4.5"/>
+
+  <g class="stars">
+    <path class="chart ring" stroke-width=".7" opacity=".45" d="M48 44L76 26 104 20M136 20L166 30 192 52"/>
+    <g transform="translate(76 26)"><path class="star ink" d="M0-5.5C.6-1.3 1.3-.6 5.5 0 1.3.6.6 1.3 0 5.5-.6 1.3-1.3.6-5.5 0-1.3-.6-.6-1.3 0-5.5Z"/></g>
+    <g transform="translate(166 30)"><path class="star ink" d="M0-5C.6-1.2 1.2-.6 5 0 1.2.6.6 1.2 0 5-.6 1.2-1.2.6-5 0-1.2-.6-.6-1.2 0-5Z"/></g>
+    <g transform="translate(192 52)"><path class="star ink" d="M0-3.5C.5-.9.9-.5 3.5 0 .9.5.5.9 0 3.5-.5.9-.9.5-3.5 0-.9-.5-.5-.9 0-3.5Z"/></g>
+    <g transform="translate(48 44)"><path class="star ink" d="M0-3.5C.5-.9.9-.5 3.5 0 .9.5.5.9 0 3.5-.5.9-.9.5-3.5 0-.9-.5-.5-.9 0-3.5Z"/></g>
+    <circle class="ink" cx="104" cy="20" r="1.2" opacity=".6"/><circle class="ink" cx="136" cy="20" r="1.2" opacity=".6"/>
+  </g>
+  <g class="crown"><g transform="translate(120 22)"><path class="star ink" d="M0-8C.9-1.8 1.8-.9 8 0 1.8.9.9 1.8 0 8-.9 1.8-1.8.9-8 0-1.8-.9-.9-1.8 0-8Z"/></g></g>
+
+  <g class="float">
+   <g transform="translate(120 104) scale(1.16)">
+    <!-- 星盘刻度环 -->
+    <g class="dial">
+      <circle class="ring" r="60" opacity=".55"/>
+      <g class="ticks" stroke="var(--ink)" stroke-linecap="round"><path stroke-width="1.2" opacity="0.9" d="M0.0 -60.0L0.0 -53.0"/><path stroke-width="0.8" opacity="0.45" d="M7.8 -59.5L7.6 -57.5"/><path stroke-width="0.8" opacity="0.45" d="M15.5 -58.0L15.0 -56.0"/><path stroke-width="0.8" opacity="0.45" d="M23.0 -55.4L22.2 -53.6"/><path stroke-width="0.8" opacity="0.9" d="M30.0 -52.0L28.0 -48.5"/><path stroke-width="0.8" opacity="0.45" d="M36.5 -47.6L35.3 -46.0"/><path stroke-width="0.8" opacity="0.45" d="M42.4 -42.4L41.0 -41.0"/><path stroke-width="0.8" opacity="0.45" d="M47.6 -36.5L46.0 -35.3"/><path stroke-width="0.8" opacity="0.9" d="M52.0 -30.0L48.5 -28.0"/><path stroke-width="0.8" opacity="0.45" d="M55.4 -23.0L53.6 -22.2"/><path stroke-width="0.8" opacity="0.45" d="M58.0 -15.5L56.0 -15.0"/><path stroke-width="0.8" opacity="0.45" d="M59.5 -7.8L57.5 -7.6"/><path stroke-width="1.2" opacity="0.9" d="M60.0 -0.0L53.0 -0.0"/><path stroke-width="0.8" opacity="0.45" d="M59.5 7.8L57.5 7.6"/><path stroke-width="0.8" opacity="0.45" d="M58.0 15.5L56.0 15.0"/><path stroke-width="0.8" opacity="0.45" d="M55.4 23.0L53.6 22.2"/><path stroke-width="0.8" opacity="0.9" d="M52.0 30.0L48.5 28.0"/><path stroke-width="0.8" opacity="0.45" d="M47.6 36.5L46.0 35.3"/><path stroke-width="0.8" opacity="0.45" d="M42.4 42.4L41.0 41.0"/><path stroke-width="0.8" opacity="0.45" d="M36.5 47.6L35.3 46.0"/><path stroke-width="0.8" opacity="0.9" d="M30.0 52.0L28.0 48.5"/><path stroke-width="0.8" opacity="0.45" d="M23.0 55.4L22.2 53.6"/><path stroke-width="0.8" opacity="0.45" d="M15.5 58.0L15.0 56.0"/><path stroke-width="0.8" opacity="0.45" d="M7.8 59.5L7.6 57.5"/><path stroke-width="1.2" opacity="0.9" d="M0.0 60.0L0.0 53.0"/><path stroke-width="0.8" opacity="0.45" d="M-7.8 59.5L-7.6 57.5"/><path stroke-width="0.8" opacity="0.45" d="M-15.5 58.0L-15.0 56.0"/><path stroke-width="0.8" opacity="0.45" d="M-23.0 55.4L-22.2 53.6"/><path stroke-width="0.8" opacity="0.9" d="M-30.0 52.0L-28.0 48.5"/><path stroke-width="0.8" opacity="0.45" d="M-36.5 47.6L-35.3 46.0"/><path stroke-width="0.8" opacity="0.45" d="M-42.4 42.4L-41.0 41.0"/><path stroke-width="0.8" opacity="0.45" d="M-47.6 36.5L-46.0 35.3"/><path stroke-width="0.8" opacity="0.9" d="M-52.0 30.0L-48.5 28.0"/><path stroke-width="0.8" opacity="0.45" d="M-55.4 23.0L-53.6 22.2"/><path stroke-width="0.8" opacity="0.45" d="M-58.0 15.5L-56.0 15.0"/><path stroke-width="0.8" opacity="0.45" d="M-59.5 7.8L-57.5 7.6"/><path stroke-width="1.2" opacity="0.9" d="M-60.0 0.0L-53.0 0.0"/><path stroke-width="0.8" opacity="0.45" d="M-59.5 -7.8L-57.5 -7.6"/><path stroke-width="0.8" opacity="0.45" d="M-58.0 -15.5L-56.0 -15.0"/><path stroke-width="0.8" opacity="0.45" d="M-55.4 -23.0L-53.6 -22.2"/><path stroke-width="0.8" opacity="0.9" d="M-52.0 -30.0L-48.5 -28.0"/><path stroke-width="0.8" opacity="0.45" d="M-47.6 -36.5L-46.0 -35.3"/><path stroke-width="0.8" opacity="0.45" d="M-42.4 -42.4L-41.0 -41.0"/><path stroke-width="0.8" opacity="0.45" d="M-36.5 -47.6L-35.3 -46.0"/><path stroke-width="0.8" opacity="0.9" d="M-30.0 -52.0L-28.0 -48.5"/><path stroke-width="0.8" opacity="0.45" d="M-23.0 -55.4L-22.2 -53.6"/><path stroke-width="0.8" opacity="0.45" d="M-15.5 -58.0L-15.0 -56.0"/><path stroke-width="0.8" opacity="0.45" d="M-7.8 -59.5L-7.6 -57.5"/></g>
+    </g>
+    <g class="scan"><path fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" d="M0-60A60 60 0 0 1 42.4-42.4"/></g>
+    <!-- 轨道（后半） -->
+    <g transform="rotate(-16)" opacity=".55"><use href="#hela-b-orbit" class="ring"/></g>
+    <g transform="rotate(-16)" class="ink"><g transform="scale(1 .262)"><g class="slow"><g class="arm s1"><g transform="translate(84 0)"><g class="ctr s1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm s2"><g transform="translate(84 0)"><g class="ctr s2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g><g class="fast"><g class="arm f1"><g transform="translate(84 0)"><g class="ctr f1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm f2"><g transform="translate(84 0)"><g class="ctr f2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g></g></g>
+    <!-- 星球 -->
+    <circle class="ink" r="44"/>
+    <path class="pln" stroke-width="1" opacity=".22" d="M-30-32A44 44 0 0 1 22-38"/>
+    <!-- 眼 -->
+    <g class="eyeg" clip-path="url(#hela-b-eye)">
+      <rect class="paper" x="-28" y="-16" width="56" height="32"/>
+      <g class="iris">
+        <circle class="ink" r="12.5"/>
+        <g class="mill"><use href="#hela-b-mill" class="paper" transform="scale(.0142) translate(-512 -512)"/></g>
+      </g>
+      <g class="lid"><rect class="ink" x="-30" y="-60" width="60" height="51"/></g>
+    </g>
+    <g class="closed"><path class="pln" stroke-width="1.8" d="M-22 1Q0 8 22 1"/></g>
+    <!-- 轨道（前半，越过星球处反白） -->
+    <g transform="rotate(-16)">
+      <g clip-path="url(#hela-b-front)">
+        <use href="#hela-b-orbit" class="ring" opacity=".55"/>
+        <g class="ink"><g transform="scale(1 .262)"><g class="slow"><g class="arm s1"><g transform="translate(84 0)"><g class="ctr s1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm s2"><g transform="translate(84 0)"><g class="ctr s2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g><g class="fast"><g class="arm f1"><g transform="translate(84 0)"><g class="ctr f1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm f2"><g transform="translate(84 0)"><g class="ctr f2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g></g></g>
+        <g clip-path="url(#hela-b-orb)">
+          <use href="#hela-b-orbit" fill="none" stroke="var(--paper)" stroke-width="1" opacity=".7"/>
+          <g class="paper"><g transform="scale(1 .262)"><g class="slow"><g class="arm s1"><g transform="translate(84 0)"><g class="ctr s1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm s2"><g transform="translate(84 0)"><g class="ctr s2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g><g class="fast"><g class="arm f1"><g transform="translate(84 0)"><g class="ctr f1"><ellipse rx="2.6" ry="9.9"/></g></g></g><g class="arm f2"><g transform="translate(84 0)"><g class="ctr f2"><ellipse rx="1.6" ry="6.1"/></g></g></g></g></g></g>
+        </g>
+      </g>
+    </g>
+   </g>
+  </g>
+</svg>
