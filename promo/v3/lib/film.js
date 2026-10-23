@@ -20,6 +20,7 @@ export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
     { t0: 0, t1: P.curl[0], s: intro },          // T3 开场亮场文字
     { t0: P.curl[0], t1: P.cutUI, s: particle },
     { t0: P.cutUI, t1: P.end + 0.5, s: u1 },
+    await (await import('../scenes/more.js')).createMoreScene(stage, { bg }),   // T6 还不止这些 → 专家团 → 还有更多（MORE.t0–MORE.end）
     { t0: END.t0, t1: END.end + 1, s: end },     // T7 片尾
   ]
   const gl = stage.renderer.getContext()
