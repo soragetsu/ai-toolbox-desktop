@@ -4,9 +4,29 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
+import type { ApprovalDecision, Employee, OfficeApi, OfficeEvent, Task } from '@toolbox/office/src/types'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
+export type { OfficeApi, OfficeEvent }
+
+/** AI 办公室（docs/OFFICE-P1-PLAN.md §4）：界面只订阅 office:event 自己归约（@toolbox/office 的 reduce） */
+const office: OfficeApi = {
+  employees: (): Promise<Employee[]> => ipcRenderer.invoke('office:employees'),
+  listTasks: (): Promise<Task[]> => ipcRenderer.invoke('office:listTasks'),
+  createTask: (req: { goal: string; title?: string }): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
+  confirmQuote: (taskId: string, accept: boolean): Promise<void> => ipcRenderer.invoke('office:confirmQuote', taskId, accept),
+  resolveApproval: (approvalId: string, decision: ApprovalDecision): Promise<void> => ipcRenderer.invoke('office:resolveApproval', approvalId, decision),
+  cancelTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:cancelTask', taskId),
+  resumeTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:resumeTask', taskId),
+  onEvent(cb: (ev: OfficeEvent) => void) {
+    const l = (_: unknown, ev: OfficeEvent) => cb(ev)
+    ipcRenderer.on('office:event', l)
+    return () => {
+      ipcRenderer.removeListener('office:event', l)
+    }
+  },
+}
 
 export interface Settings {
   /** grsai：云端模型（默认）；local / cloud：本地 / 云端 ComfyUI（高级） */
@@ -259,6 +279,7 @@ const api = {
     /** 本地文件 → 可在 <img>/<video> 中使用的 toolbox-media:// 地址 */
     mediaUrl: (p: string) => `toolbox-media://local/?path=${encodeURIComponent(p)}`,
   },
+  office,
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
     const l = (_: unknown, p: any) => cb(p)
     ipcRenderer.on('task:progress', l)

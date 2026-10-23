@@ -1,0 +1,128 @@
+import { ipcMain, type BrowserWindow } from 'electron'
+import { basename } from 'node:path'
+import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
+import {
+  DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, ToolActivity,
+  type DshAdapter, type LlmResolver, type ToolGate,
+} from '@toolbox/agent'
+import { FileTaskStore } from '@toolbox/office/node'
+import { ApprovalGate, CostRouter, TaskService, buildEmployees, type ApprovalDecision, type Employee, type ExpertLike, type OfficeEngine } from '@toolbox/office'
+
+/**
+ * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
+ * - TaskService（packages/office）管任务状态机与持久化，员工会话走 dsh（高级模式可用时）或 DirectAdapter；
+ * - 审批：DshBridge.invokeTool / DirectAdapter 在 tool.run 之前调同一个 ApprovalGate（经 SessionGuard 包一层，取消的会话直接拒绝）；
+ * - IPC：office:employees / listTasks / createTask / confirmQuote / resolveApproval / cancelTask / resumeTask，事件推送 office:event。
+ */
+export interface OfficeHost {
+  win: () => BrowserWindow | undefined
+  ctx: () => PluginContext
+  userData: string
+  /** AgentCore 当前全部工具 */
+  tools: () => ToolDefinition[]
+  /** 专家团专家（员工复用其偏好提示词） */
+  experts: () => ExpertLike[]
+  /** 办公室员工用的模型（每轮解析） */
+  llm: LlmResolver
+  /** 高级模式下的 dsh 适配器（与 AI 助手共用同一个进程）；没有时只走 Direct */
+  dsh?: DshAdapter
+  /** dsh 当前能否用于办公室（进程健康、AgentCore 没降级、没选自定义模型） */
+  dshUsable?: () => boolean
+}
+
+let service: TaskService | undefined
+let ready: Promise<TaskService> | undefined
+let engineId: 'dsh' | 'direct' = 'direct'
+
+/** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
+export function officeSessionTools(experts: ExpertLike[] = []) {
+  return Object.fromEntries(buildEmployees(experts).map((e: Employee) => [e.sessionId, e.tools]))
+}
+
+export function initOffice(host: OfficeHost) {
+  ready = (async () => {
+    const employees = buildEmployees(host.experts())
+    const router = new CostRouter({ settings: () => host.ctx().settings })
+    const gate = new ApprovalGate()
+    const store = new FileTaskStore(host.userData)
+    const guard = new SessionGuard()
+    const activity = new ToolActivity()
+    let svc: TaskService | undefined
+    const sink = activity.sink((sessionId, ev) => {
+      svc?.onAgentEvent(sessionId, ev)
+      // 生图 / 生视频 / 配音的产物挂到当前步骤（指向素材库路径，不复制文件）
+      if (svc && ev.type === 'tool_result' && !ev.error) for (const o of outputsOf(ev.output)) void svc.addOutput(sessionId, o)
+    })
+    // 同一个 gate 给 dsh 与 Direct：非办公室会话（AI 助手 / 专家团）ApprovalGate 直接放行
+    const hostGate: ToolGate = guard.wrap({
+      check: (req, opts) => gate.check({ tool: req.tool, input: req.input, sessionId: req.sessionId, callId: req.callId, route: router.route(req.tool.name) }, opts),
+    })
+    const direct = new DirectAdapter(host.ctx(), host.llm, 12)
+    direct.gate = hostGate
+    const directEngine = new DirectOfficeEngine(direct, host.tools, { onEvent: sink, guard })
+    let engine: OfficeEngine = directEngine
+    if (host.dsh) {
+      host.dsh.gate = hostGate
+      const usable = () => host.dshUsable?.() ?? Boolean(host.dsh?.healthy)
+      engine = new FallbackOfficeEngine(new DshOfficeEngine(host.dsh, { onEvent: sink, guard }), directEngine, {
+        usable,
+        activity,
+        onFailure: (reason) => {
+          engineId = 'direct'
+          host.ctx().log('[office] dsh 不可用，办公室改用直连：', reason)
+        },
+        log: host.ctx().log,
+      })
+      engineId = usable() ? 'dsh' : 'direct'
+    }
+    svc = new TaskService({ engine, store, gate, router, employees })
+    svc.onEvent((ev) => {
+      const w = host.win()
+      if (w && !w.isDestroyed()) w.webContents.send('office:event', ev)
+    })
+    await svc.init()
+    service = svc
+    return svc
+  })()
+  ready.catch((e) => console.error('办公室初始化失败', e))
+  return ready
+}
+
+const svc = () => {
+  if (!ready) throw new Error('办公室还没有初始化')
+  return ready
+}
+
+export function registerOfficeIpc() {
+  ipcMain.handle('office:employees', async () => (await svc()).employees())
+  ipcMain.handle('office:listTasks', async () => (await svc()).listTasks())
+  ipcMain.handle('office:createTask', async (_e, req: { goal: string; title?: string }) => {
+    const goal = String(req?.goal ?? '').trim()
+    if (!goal) throw new Error('请先写下任务目标')
+    return (await svc()).createTask({ goal, title: req?.title ? String(req.title) : undefined })
+  })
+  ipcMain.handle('office:confirmQuote', async (_e, taskId: string, accept: boolean) => (await svc()).confirmQuote(String(taskId), Boolean(accept)))
+  ipcMain.handle('office:resolveApproval', async (_e, id: string, decision: ApprovalDecision) => {
+    if (!['approve', 'approve_same_kind', 'reject'].includes(decision)) throw new Error(`未知的审批决定：${decision}`)
+    return (await svc()).resolveApproval(String(id), decision)
+  })
+  ipcMain.handle('office:cancelTask', async (_e, taskId: string) => (await svc()).cancelTask(String(taskId)))
+  ipcMain.handle('office:resumeTask', async (_e, taskId: string) => (await svc()).resumeTask(String(taskId)))
+}
+
+/** 从工具结果里认出素材文件：{ images: [...] } / { path } / { outputs: [...] } */
+export function outputsOf(output: unknown): { kind: 'image' | 'video' | 'audio' | 'file'; name: string; ref: string }[] {
+  const o = output as any
+  const paths: string[] = []
+  for (const v of [o?.images, o?.outputs, o?.videos]) if (Array.isArray(v)) paths.push(...v.map((x: any) => (typeof x === 'string' ? x : x?.path)).filter((x: any) => typeof x === 'string'))
+  if (typeof o?.path === 'string') paths.push(o.path)
+  return paths.slice(0, 20).map((ref) => {
+    const ext = /\.(\w+)$/.exec(ref)?.[1]?.toLowerCase() ?? ''
+    const kind = /^(png|jpe?g|webp|gif)$/.test(ext) ? 'image' : /^(mp4|mov|webm)$/.test(ext) ? 'video' : /^(mp3|wav|m4a|aac)$/.test(ext) ? 'audio' : 'file'
+    return { kind, name: basename(ref), ref }
+  })
+}
+
+/** 当前办公室引擎（调试 / 状态展示用） */
+export const officeEngine = () => engineId
+export const officeService = () => service

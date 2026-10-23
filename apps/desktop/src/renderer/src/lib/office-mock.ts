@@ -1,0 +1,88 @@
+/**
+ * 浏览器预览：window.toolbox.office 的 mock —— 回放 @toolbox/office 的原型同款假脚本（demo-script.ts 的 DemoRunner），
+ * 审批 / 报价确认会真的卡住脚本，等界面调 resolveApproval / confirmQuote 才继续。
+ * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）。
+ */
+import type { ApprovalDecision, OfficeApi, OfficeEvent, OfficeState, Task } from '@toolbox/office/src/types'
+import { DemoRunner, DEMO_TASK_ID, buildDemoScript } from '@toolbox/office/src/demo-script'
+import { EMPLOYEES } from '@toolbox/office/src/employees'
+import { initialState, reduce } from '@toolbox/office/src/state'
+
+export function createOfficeMock(): OfficeApi {
+  const q = new URLSearchParams(location.search)
+  const speed = Math.max(0.1, Number(q.get('officeSpeed')) || 1)
+  const auto = q.get('officeAuto') === '1'
+  const subs = new Set<(ev: OfficeEvent) => void>()
+  let state: OfficeState = initialState(EMPLOYEES)
+  let runner: DemoRunner | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let stopped = false
+
+  const emit = (ev: OfficeEvent) => {
+    state = reduce(state, ev, EMPLOYEES)
+    subs.forEach((f) => f(ev))
+  }
+  const stop = () => {
+    stopped = true
+    if (timer) clearTimeout(timer)
+    timer = undefined
+  }
+  const pump = () => {
+    timer = undefined
+    if (!runner || stopped) return
+    const r = runner.next()
+    if (!r) return // 等审批（resolveApproval 后继续）或已播完
+    emit(r.ev)
+    if (auto && r.ev.type === 'approval.requested' && !r.ev.auto) {
+      const id = r.ev.approval.id
+      timer = setTimeout(() => void api.resolveApproval(id, 'approve'), 600 / speed)
+      return
+    }
+    timer = setTimeout(pump, Math.max(0, r.wait) / speed)
+  }
+  const pendingQuote = (taskId: string) =>
+    state.inbox.find((i) => i.type === 'approval' && i.taskId === taskId && i.kind === 'quote' && i.state === 'pending')
+
+  const api: OfficeApi = {
+    employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools], decor: { ...e.decor } })),
+    listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
+    async createTask({ goal }) {
+      stop()
+      // 假脚本只有一条任务（id 固定 t1）：重新下任务时从头回放
+      state = initialState(EMPLOYEES)
+      runner = new DemoRunner(buildDemoScript(goal?.trim() || undefined), EMPLOYEES)
+      stopped = false
+      pump()
+      return structuredClone(state.tasks[DEMO_TASK_ID] as Task)
+    },
+    async confirmQuote(taskId, accept) {
+      const a = pendingQuote(taskId)
+      if (a) await api.resolveApproval(a.id, accept ? 'approve' : 'reject')
+    },
+    async resolveApproval(approvalId: string, decision: ApprovalDecision) {
+      const ev = runner?.resolve(approvalId, decision)
+      if (!ev) return
+      emit(ev)
+      if (!timer && !stopped) pump()
+    },
+    async cancelTask(taskId) {
+      if (!state.tasks[taskId]) return
+      stop()
+      emit({ type: 'task.status', at: Date.now(), taskId, status: 'canceled', reason: '老板取消' })
+    },
+    async resumeTask(taskId) {
+      const t = state.tasks[taskId]
+      if (!t || (t.status !== 'failed' && t.status !== 'canceled') || !runner) return
+      emit({ type: 'task.status', at: Date.now(), taskId, status: 'running' })
+      stopped = false
+      pump()
+    },
+    onEvent(cb) {
+      subs.add(cb)
+      return () => {
+        subs.delete(cb)
+      }
+    },
+  }
+  return api
+}

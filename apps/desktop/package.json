@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@toolbox/agent": "workspace:*",
+    "@toolbox/office": "workspace:*",
     "@toolbox/plugin-editor": "workspace:*",
     "@toolbox/plugin-image": "workspace:*",
     "@toolbox/plugin-leads": "workspace:*",
