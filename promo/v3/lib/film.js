@@ -22,6 +22,7 @@ export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
     { t0: UI.t0, t1: UI.end, s: workbench },     // T4 界面段（替换 v2 截图的 u1）
     await (await import('../scenes/more.js')).createMoreScene(stage, { bg }),   // T6 还不止这些 → 专家团 → 还有更多（MORE.t0–MORE.end）
     { t0: END.t0, t1: END.end + 1, s: end },     // T7 片尾
+    await (await import('../scenes/vscreen.js')).t5Entry(stage, { bg }),   // T5 竖版悬浮屏 30.333–46.10
   ]
   const gl = stage.renderer.getContext()
   function seek(t) {
