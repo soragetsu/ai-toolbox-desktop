@@ -145,14 +145,16 @@ export async function createParticleScene(stage, { bg, n = 6000, seed = 11, sub 
       bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, page.rt)
       draw(stage, prevText.mesh, stage.ortho, page.rt)
       bg.set(t, 0); draw(stage, bg.mesh)
-      const k = inv(P.curl[0], P.curl[1], t), e = k * k
-      const u = page.u
-      u.uPush.value = 120 * e
-      u.uYaw.value = 0.22 * k + 0.55 * Math.pow(k, 2.4)
-      u.uRoll.value = 0.30 * e
-      u.uBend.value = 300 * e
-      u.uShift.value.set(-30 * e, -50 * e)
-      draw(stage, page.mesh, stage.persp)
+      // 翻页必须在 P.curl[1] 之前完整离开画面（不能翻到一半就切）：k=0.93 时纸已完全出画，最后几帧是纯黑场
+      page.render(stage, (tt) => {
+        const k = inv(P.curl[0], P.curl[1] - 0.04, tt), e = k * k, c = k * k * k
+        const u = page.u
+        u.uPush.value = 120 * e + 160 * c
+        u.uYaw.value = 0.22 * k + 0.95 * Math.pow(k, 2.2)
+        u.uRoll.value = 0.30 * e + 0.25 * c
+        u.uBend.value = 300 * e
+        u.uShift.value.set(-30 * e + 3200 * Math.pow(k, 2.8), -50 * e - 1100 * Math.pow(k, 2.8))
+      }, t, SHUTTER * 0.5, 24)   // 180° 快门，24 个子帧才不会出现分层残影
       return
     }
     bg.set(t, L); draw(stage, bg.mesh)
