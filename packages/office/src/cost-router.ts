@@ -1,0 +1,135 @@
+/**
+ * 计费路由：按能力读各自现有的设置，决定走官方云端（cloud）、自用 API（own）还是本机（local），并记录调用次数。
+ * 积分先不算（用户 2026-10-24 定）：Quote / Spend 的 credits 一律 0，不在这里定价。
+ */
+import type { Capability, Quote, QuoteItem, Route, Spend, Step } from './types'
+
+/** 工具 → 能力；llm 类带上 ctx.llm 用的板块（按 settings.llmFeatures 细分） */
+export function capabilityOf(tool: string): { capability: Capability; feature?: string } {
+  if (tool === 'llm.chat') return { capability: 'llm', feature: 'assistant' }
+  if (tool === 'editor.copywrite') return { capability: 'llm', feature: 'editor' }
+  if (tool === 'service.reply') return { capability: 'llm', feature: 'service' }
+  if (tool === 'leads.draftReply') return { capability: 'llm', feature: 'leads' }
+  if (tool === 'image.generate' || tool === 'video.generate') return { capability: 'image' }
+  if (tool === 'editor.tts' || tool === 'editor.asr') return { capability: 'speech' }
+  if (tool === 'web.search' || tool === 'web.fetch') return { capability: 'search' }
+  return { capability: 'local' }
+}
+
+/** 审批卡 / 气泡上的工具中文名 */
+export const TOOL_LABELS: Record<string, string> = {
+  'llm.chat': '对话',
+  'web.search': '联网搜索',
+  'web.fetch': '读取网页',
+  'analyze.video': '拆片',
+  'editor.copywrite': '写文案',
+  'image.generate': '生图',
+  'video.generate': '生视频',
+  'editor.tts': '配音',
+  'editor.asr': 'AI 字幕',
+  'editor.batchMix': '混剪出片',
+  'douyin.draftUpload': '上传到抖音草稿箱',
+  'leads.sendReply': '发送获客回复',
+  'service.reply': '客服回复',
+}
+export const toolLabel = (tool: string) => TOOL_LABELS[tool] ?? tool
+
+export const ROUTE_LABELS: Record<Route, string> = { cloud: '云端 · 扣积分', own: '自用 API · 不扣积分', local: '本机 · 不扣积分' }
+
+type Settings = Record<string, any>
+
+/** 大模型：与主进程 resolveLlmSelection 同规则——板块细分 → 统一模型 → 官方云端；提供方不存在时回到云端 */
+function llmRoute(s: Settings, feature: string): Route {
+  const providers: { id: string }[] = Array.isArray(s.llmProviders) ? s.llmProviders : []
+  const exists = (id?: string) => !!id && id !== 'cloud' && providers.some((p) => p.id === id)
+  const own = s.llmFeatures?.[feature]?.providerId
+  if (own && (own === 'cloud' || exists(own))) return own === 'cloud' ? 'cloud' : 'own'
+  return exists(s.llmDefault?.providerId) ? 'own' : 'cloud'
+}
+
+/**
+ * 默认的设置 → 路由规则：
+ * - 大模型：llmFeatures / llmDefault（自定义提供方 = own）
+ * - 生图 / 生视频：image.grsai.mode
+ * - 语音：editor.speech.mode
+ * - 联网搜索：office.search.mode（新增），默认 own——云端中转还没做（OFFICE-PLAN §2），自用走 DeepSeek Search API
+ */
+export function routeFromSettings(s: Settings, tool: string): Route {
+  const { capability, feature } = capabilityOf(tool)
+  switch (capability) {
+    case 'llm': return llmRoute(s, feature ?? 'assistant')
+    case 'image': return s['image.grsai']?.mode === 'own' ? 'own' : 'cloud'
+    case 'speech': return s['editor.speech']?.mode === 'own' ? 'own' : 'cloud'
+    case 'search': return s['office.search']?.mode === 'cloud' ? 'cloud' : 'own'
+    default: return 'local'
+  }
+}
+
+export interface CostRecord {
+  tool: string
+  route: Route
+  calls: number
+  credits: number
+}
+
+export interface CostRouterOptions {
+  settings?: () => Settings
+  /** 宿主覆盖：返回 undefined 时按 routeFromSettings */
+  resolve?: (tool: string) => Route | undefined
+}
+
+export const emptySpend = (): Spend => ({ credits: 0, ownCalls: 0, cloudCalls: 0 })
+
+export function addSpend(a: Spend, route: Route, calls: number, credits = 0): Spend {
+  return {
+    credits: a.credits + credits,
+    ownCalls: a.ownCalls + (route === 'own' ? calls : 0),
+    cloudCalls: a.cloudCalls + (route === 'cloud' ? calls : 0),
+  }
+}
+
+export class CostRouter {
+  private counts = new Map<string, CostRecord>()
+  constructor(private opts: CostRouterOptions = {}) {}
+
+  route(tool: string): Route {
+    return this.opts.resolve?.(tool) ?? routeFromSettings(this.opts.settings?.() ?? {}, tool)
+  }
+
+  /** 一步的主路由：步骤里任一工具走 cloud 则为 cloud，否则 own，否则 local */
+  stepRoute(tools: string[]): Route {
+    const rs = tools.map((t) => this.route(t))
+    return rs.includes('cloud') ? 'cloud' : rs.includes('own') ? 'own' : 'local'
+  }
+
+  /** 报价（积分 0，只列路由和预计调用次数） */
+  quote(steps: (Pick<Step, 'id' | 'tools'> & { calls?: number })[]): Quote {
+    const items: QuoteItem[] = []
+    for (const s of steps) {
+      const tools = s.tools.length ? s.tools : ['llm.chat']
+      for (const tool of tools) {
+        const route = this.route(tool)
+        items.push({ stepId: s.id, tool, route, credits: 0, calls: route === 'local' ? 0 : Math.max(1, s.calls ?? 1), note: ROUTE_LABELS[route] })
+      }
+    }
+    return {
+      items,
+      totalCredits: 0,
+      ownCalls: items.reduce((n, i) => n + (i.route === 'own' ? i.calls : 0), 0),
+      cloudCalls: items.reduce((n, i) => n + (i.route === 'cloud' ? i.calls : 0), 0),
+    }
+  }
+
+  /** 记一次调用；返回本次的路由和花费（credits 恒为 0） */
+  record(tool: string, calls = 1, route = this.route(tool)): CostRecord {
+    const key = route + ':' + tool
+    const prev = this.counts.get(key) ?? { tool, route, calls: 0, credits: 0 }
+    this.counts.set(key, { ...prev, calls: prev.calls + calls })
+    return { tool, route, calls, credits: 0 }
+  }
+
+  /** 累计调用次数（按 路由 + 工具） */
+  totals(): CostRecord[] {
+    return [...this.counts.values()]
+  }
+}

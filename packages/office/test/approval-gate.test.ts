@@ -1,0 +1,91 @@
+/** ApprovalGate：单次批准 / 同类都批准 / 拒绝 / 只阻塞一个员工 / 撤销，离线运行 */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { ApprovalGate, type OfficeEvent } from '../src/index'
+
+const tool = { name: 'image.generate', description: '生图', requiresApproval: true }
+function setup() {
+  const events: OfficeEvent[] = []
+  const gate = new ApprovalGate({
+    emit: (e) => events.push(e),
+    lookup: (sid) => ({ 'office-painter': { taskId: 't1', stepId: 's4', employeeId: 'painter' }, 'office-editor': { taskId: 't1', stepId: 's6', employeeId: 'editor' } } as any)[sid],
+  })
+  const requested = () => events.filter((e): e is Extract<OfficeEvent, { type: 'approval.requested' }> => e.type === 'approval.requested')
+  return { gate, events, requested }
+}
+const tick = () => new Promise((r) => setImmediate(r))
+
+test('不需要审批的工具、非办公室会话直接放行', async () => {
+  const { gate, events } = setup()
+  assert.deepEqual(await gate.check({ tool: { name: 'editor.probe' }, input: {}, sessionId: 'office-painter', route: 'local' }), { ok: true })
+  assert.deepEqual(await gate.check({ tool: { name: 'x', requiresApproval: (i: any) => i.n > 1 }, input: { n: 1 }, sessionId: 'office-painter', route: 'cloud' }), { ok: true })
+  assert.deepEqual(await gate.check({ tool, input: {}, sessionId: 'expert-chat-1', route: 'cloud' }), { ok: true })
+  assert.equal(events.length, 0)
+})
+
+test('单次批准：发 approval.requested，批准后放行，下一次仍要问', async () => {
+  const { gate, requested } = setup()
+  const p = gate.check({ tool, input: {}, sessionId: 'office-painter', callId: 'c1', route: 'cloud' })
+  await tick()
+  const a = requested()[0].approval
+  assert.equal(a.employeeId, 'painter'); assert.equal(a.taskId, 't1'); assert.equal(a.kind, 'credits'); assert.equal(a.callId, 'c1'); assert.equal(a.credits, 0)
+  gate.resolve(a.id, 'approve')
+  assert.deepEqual(await p, { ok: true })
+  const p2 = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  assert.equal(gate.pending().length, 1)
+  gate.resolve(gate.pending()[0].id, 'approve')
+  await p2
+})
+
+test('本任务内同类都批准：同任务同工具自动通过；clearTask 后失效', async () => {
+  const { gate, requested } = setup()
+  const p = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  gate.resolve(requested()[0].approval.id, 'approve_same_kind')
+  await p
+  assert.deepEqual(await gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' }), { ok: true })
+  assert.equal(requested()[1].auto, true)
+  gate.clearTask('t1')
+  const p3 = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  assert.equal(gate.pending().length, 1)
+  gate.clearTask('t1')
+  assert.equal((await p3).ok, false)
+})
+
+test('拒绝：返回「老板拒绝：…」错误；对外发送类工具 kind=external', async () => {
+  const { gate, requested } = setup()
+  const p = gate.check({ tool: { name: 'douyin.draftUpload', requiresApproval: true }, input: {}, sessionId: 'office-editor', route: 'local' })
+  await tick()
+  assert.equal(requested()[0].approval.kind, 'external')
+  gate.resolve(requested()[0].approval.id, 'reject')
+  const r = await p
+  assert.equal(r.ok, false)
+  assert.match((r as any).error, /^老板拒绝：/)
+})
+
+test('只阻塞这一个员工：画师等审批时剪辑师的审批可以先批完', async () => {
+  const { gate, requested } = setup()
+  let painterDone = false
+  const p1 = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' }).then((r) => { painterDone = true; return r })
+  const p2 = gate.check({ tool: { name: 'editor.asr', requiresApproval: true }, input: {}, sessionId: 'office-editor', route: 'cloud' })
+  await tick()
+  gate.resolve(requested().find((e) => e.approval.employeeId === 'editor')!.approval.id, 'approve')
+  assert.deepEqual(await p2, { ok: true })
+  assert.equal(painterDone, false)
+  gate.resolve(requested().find((e) => e.approval.employeeId === 'painter')!.approval.id, 'approve')
+  await p1
+  assert.equal(painterDone, true)
+})
+
+test('signal 中止时撤掉待批项', async () => {
+  const { gate, events } = setup()
+  const ac = new AbortController()
+  const p = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' }, { signal: ac.signal })
+  await tick()
+  ac.abort()
+  assert.equal((await p).ok, false)
+  assert.equal(gate.pending().length, 0)
+  assert.ok(events.some((e) => e.type === 'approval.resolved' && e.decision === 'reject'))
+})

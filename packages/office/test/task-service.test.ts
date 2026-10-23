@@ -1,0 +1,251 @@
+/**
+ * TaskService：状态机、拆解 → 报价 → 并行 → 重试 → 简报、审批阻塞、取消、重启恢复、文件持久化。全部离线（假引擎）。
+ */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
+import { FileTaskStore } from '../src/node'
+
+class MemStore implements TaskStore {
+  data = new Map<string, Task>()
+  async list() { return [...this.data.values()].map((t) => JSON.parse(JSON.stringify(t))) }
+  async save(t: Task) { this.data.set(t.id, JSON.parse(JSON.stringify(t))) }
+}
+
+const PLAN = '```json\n' + JSON.stringify({
+  title: '护手霜种草',
+  steps: [
+    { id: 's1', title: '写 3 版口播', expert: 'writer', tools: ['editor.copywrite'], calls: 3 },
+    { id: 's2', title: '生成 3 张封面', expert: 'painter', tools: ['image.generate'], calls: 3 },
+    { id: 's3', title: '配音出片', expert: 'editor', tools: ['editor.tts', 'editor.batchMix'], needs: ['s1', 's2'] },
+  ],
+}) + '\n```'
+
+type Handler = (req: Parameters<OfficeEngine['prompt']>[0]) => Promise<{ text: string }>
+function setup(handler: Handler, store: TaskStore = new MemStore()) {
+  const ended: string[] = []
+  const prompts: { sessionId: string; text: string }[] = []
+  const engine: OfficeEngine = {
+    prompt: (req) => { prompts.push({ sessionId: req.sessionId, text: req.text }); return handler(req) },
+    endSession: async (sid) => { ended.push(sid) },
+  }
+  const events: OfficeEvent[] = []
+  const svc = new TaskService({ engine, store, gate: new ApprovalGate(), employees: EMPLOYEES })
+  svc.onEvent((e) => events.push(e))
+  return { svc, events, ended, prompts, store }
+}
+const until = async (fn: () => boolean, ms = 2000) => {
+  const t0 = Date.now()
+  while (!fn()) { if (Date.now() - t0 > ms) throw new Error('等待超时'); await new Promise((r) => setTimeout(r, 2)) }
+}
+const statusOf = (svc: TaskService, id: string) => svc.getTask(id)!.status
+
+test('状态机：合法 / 非法转换', () => {
+  assert.ok(canTransition('draft', 'quoted'))
+  assert.ok(canTransition('running', 'waiting_approval') && canTransition('waiting_approval', 'running'))
+  assert.ok(canTransition('failed', 'running'))
+  assert.ok(!canTransition('done', 'running'))
+  assert.ok(!canTransition('canceled', 'running'))
+  assert.ok(!canTransition('draft', 'done'))
+  assert.ok(!canTransition('quoted', 'done'))
+})
+
+test('完整流程：拆解 → 报价确认 → 两员工并行 → 一步失败自动重试 → 完成并出简报', async () => {
+  let live = 0, maxLive = 0, editorFails = 1
+  const { svc, events, prompts } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: '好的，拆解如下：\n' + PLAN }
+    live++; maxLive = Math.max(maxLive, live)
+    await new Promise((r) => setTimeout(r, 15))
+    live--
+    if (req.employee.id === 'editor' && editorFails-- > 0) throw new Error('ffmpeg 退出码 1')
+    return { text: `${req.employee.name}完成了` }
+  })
+  const t = await svc.createTask({ goal: '山茶花护手霜种草' })
+  assert.equal(t.status, 'draft')
+  await until(() => statusOf(svc, t.id) === 'quoted' && svc.gate.pending(t.id).length === 1)
+  const q = svc.getTask(t.id)!.quote!
+  assert.equal(q.totalCredits, 0)
+  assert.equal(svc.gate.pending(t.id)[0].kind, 'quote')
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const done = svc.getTask(t.id)!
+  assert.equal(done.status, 'done')
+  assert.deepEqual(done.steps.map((s) => s.status), ['done', 'done', 'done'])
+  assert.equal(done.steps[2].retries, 1)
+  assert.equal(maxLive, 2, '文案和画师并行')
+  assert.ok(events.some((e) => e.type === 'step.retry' && e.stepId === 's3'))
+  assert.ok(events.some((e) => e.type === 'handoff' && e.from === 'writer' && e.to === 'editor'))
+  assert.ok(events.some((e) => e.type === 'brief.ready'))
+  // 人设只在每个会话的第一条提示里
+  const editorPrompts = prompts.filter((p) => p.sessionId === 'office-editor')
+  assert.equal(editorPrompts.length, 2)
+  assert.ok(editorPrompts[0].text.startsWith('你是「剪辑师」'))
+  assert.ok(!editorPrompts[1].text.startsWith('你是'))
+  // 事件流归约后的状态与 TaskService 一致
+  const s = reduceAll(initialState(EMPLOYEES), events)
+  assert.equal(s.tasks[t.id].status, 'done')
+  assert.deepEqual(s.tasks[t.id].steps.map((x) => x.status), ['done', 'done', 'done'])
+  assert.ok(Object.values(s.employees).every((e) => e.status === 'idle'))
+})
+
+test('工具审批只阻塞一个员工：画师等审批时文案照常完成；批准后继续；计费记到步骤上', async () => {
+  let svcRef!: TaskService
+  const { svc, events } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter') {
+      const r = await svcRef.gate.check({ tool: { name: 'image.generate', requiresApproval: true }, input: { n: 3 }, sessionId: req.sessionId, callId: 'c1', route: 'cloud' })
+      if (!r.ok) throw new Error(r.error)
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'image.generate', input: { n: 3 } })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'image.generate', output: { ok: 1 } })
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await until(() => svc.gate.pending(t.id).some((a) => a.tool === 'image.generate'))
+  const mid = svc.getTask(t.id)!
+  assert.equal(mid.status, 'waiting_approval')
+  assert.equal(mid.steps[1].status, 'waiting_approval')
+  await until(() => svc.getTask(t.id)!.steps[0].status === 'done')
+  assert.equal(svc.getTask(t.id)!.steps[2].status, 'pending')
+  const s = reduceAll(initialState(EMPLOYEES), events)
+  assert.equal(s.employees.painter.status, 'waiting')
+  const ap = svc.gate.pending(t.id)[0]
+  await svc.resolveApproval(ap.id, 'approve')
+  await svc.settled(t.id)
+  await new Promise((r) => setTimeout(r, 5))
+  const fin = svc.getTask(t.id)!
+  assert.equal(fin.status, 'done')
+  assert.equal(fin.steps[1].spent.cloudCalls, 1)
+  assert.equal(fin.spent.credits, 0)
+  assert.ok(events.some((e) => e.type === 'spend' && e.tool === 'image.generate' && e.credits === 0))
+  assert.ok(events.some((e) => e.type === 'log' && e.entry.kind === 'tool'))
+})
+
+test('报价拒绝 = 任务取消，没有员工开工', async () => {
+  const { svc, prompts } = setup(async () => ({ text: PLAN }))
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, false)
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'canceled')
+  assert.equal(svc.getTask(t.id)!.reason, '老板取消报价')
+  assert.equal(prompts.length, 1)
+})
+
+test('重试 2 次仍失败 → failed；继续 → 从失败步骤重跑，已完成的步骤不重跑', async () => {
+  let painterOk = false
+  const calls: Record<string, number> = {}
+  const { svc } = setup(async (req) => {
+    calls[req.employee.id] = (calls[req.employee.id] ?? 0) + 1
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter' && !painterOk) throw new Error('grsai 超时')
+    return { text: 'ok' }
+  })
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const f = svc.getTask(t.id)!
+  assert.equal(f.status, 'failed')
+  assert.match(f.reason!, /第 2 步失败：grsai 超时/)
+  assert.equal(calls.painter, 3)
+  assert.equal(f.steps[0].status, 'done')
+  assert.equal(f.steps[2].status, 'pending')
+  await assert.rejects(svc.resumeTask('nope'))
+  painterOk = true
+  await svc.resumeTask(t.id)
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'done')
+  assert.equal(calls.writer, 1)
+  assert.equal(calls.painter, 4)
+  await assert.rejects(svc.resumeTask(t.id), /只有失败的任务/)
+})
+
+test('取消：结束在跑的员工会话，拒绝待批项，任务 canceled', async () => {
+  let svcRef!: TaskService
+  const { svc, ended } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter') {
+      const r = await svcRef.gate.check({ tool: { name: 'image.generate', requiresApproval: true }, input: {}, sessionId: req.sessionId, route: 'cloud' })
+      return { text: r.ok ? 'ok' : r.error }
+    }
+    return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.cancelTask(t.id)
+  await svc.settled(t.id)
+  const c = svc.getTask(t.id)!
+  assert.equal(c.status, 'canceled')
+  assert.ok(c.steps.every((s) => s.status === 'canceled' || s.status === 'done'))
+  assert.equal(svc.gate.pending(t.id).length, 0)
+  assert.ok(ended.includes('office-writer') && ended.includes('office-painter'))
+})
+
+test('改派：pending 的步骤可以改派，已开始的不行', async () => {
+  const { svc, events } = setup(async (req) => ({ text: req.employee.id === 'butler' ? PLAN : 'ok' }))
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.assignStep({ taskId: t.id, stepId: 's1', employeeId: 'director' })
+  assert.equal(svc.getTask(t.id)!.steps[0].expert, 'director')
+  assert.ok(events.some((e) => e.type === 'step.assigned' && e.from === 'writer' && e.to === 'director'))
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  await assert.rejects(svc.assignStep({ taskId: t.id, stepId: 's1', employeeId: 'writer' }))
+})
+
+test('拆解输出不合法：重试 2 次后任务 failed', async () => {
+  const { svc } = setup(async () => ({ text: '我不会输出 JSON' }))
+  const t = await svc.createTask({ goal: 'x' })
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'failed')
+  assert.match(svc.getTask(t.id)!.reason!, /拆解失败/)
+})
+
+test('重启恢复：未完成任务标 failed「应用重启」，在跑的步骤标失败；继续后从该步重跑（文件持久化）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'office-'))
+  try {
+    const store = new FileTaskStore(dir)
+    // 第一次启动：跑到画师卡在审批时“崩溃”
+    let svcRef!: TaskService
+    const a = setup(async (req) => {
+      if (req.employee.id === 'butler') return { text: PLAN }
+      if (req.employee.id === 'painter') { await svcRef.gate.check({ tool: { name: 'image.generate', requiresApproval: true }, input: {}, sessionId: req.sessionId, route: 'cloud' }); return { text: 'ok' } }
+      return { text: 'ok' }
+    }, store)
+    svcRef = a.svc
+    const t = await a.svc.createTask({ goal: 'x' })
+    await until(() => a.svc.gate.pending(t.id).length === 1)
+    await a.svc.confirmQuote(t.id, true)
+    await until(() => a.svc.gate.pending(t.id).length === 1 && a.svc.getTask(t.id)!.steps[0].status === 'done')
+    await new Promise((r) => setTimeout(r, 20))
+    const files = await readdir(join(dir, 'office', 'tasks'))
+    assert.deepEqual(files, [t.id + '.json'], '只有正式文件，没有残留的临时文件')
+    assert.equal(JSON.parse(await readFile(join(dir, 'office', 'tasks', files[0]), 'utf8')).status, 'waiting_approval')
+
+    // 第二次启动
+    const b = setup(async () => ({ text: 'ok' }), new FileTaskStore(dir))
+    await b.svc.init()
+    const r = b.svc.getTask(t.id)!
+    assert.equal(r.status, 'failed')
+    assert.equal(r.reason, '应用重启')
+    assert.equal(r.steps[1].status, 'failed')
+    assert.equal(r.steps[0].status, 'done')
+    assert.ok(b.events.some((e) => e.type === 'task.snapshot'))
+    await b.svc.resumeTask(t.id)
+    await b.svc.settled(t.id)
+    assert.equal(b.svc.getTask(t.id)!.status, 'done')
+    assert.deepEqual(b.prompts.map((p) => p.sessionId), ['office-painter', 'office-editor'])
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})

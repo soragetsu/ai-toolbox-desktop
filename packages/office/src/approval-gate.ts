@@ -1,0 +1,140 @@
+/**
+ * 审批闸门：dsh 侧在 DshBridge.invokeTool、Direct 侧在 tool.run 之前调同一个 check()。
+ * 只有 requiresApproval 为真的工具才停下；按 sessionId 找到员工和任务，只阻塞这一个员工。
+ * 「本任务内同类都批准」记住 (taskId, tool.name)，任务结束后 clearTask() 清掉。
+ */
+import { toolLabel } from './cost-router'
+import type { ApprovalCheck, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalResult, OfficeEvent } from './types'
+
+/** sessionId → 当前在跑的员工 / 任务 / 步骤（TaskService 提供） */
+export interface GateContext {
+  taskId: string
+  stepId?: string
+  employeeId: string
+}
+
+export interface ApprovalGateOptions {
+  emit?: (ev: OfficeEvent) => void
+  lookup?: (sessionId: string) => GateContext | undefined
+  now?: () => number
+  newId?: () => string
+}
+
+/** 对外发送类工具；其余需要审批的按「扣积分 / 付费 API」处理 */
+export function approvalKindOf(tool: string): Exclude<ApprovalKind, 'quote'> {
+  return /^douyin\.|^leads\.(sendReply|auto\.)|^service\.reply$/.test(tool) ? 'external' : 'credits'
+}
+
+export function needsApproval(tool: ApprovalCheck['tool'], input: unknown): boolean {
+  const r = tool.requiresApproval
+  if (typeof r === 'function') {
+    try { return !!r(input) } catch { return true }
+  }
+  return !!r
+}
+
+interface Pending {
+  req: ApprovalRequest
+  resolve: (d: ApprovalDecision) => void
+}
+
+type Listener = (e: { type: 'requested'; req: ApprovalRequest } | { type: 'resolved'; req: ApprovalRequest; decision: ApprovalDecision; auto: boolean }) => void
+
+export class ApprovalGate {
+  private pendingMap = new Map<string, Pending>()
+  private sameKind = new Map<string, Set<string>>()
+  private listeners = new Set<Listener>()
+  private seq = 0
+
+  constructor(private opts: ApprovalGateOptions = {}) {}
+
+  /** TaskService 构造时调用：提供 sessionId 查找与事件出口 */
+  bind(o: Pick<ApprovalGateOptions, 'emit' | 'lookup'>) {
+    if (o.emit) this.opts.emit = o.emit
+    if (o.lookup) this.opts.lookup = o.lookup
+  }
+
+  /** 内部订阅（TaskService 用来同步任务 / 步骤状态并持久化） */
+  subscribe(fn: Listener) {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  private now() { return this.opts.now?.() ?? Date.now() }
+  private emit(ev: OfficeEvent) { this.opts.emit?.(ev) }
+  private notify(e: Parameters<Listener>[0]) { for (const l of this.listeners) l(e) }
+
+  /** opts.signal 中止时撤掉这条待批项（按拒绝处理） */
+  async check(req: ApprovalCheck, opts: { signal?: AbortSignal } = {}): Promise<ApprovalResult> {
+    if (!needsApproval(req.tool, req.input)) return { ok: true }
+    // 不属于办公室员工会话（如专家团聊天）：沿用现有行为，不拦
+    const ctx = req.sessionId ? this.opts.lookup?.(req.sessionId) : undefined
+    if (!ctx) return { ok: true }
+    const name = req.tool.name
+    const est = req.tool.estimate ? safe(() => req.tool.estimate!(req.input, req.route)) : undefined
+    const label = toolLabel(name)
+    const decision = await this.request({
+      taskId: ctx.taskId,
+      stepId: ctx.stepId,
+      employeeId: ctx.employeeId,
+      kind: approvalKindOf(name),
+      cls: name,
+      tool: name,
+      batch: true,
+      blockAll: false,
+      title: label === name ? name : `${label}（${name}）`,
+      desc: req.tool.description,
+      credits: 0,
+      items: est?.items.map((i) => ({ name: i.note ?? i.tool, credits: 0 })),
+      route: req.route,
+      sessionId: req.sessionId,
+      callId: req.callId,
+    }, opts.signal)
+    return decision === 'reject' ? { ok: false, error: `老板拒绝：${label}。请换一种不需要这项操作的做法，或说明原因。` } : { ok: true }
+  }
+
+  /** 通用审批（报价确认也走这里）；同类已批准时直接通过并发出 auto 事件 */
+  request(r: Omit<ApprovalRequest, 'id' | 'createdAt'> & { id?: string }, signal?: AbortSignal): Promise<ApprovalDecision> {
+    if (signal?.aborted) return Promise.resolve('reject')
+    const req: ApprovalRequest = { ...r, id: r.id ?? this.opts.newId?.() ?? `ap_${Date.now().toString(36)}_${++this.seq}`, createdAt: this.now() }
+    if (req.batch && this.sameKind.get(req.taskId)?.has(req.cls)) {
+      this.emit({ type: 'approval.requested', at: req.createdAt, approval: req, auto: true })
+      this.notify({ type: 'resolved', req, decision: 'approve', auto: true })
+      return Promise.resolve('approve')
+    }
+    return new Promise((resolve) => {
+      this.pendingMap.set(req.id, { req, resolve })
+      this.emit({ type: 'approval.requested', at: req.createdAt, approval: req })
+      this.notify({ type: 'requested', req })
+      signal?.addEventListener('abort', () => this.resolve(req.id, 'reject'), { once: true })
+    })
+  }
+
+  resolve(approvalId: string, decision: ApprovalDecision): void {
+    const p = this.pendingMap.get(approvalId)
+    if (!p) return
+    this.pendingMap.delete(approvalId)
+    if (decision === 'approve_same_kind' && p.req.batch) {
+      const set = this.sameKind.get(p.req.taskId) ?? new Set<string>()
+      set.add(p.req.cls)
+      this.sameKind.set(p.req.taskId, set)
+    }
+    this.emit({ type: 'approval.resolved', at: this.now(), approvalId, decision })
+    this.notify({ type: 'resolved', req: p.req, decision, auto: false })
+    p.resolve(decision)
+  }
+
+  pending(taskId?: string): ApprovalRequest[] {
+    return [...this.pendingMap.values()].map((p) => p.req).filter((r) => !taskId || r.taskId === taskId)
+  }
+
+  /** 任务结束 / 取消：拒绝该任务所有待批项，清掉「同类都批准」 */
+  clearTask(taskId: string) {
+    for (const r of this.pending(taskId)) this.resolve(r.id, 'reject')
+    this.sameKind.delete(taskId)
+  }
+}
+
+function safe<T>(fn: () => T): T | undefined {
+  try { return fn() } catch { return undefined }
+}
