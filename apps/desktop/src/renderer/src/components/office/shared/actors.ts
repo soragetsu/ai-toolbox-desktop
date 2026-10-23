@@ -198,7 +198,7 @@ export class Director {
 
       // 等审批 / 开会优先于脚本；交付在空闲时才去挂墙
       if (w.state === 'waiting' || (w.goal?.startsWith('meeting.') && !a.script.some((st) => st.go?.startsWith('meeting')))) {
-        if (a.script.length && w.state === 'waiting') a.script = []
+        if (a.script.length) a.script = []
       }
       if (!a.script.length && a.deliveries.length && (w.state === 'idle' || w.state === 'celebrate')) {
         const out = a.deliveries.shift()!
@@ -216,7 +216,7 @@ export class Director {
         if (st.go) { goal = st.go; run = st.run ?? false; arrive = st.act ?? 'stand'; if (st.prop !== undefined) a.prop = st.prop; if (st.hint && !a.hint) a.hint = { text: st.hint, until: now + 60_000 } }
         else if (st.act) { goal = a.goal; arrive = st.act }
         stepDur = st.dur ?? 0
-      } else if (w.state === 'idle') {
+      } else if (w.state === 'idle' && !w.goal) {
         // 空闲：在茶水间 / 院子 / 成果墙之间溜达
         if (!a.goal || !nav.idleSpots.includes(a.goal) || (now > a.dwellUntil && !a.path.length && !reduced)) {
           if (!a.goal || !nav.idleSpots.includes(a.goal) || now > a.dwellUntil) {
