@@ -234,7 +234,7 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
   const TY = ['写', '文', '案'].map((c) => glyph(c, S2, { pieces: true }))
   const HB = ['做', '海', '报'].map((c) => glyph(c, S2, { pieces: true }))
   const JS = ['剪', '视', '频'].map((c) => glyph(c, S2, { pieces: true }))
-  const KH = ['找', '客', '户'].map((c) => glyph(c, S3, { k: 3 }))
+  const KH = ['找', '客', '户'].map((c) => glyph(c, S3, { k: 6 }))
   const LF = [...'如果，只用一个'].map((c) => glyph(c, SF))
   const layTY = layout(TY), layHB = layout(HB), layJS = layout(JS), layKH = layout(KH)
   const layF = layout(LF), layF5 = layout(LF.slice(0, 5)), layF3 = layout(LF.slice(0, 3)), layF6 = layout(LF.slice(0, 6))
@@ -378,6 +378,15 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
           r = A * 0.16 * Math.cos(ph)
           o.grad = 1 - sstep(1.45, w1, t); o.gscale = 260; o.phase = -(t - w0) * 1.1 + (wi === 3 ? 0.2 : 0)
         }
+        // 波浪中的字带两道错开的彩色残影（参考 experimenting 的蓝 / 粉重影）
+        if (o.grad && wi >= 2) {
+          const A = (1 - sstep(w0 + 0.1, w1, t)) * a
+          const dy = Math.cos((t - w0) * 7.5 - (i - 5) * 1.25) * S1 * 0.06
+          if (A > 0.02) {
+            add('l1ga' + i, { it: g, grad: 1, gscale: 260, phase: o.phase + 0.5 }, x - 5, y - dy, 1, r, A * 0.45)
+            add('l1gb' + i, { it: g, grad: 1, gscale: 260, phase: o.phase + 0.25 }, x + 4, y + dy, 1, r, A * 0.35)
+          }
+        }
         add('l1' + i, o, x, y, 1, r, a)
       })
     } else if (t < I.scatter) {
@@ -459,12 +468,14 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
       if (t >= I.land3) {
         const [k0, k1] = I.slam
         const grow = 1 + 0.06 * (t - I.land3) / (k0 - I.land3)
-        const kk = easeInCubic(inv(k0, k1, t))
-        cam.Z = grow * (1 + kk * 11)
-        cam.x = (layKH.xs[1] + KH[1].adv * 0.3) * kk; cam.y = layKH.base + S3 * 0.4
-        cam.y *= kk
+        // 参考 8.53–8.60：一下推到字铺满画面宽，推到位就是清楚的（不是一路冲进字里）
+        // 再接一段加速冲进字里（参考 8.60–8.70，「torm」糊满屏），然后切到下一句
+        const kk = easeOutCubic(inv(k0, k0 + 0.1, t))
+        const k2 = easeInCubic(inv(k0 + 0.1, k1, t))
+        cam.Z = grow * (1 + kk * 4.4) * (1 + k2 * 3.2)
+        cam.x = (layKH.xs[1] + KH[1].adv * 0.5) * k2
         const land = easeOutCubic(inv(I.land3 - 0.06, I.land3 + 0.1, t))
-        KH.forEach((g, i) => add('kh' + i, { it: g, blur: (1 - land) * 3 + kk * 2 }, layKH.xs[i] + g.px, layKH.base + g.py, lerp(1.6, 1, land), 0, land))
+        KH.forEach((g, i) => add('kh' + i, { it: g, blur: (1 - land) * 3 + k2 * 2.5, tintK: 0.1 }, layKH.xs[i] + g.px, layKH.base + g.py, lerp(1.6, 1, land), 0, land))
       }
     } else {
       // 5. 「如果，只用一个」
@@ -512,7 +523,7 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
       const N = p ? clamp(Math.ceil(disp / 1.5), 1, 32) : 1
       if (N === 1) { paint(o.o, o.x, o.y, o.s, o.r, o.op); continue }
       if (!used) { used = true; R0.setRenderTarget(acc); R0.setClearColor(0x000000, 0); R0.clear() }
-      const tint = clamp(disp / 60) * 0.9
+      const tint = clamp(disp / 60) * 0.9 * (o.o.tintK ?? 1)
       const bl = Math.min(1.5, Math.log2(1 + disp / 60))
       for (let j = 0; j < N; j++) {
         const k = j / (N - 1)            // 0 = 当前，1 = 快门起点
