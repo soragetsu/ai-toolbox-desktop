@@ -17,6 +17,9 @@ importers:
       '@toolbox/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@toolbox/office':
+        specifier: workspace:*
+        version: link:../../packages/office
       '@toolbox/plugin-editor':
         specifier: workspace:*
         version: link:../../plugins/editor
