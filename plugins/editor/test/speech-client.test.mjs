@@ -161,6 +161,84 @@ await ok('own 火山 TTS：code 非 3000 抛错；参数校验', async () => {
   assert.ok((await c.voices()).some((v) => v.id === 'zh_female_cancan_mars_bigtts'))
 })
 
+// ---------- 新版控制台（豆包语音 2.0）：API Key 接入 ----------
+const VOLC_KEY = { mode: 'own', vendor: 'volc', volc: { appId: '', accessToken: '', apiKey: 'key-1' } }
+
+/** V3 合成返回 text/event-stream：data 行是 base64 音频分片，最后一条 code=20000000 */
+const sseRes = (frames) => {
+  const b64 = silentMp3(frames).toString('base64')
+  const cut = Math.ceil(b64.length / 2)
+  const body = [
+    'event: 352',
+    `data: ${JSON.stringify({ code: 0, data: b64.slice(0, cut) })}`,
+    `data: ${JSON.stringify({ code: 0, data: b64.slice(cut) })}`,
+    `data: ${JSON.stringify({ code: 20000000, message: 'OK' })}`,
+    '',
+  ].join('\n')
+  return new Response(body, { status: 200, headers: { 'content-type': 'text/event-stream' } })
+}
+
+await ok('own 火山 API Key：识别走 V3 flash + X-Api-Key + seedasr 资源 ID', async () => {
+  const f = fakeFetch(() =>
+    jsonRes({ audio_info: { duration: 2000 }, result: { utterances: [{ start_time: 0, end_time: 900, text: '你好' }] } }, 200, { 'x-api-status-code': '20000000' }),
+  )
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: f.fn })
+  assert.deepEqual(await c.transcribe(Buffer.alloc(3200), 'mp3'), { segments: [{ start: 0, end: 0.9, text: '你好' }], duration: 2 })
+  const { url, init, body } = f.calls[0]
+  assert.equal(url, 'https://openspeech.bytedance.com/api/v3/auc/bigmodel/recognize/flash')
+  assert.equal(init.headers['X-Api-Key'], 'key-1')
+  assert.equal(init.headers['X-Api-Resource-Id'], 'volc.seedasr.sauc.duration')
+  assert.ok(!('X-Api-App-Key' in init.headers), '新版不应再带旧版 App Key 头')
+  assert.equal(body.request.model_name, 'bigmodel')
+})
+
+await ok('own 火山 API Key：合成解析 SSE 分片、语速映射成 speech_rate', async () => {
+  const f = fakeFetch((url) => {
+    assert.equal(url.pathname, '/api/v3/tts/unidirectional/sse')
+    return sseRes(10)
+  })
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: f.fn })
+  const r = await c.synthesize('你好。', { voice: 'zh_female_vv_uranus_bigtts', speed: 1.5 })
+  assert.equal(r.format, 'mp3')
+  assert.equal(r.audio.length, 10 * 144)
+  assert.ok(r.duration > 0)
+  const { init, body } = f.calls[0]
+  assert.equal(init.headers['X-Api-Key'], 'key-1')
+  assert.equal(init.headers['X-Api-Resource-Id'], 'seed-tts-2.0')
+  assert.equal(body.req_params.speaker, 'zh_female_vv_uranus_bigtts')
+  assert.equal(body.req_params.audio_params.speech_rate, 50)
+  assert.ok((await c.voices()).some((v) => v.id === 'zh_female_vv_uranus_bigtts'))
+  // 未指定音色时要回退到 2.0 音色，留空会让服务端挑 1.0 音色并报 resource ID mismatch
+  await c.synthesize('你好。', { voice: '', speed: 1 })
+  assert.equal(f.calls[1].body.req_params.speaker, 'zh_female_vv_uranus_bigtts')
+})
+
+await ok('own 火山 API Key：SSE 内错误码要抛出（此时 HTTP 仍是 200）', async () => {
+  const f = fakeFetch(() =>
+    new Response(`data: ${JSON.stringify({ code: 45000030, message: 'requested resource not granted' })}\n`, {
+      status: 200,
+      headers: { 'content-type': 'text/event-stream' },
+    }),
+  )
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: f.fn })
+  await assert.rejects(c.synthesize('你好。', { voice: 'v', speed: 1 }), /45000030.*not granted/)
+})
+
+await ok('own 火山 API Key：401 转成未配置错误', async () => {
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: async () => new Response('', { status: 401 }) })
+  await assert.rejects(c.transcribe(Buffer.alloc(10), 'mp3'), isNotConfigured)
+})
+
+await ok('own 火山 API Key：英文音色 + 纯中文在本地拦下，不发请求', async () => {
+  const f = fakeFetch(() => sseRes(5))
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: f.fn })
+  await assert.rejects(c.synthesize('看电影不贵，还不打折。', { voice: 'en_male_tim_uranus_bigtts', speed: 1 }), /英文音色/)
+  assert.equal(f.calls.length, 0)
+  // 中文音色不受影响
+  assert.ok((await c.synthesize('看电影不贵，还不打折。', { voice: 'zh_female_vv_uranus_bigtts', speed: 1 })).audio.length > 0)
+  assert.equal(f.calls.length, 1)
+})
+
 const OA = { mode: 'own', vendor: 'openai', openai: { baseUrl: 'https://oa.test/v1/', apiKey: 'sk-oa', ttsModel: 'tts-1-hd' } }
 
 await ok('own OpenAI 兼容：verbose_json 映射、/audio/speech MP3 时长、音色列表', async () => {

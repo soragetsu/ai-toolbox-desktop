@@ -79,9 +79,11 @@ export class DshBridge {
     sendJson(res, 404, { error: { message: `unknown route ${path}` } })
   }
 
-  private async invokeTool(body: { name: string; input: unknown }, res: ServerResponse) {
+  private async invokeTool(body: { name: string; input: unknown; sessionId?: string; callId?: string }, res: ServerResponse) {
     const tool = this.tools.get(body.name)
     if (!tool) return sendJson(res, 200, { ok: false, error: `未知工具：${body.name}` })
+    // 办公室 ApprovalGate 的 dsh 侧插入点：在这里 await gate.check({ tool: tool.def, input, sessionId, callId })，
+    // 拒绝时回 { ok: false, error }（dsh 记为 isError 的 tool/result）。等待审批的时间计入 toolTimeoutMs。
     try {
       const output = await tool.def.run(body.input ?? {}, this.ctx)
       sendJson(res, 200, { ok: true, output: toJson(output) })
@@ -197,7 +199,8 @@ export function apply(ctx, config) {
         const r = await fetch(config.url + '/tools/invoke', {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.TOOLBOX_BRIDGE_KEY },
-          body: JSON.stringify({ name: t.name, input: args }),
+          // sessionId / callId 供宿主侧审批、任务归属使用（办公室 ApprovalGate）
+          body: JSON.stringify({ name: t.name, input: args, sessionId: exec.agent ? String(exec.agent.id) : undefined, callId: exec.callId }),
           signal: exec.signal,
         })
         if (!r.ok) throw new Error('toolbox bridge HTTP ' + r.status)
