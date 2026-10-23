@@ -39,7 +39,7 @@
 | `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；`agent:installDsh` 按需下载（`packages/agent/src/dsh/install.ts`、`main/dsh-install.ts`）；见 docs/OFFICE-PLAN.md §2 | 已合并（#42） |
 | `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
-| `feat/office-core` | 办公室 P1-1 核心：`packages/office`（类型、TaskService / ApprovalGate / CostRouter、员工注册表），纯 TS 不碰界面；见 docs/OFFICE-P1-PLAN.md §3 | 未开始 |
+| `feat/office-core` | 办公室 P1-1 核心：`packages/office`（类型、TaskService / ApprovalGate / CostRouter、员工注册表），纯 TS 不碰界面；见 docs/OFFICE-P1-PLAN.md §3 | 进行中（PR 待合并） |
 | `feat/office-studio` | 办公室 P1-3 成人版等距 2.5D 场景：`components/office/`（共用组件 + StudioScene）；见 docs/OFFICE-P1-PLAN.md §5 | 未开始 |
 | `feat/office-host` | 办公室 P1-2 主进程接线：`office:*` IPC、preload、`lib/mock.ts`、DshBridge / DirectAdapter 接 ApprovalGate、plugin-sdk 的 `requiresApproval` / `estimate`；见 docs/OFFICE-P1-PLAN.md §4 | 未开始 |
 | `docs/office-p1-plan` | 办公室 P1 实施路线：`docs/OFFICE-P1-PLAN.md` | 已合并（#43） |
