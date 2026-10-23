@@ -49,7 +49,17 @@ export interface WindowState {
 export interface SpeechSettingsView {
   mode: 'cloud' | 'own'
   vendor: 'volc' | 'openai'
-  volc: { appId: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; hasKey: boolean; keyMasked: string }
+  volc: {
+    appId: string
+    asrResourceId?: string
+    ttsResourceId?: string
+    ttsCluster?: string
+    apiBase?: string
+    hasKey: boolean
+    keyMasked: string
+    hasApiKey: boolean
+    apiKeyMasked: string
+  }
   openai: { baseUrl: string; asrModel?: string; ttsModel?: string; hasKey: boolean; keyMasked: string }
   defaultVoice?: string
   defaultSpeed: number
@@ -58,7 +68,7 @@ export interface SpeechSettingsView {
 export interface SpeechSettingsInput {
   mode?: SpeechSettingsView['mode']
   vendor?: SpeechSettingsView['vendor']
-  volc?: { appId?: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; accessToken?: string }
+  volc?: { appId?: string; asrResourceId?: string; ttsResourceId?: string; ttsCluster?: string; apiBase?: string; accessToken?: string; apiKey?: string }
   openai?: { baseUrl?: string; asrModel?: string; ttsModel?: string; apiKey?: string }
   defaultVoice?: string
   defaultSpeed?: number
