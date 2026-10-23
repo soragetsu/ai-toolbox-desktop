@@ -1,0 +1,1396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hela 办公室原型</title>
+<style>
+/* Hela 办公室 P0-b 原型：精简版 StudioScene 与像素版 PixelScene 共用一份 OfficeState，由同一个假事件脚本驱动。
+   配色取自宣 / 墨主题：墨底 #18181B、米白 #F2EDE4、朱砂点缀。单文件、无外部素材，可离线打开。 */
+:root {
+  --bg: #141416; --panel: #1b1b1e; --panel2: #222226; --panel3: #2a2a2f;
+  --line: rgba(242,237,228,.08); --line2: rgba(242,237,228,.15);
+  --fg: #f2ede4; --fg2: #ded8cd; --sub: #a29d94; --faint: #77736c;
+  --accent: #e0674b; --accent-soft: rgba(224,103,75,.14);
+  --ok: #8fc49a; --ok-soft: rgba(143,196,154,.14);
+  --warn: #e8b85c; --warn-soft: rgba(232,184,92,.15);
+  --info: #93a9e6; --info-soft: rgba(147,169,230,.14);
+  --own: #7cc7b8; --own-soft: rgba(124,199,184,.14);
+  --font: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", "Droid Sans Fallback", system-ui, sans-serif;
+  --mono: "SF Mono", "Noto Sans Mono CJK SC", "DejaVu Sans Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.5 var(--font); overflow: hidden; }
+button { font: inherit; color: inherit; cursor: pointer; }
+.hide { display: none !important; }
+svg.i { width: 14px; height: 14px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 顶栏 */
+.top { height: 56px; display: flex; align-items: center; gap: 8px; padding: 0 16px; border-bottom: 1px solid var(--line); background: #18181b; position: relative; z-index: 20; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .5px; white-space: nowrap; }
+.brand small { font-weight: 400; color: var(--sub); letter-spacing: 0; }
+.logo { width: 28px; height: 28px; border-radius: 8px; background: var(--fg); display: grid; place-items: center; }
+.seg { display: inline-flex; background: var(--panel2); border-radius: 9px; padding: 2px; border: 1px solid var(--line); }
+.seg button { border: 0; background: transparent; padding: 4px 9px; border-radius: 7px; color: var(--sub); white-space: nowrap; }
+.seg button.on { background: var(--fg); color: #18181b; font-weight: 600; }
+.btn { border: 1px solid var(--line2); background: var(--panel2); border-radius: 8px; padding: 4px 10px; white-space: nowrap; display: inline-flex; align-items: center; gap: 5px; }
+.btn:hover { background: var(--panel3); }
+.btn.primary { background: var(--fg); color: #18181b; border-color: var(--fg); font-weight: 600; }
+.btn.danger { color: var(--accent); }
+.btn.ok { background: var(--ok); color: #18181b; border-color: var(--ok); font-weight: 600; }
+.btn:disabled { opacity: .4; cursor: default; }
+.sw { display: inline-flex; align-items: center; gap: 6px; color: var(--sub); cursor: pointer; white-space: nowrap; user-select: none; }
+.sw i { width: 30px; height: 18px; border-radius: 9px; background: var(--panel3); position: relative; transition: background .2s; border: 1px solid var(--line2); }
+.sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--sub); transition: transform .2s var(--ease), background .2s; }
+.sw.on i { background: var(--accent); border-color: var(--accent); }
+.sw.on i::after { transform: translateX(12px); background: #fff; }
+.sw.on { color: var(--fg); }
+.grow { flex: 1; min-width: 0; }
+.top > * { flex-shrink: 0; }
+.chips { display: flex; gap: 6px; }
+.chip { background: var(--panel2); border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; white-space: nowrap; color: var(--sub); }
+.chip .sep { color: var(--faint); margin: 0 6px; }
+.chip b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.clock { font-family: var(--mono); color: var(--sub); min-width: 64px; }
+.bell { position: relative; }
+.badge { position: absolute; top: -6px; right: -6px; min-width: 16px; height: 16px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; text-align: center; padding: 0 4px; font-weight: 700; }
+.pop { position: absolute; top: 48px; right: 16px; width: 360px; max-height: 70vh; overflow: auto; background: var(--panel2); border: 1px solid var(--line2); border-radius: 12px; box-shadow: 0 20px 50px -20px #000; padding: 8px; z-index: 30; }
+.pop h4 { margin: 4px 6px 8px; font-size: 12px; color: var(--sub); font-weight: 500; }
+.menu { right: auto; left: 0; top: 34px; width: 220px; }
+.menu .mi { padding: 7px 10px; border-radius: 8px; display: flex; justify-content: space-between; color: var(--fg2); }
+.menu .mi:hover { background: var(--panel3); }
+.menu .mi span { color: var(--faint); font-size: 11px; }
+.rel { position: relative; }
+.kidbar { background: linear-gradient(90deg, rgba(232,184,92,.18), rgba(224,103,75,.12)); border-bottom: 1px solid var(--line); padding: 5px 16px; font-size: 12px; color: var(--fg2); }
+
+/* 场景容器 */
+.scene { position: absolute; top: 56px; left: 0; right: 0; bottom: 0; }
+body.kid .scene { top: 85px; }
+
+/* 精简版 StudioScene */
+.studio { display: grid; grid-template-columns: 236px minmax(0,1fr) 420px; }
+.col { overflow: auto; border-right: 1px solid var(--line); }
+.col:last-child { border-right: 0; }
+.sec { padding: 14px; }
+.sec-h { font-size: 11px; color: var(--faint); letter-spacing: 1px; margin: 0 0 8px; display: flex; justify-content: space-between; align-items: center; }
+.emp { display: flex; gap: 10px; align-items: center; padding: 8px; border-radius: 10px; cursor: pointer; position: relative; border: 1px solid transparent; }
+.emp:hover { background: var(--panel2); }
+.emp.sel { background: var(--panel2); border-color: var(--line2); }
+.av { display: inline-block; vertical-align: middle; width: 36px; height: 36px; border-radius: 10px; background: var(--panel3); flex: none; position: relative; image-rendering: pixelated; }
+.av img { width: 100%; height: 100%; image-rendering: pixelated; border-radius: 10px; }
+.av.sm { width: 22px; height: 22px; border-radius: 6px; }
+.av.sm img { border-radius: 6px; }
+.av .dot { position: absolute; right: -3px; bottom: -3px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--bg); background: var(--faint); }
+.av .ping { position: absolute; right: -4px; top: -4px; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 9px; font-weight: 800; display: grid; place-items: center; animation: ping 1.2s infinite; }
+@keyframes ping { 0%,100% { transform: scale(1); } 50% { transform: scale(1.18); } }
+.st-idle .dot { background: var(--faint); }
+.st-working .dot { background: var(--ok); animation: breathe 1.6s infinite; }
+.st-waiting .dot { background: var(--warn); }
+.st-handoff .dot { background: var(--info); }
+@keyframes breathe { 0%,100% { box-shadow: 0 0 0 0 rgba(143,196,154,.5); } 50% { box-shadow: 0 0 0 4px rgba(143,196,154,0); } }
+.emp .meta { min-width: 0; flex: 1; }
+.emp .nm { font-weight: 600; display: flex; gap: 6px; align-items: center; justify-content: space-between; }
+.emp .role { color: var(--faint); font-size: 11px; }
+.emp .act { color: var(--sub); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stl { font-size: 11px; padding: 0 6px; border-radius: 6px; white-space: nowrap; }
+.stl.idle { color: var(--faint); background: var(--panel3); }
+.stl.working { color: var(--ok); background: var(--ok-soft); }
+.stl.waiting { color: var(--warn); background: var(--warn-soft); }
+.stl.handoff { color: var(--info); background: var(--info-soft); }
+.today { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
+.kpi .v { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.kpi .k { font-size: 11px; color: var(--faint); }
+.note { color: var(--faint); font-size: 11px; line-height: 1.6; }
+
+.composer { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+.composer textarea { width: 100%; resize: none; background: transparent; border: 0; color: var(--fg); font: inherit; outline: none; height: 44px; }
+.composer.sent textarea { height: 22px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.composer.sent .row { display: none; }
+.composer .row { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.taskhead { display: flex; flex-direction: column; gap: 8px; }
+.taskhead .t1 { display: flex; gap: 8px; align-items: center; }
+.taskhead h2 { font-size: 16px; margin: 0; flex: 1; }
+.pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; white-space: nowrap; font-weight: 600; }
+.pill.draft, .pill.pending { background: var(--panel3); color: var(--sub); }
+.pill.quoted { background: var(--info-soft); color: var(--info); }
+.pill.running { background: var(--ok-soft); color: var(--ok); }
+.pill.waiting_approval { background: var(--warn-soft); color: var(--warn); }
+.pill.done { background: var(--ok); color: #18181b; }
+.pill.failed { background: var(--accent-soft); color: var(--accent); }
+.pill.canceled, .pill.skipped { background: var(--panel3); color: var(--faint); }
+.bars { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bar { height: 6px; border-radius: 3px; background: var(--panel3); overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--ok); border-radius: 3px; transition: width .4s var(--ease); }
+.bar.cr i { background: var(--warn); }
+.lbl { font-size: 11px; color: var(--sub); display: flex; justify-content: space-between; margin-bottom: 3px; }
+.lbl b { color: var(--fg); font-variant-numeric: tabular-nums; }
+
+.steps { display: flex; flex-direction: column; gap: 8px; }
+.step { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; grid-template-columns: 26px 1fr auto; gap: 4px 10px; transition: border-color .3s; }
+.step.running { border-color: rgba(143,196,154,.35); }
+.step.waiting_approval { border-color: rgba(232,184,92,.5); }
+.step.failed { border-color: rgba(224,103,75,.6); }
+.step .no { width: 22px; height: 22px; border-radius: 50%; background: var(--panel3); display: grid; place-items: center; font-size: 11px; color: var(--sub); font-weight: 700; }
+.step.done .no { background: var(--ok); color: #18181b; }
+.step.done .bar { display: none; }
+.step.done { padding: 8px 12px; }
+.step.running .no { background: var(--fg); color: #18181b; }
+.step .ttl { font-weight: 600; }
+.step .sub { grid-column: 2 / 4; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; color: var(--sub); font-size: 12px; }
+.step .bar { grid-column: 2 / 4; margin-top: 2px; }
+.step .last { grid-column: 2 / 4; font-size: 12px; color: var(--fg2); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.step .err { grid-column: 2 / 4; font-size: 12px; color: var(--accent); }
+.tool { font-family: var(--mono); font-size: 11px; background: var(--panel3); padding: 0 6px; border-radius: 5px; color: var(--fg2); }
+.route { font-size: 11px; padding: 0 6px; border-radius: 5px; white-space: nowrap; }
+.route.cloud { background: var(--warn-soft); color: var(--warn); }
+.route.own { background: var(--own-soft); color: var(--own); }
+.route.local { background: var(--panel3); color: var(--sub); }
+.gate { font-size: 11px; padding: 0 6px; border-radius: 5px; border: 1px dashed var(--line2); color: var(--sub); white-space: nowrap; }
+.gate.external { border-color: rgba(147,169,230,.5); color: var(--info); }
+.gate.credits { border-color: rgba(232,184,92,.5); color: var(--warn); }
+
+.kanban { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 8px; }
+.kcol { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px; min-height: 120px; }
+.kcol h5 { margin: 0 0 6px; font-size: 11px; color: var(--faint); font-weight: 500; display: flex; justify-content: space-between; }
+.kcard { background: var(--panel2); border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; font-size: 12px; }
+.kcard .k1 { display: flex; gap: 6px; align-items: center; font-weight: 600; }
+.kcard .k2 { color: var(--sub); font-size: 11px; margin-top: 2px; }
+
+.chat { display: flex; flex-direction: column; gap: 10px; }
+.msg { display: flex; gap: 8px; align-items: flex-start; }
+.msg .bubble { background: var(--panel); border: 1px solid var(--line); border-radius: 4px 12px 12px 12px; padding: 7px 10px; max-width: 80%; }
+.msg .who { font-size: 11px; color: var(--faint); margin-bottom: 2px; }
+.msg.boss { flex-direction: row-reverse; }
+.msg.boss .bubble { background: var(--fg); color: #18181b; border-radius: 12px 4px 12px 12px; }
+.msg.sys { justify-content: center; }
+.msg.sys .bubble { background: transparent; border: 1px dashed var(--line2); color: var(--sub); font-size: 12px; border-radius: 10px; }
+.bossav { width: 22px; height: 22px; border-radius: 6px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; display: grid; place-items: center; flex: none; }
+
+/* 审批卡（两个场景共用） */
+.approvals { display: flex; flex-direction: column; gap: 8px; }
+.ap { border-radius: 12px; padding: 12px; background: linear-gradient(180deg, rgba(232,184,92,.10), rgba(232,184,92,.03)); border: 1px solid rgba(232,184,92,.45); animation: in .35s var(--ease); }
+.ap.external { background: linear-gradient(180deg, rgba(147,169,230,.12), rgba(147,169,230,.03)); border-color: rgba(147,169,230,.5); }
+.ap.quote { background: linear-gradient(180deg, rgba(242,237,228,.08), rgba(242,237,228,.02)); border-color: var(--line2); }
+@keyframes in { from { opacity: 0; transform: translateY(-6px); } }
+.ap .h { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.ap .kind { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 6px; background: var(--warn); color: #18181b; }
+.ap.external .kind { background: var(--info); }
+.ap.quote .kind { background: var(--fg); }
+.ap .who { color: var(--sub); font-size: 12px; display: flex; gap: 5px; align-items: center; }
+.ap .ttl { font-weight: 700; font-size: 14px; margin-bottom: 4px; }
+.ap .det { font-size: 12px; color: var(--fg2); line-height: 1.7; }
+.ap .det .mono { font-family: var(--mono); font-size: 11px; color: var(--sub); }
+.ap table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 6px 0; }
+.ap td { padding: 2px 0; border-bottom: 1px dashed var(--line); }
+.ap td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.ap .bal { font-size: 12px; color: var(--sub); margin: 6px 0 8px; }
+.ap .bal b { color: var(--fg); }
+.ap .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.ap.done { opacity: .6; animation: none; padding: 8px 12px; }
+.inbox-item { padding: 8px; border-radius: 8px; display: flex; gap: 8px; align-items: center; font-size: 12px; }
+.inbox-item:hover { background: var(--panel3); }
+.inbox-item .tx { flex: 1; min-width: 0; }
+.inbox-item .tx div:last-child { color: var(--faint); font-size: 11px; }
+
+/* 员工操作窗口（两个场景共用） */
+.ow { display: flex; flex-direction: column; height: 100%; }
+.ow-tabs { display: flex; gap: 4px; padding: 10px 12px 0; flex-wrap: wrap; }
+.ow-tab { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 2px 8px 2px 3px; display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--sub); position: relative; }
+.ow-tab.on { background: var(--fg); color: #18181b; border-color: var(--fg); font-weight: 600; }
+.ow-tab.all { padding-left: 8px; }
+.ow-tab .mini { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+.ow-head { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; }
+.ow-head .nm { font-weight: 700; font-size: 14px; }
+.ow-head .sub { color: var(--sub); font-size: 12px; }
+.ow-head .sess { font-family: var(--mono); font-size: 10px; color: var(--faint); }
+.ow-follow { margin-left: auto; }
+.stream { flex: 1; overflow: auto; padding: 8px 10px 16px; display: flex; flex-direction: column; gap: 2px; }
+.ev { display: grid; grid-template-columns: 44px 18px 1fr; gap: 6px; padding: 5px 4px; border-radius: 8px; }
+.ev.fresh { animation: in .3s var(--ease); }
+.ev:hover { background: var(--panel); }
+.ev .t { font-family: var(--mono); font-size: 10px; color: var(--faint); padding-top: 2px; }
+.ev .ic { width: 18px; height: 18px; border-radius: 5px; display: grid; place-items: center; background: var(--panel3); color: var(--sub); }
+.ev .ic svg { width: 11px; height: 11px; }
+.ev .bd { min-width: 0; }
+.ev .k { font-size: 11px; color: var(--faint); }
+.ev .k b { color: var(--fg2); font-weight: 600; margin-right: 4px; }
+.ev .tx { color: var(--fg); word-break: break-all; }
+.ev .dt { font-family: var(--mono); font-size: 11px; color: var(--sub); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; margin-top: 3px; white-space: pre-wrap; word-break: break-all; }
+.ev.think .ic { background: var(--panel3); color: var(--fg2); }
+.ev.think .tx { color: var(--sub); font-style: italic; }
+.ev.tool .ic { background: var(--info-soft); color: var(--info); }
+.ev.result .ic { background: var(--ok-soft); color: var(--ok); }
+.ev.output .ic { background: var(--ok); color: #18181b; }
+.ev.error .ic { background: var(--accent); color: #fff; }
+.ev.error .tx { color: var(--accent); }
+.ev.approval .ic { background: var(--warn); color: #18181b; }
+.ev.handoff .ic { background: var(--info); color: #18181b; }
+.ev.spend .ic { background: var(--warn-soft); color: var(--warn); }
+.ev.spend.own .ic { background: var(--own-soft); color: var(--own); }
+.ev.spend .tx { font-variant-numeric: tabular-nums; }
+.ev.retry .ic { background: var(--warn-soft); color: var(--warn); }
+.empty { color: var(--faint); text-align: center; padding: 40px 10px; font-size: 12px; }
+
+.brief { border: 1px solid rgba(143,196,154,.4); background: linear-gradient(180deg, rgba(143,196,154,.10), rgba(143,196,154,.02)); border-radius: 12px; padding: 12px 14px; animation: in .4s var(--ease); }
+.brief h3 { margin: 0 0 8px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+.brief .g { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+.brief ul { margin: 4px 0 0; padding-left: 18px; color: var(--fg2); font-size: 12px; }
+.brief .outs { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.outc { display: flex; gap: 6px; align-items: center; background: var(--panel2); border-radius: 8px; padding: 4px 8px 4px 4px; font-size: 12px; }
+.thumb { width: 26px; height: 26px; border-radius: 5px; flex: none; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+
+/* 像素版 PixelScene */
+.pixel { display: grid; grid-template-columns: minmax(0,1fr) 380px; background: #0f0f11; }
+.stage { position: relative; display: grid; place-items: center; overflow: hidden; }
+.stage canvas { image-rendering: pixelated; cursor: pointer; }
+.stage .hint { position: absolute; left: 12px; bottom: 10px; color: var(--faint); font-size: 11px; }
+.pside { border-left: 3px solid #2a2a2f; background: #17171a; overflow: auto; font-family: var(--font); }
+.pside .sec { padding: 12px; }
+.pixel .card, .pixel .ap, .pixel .brief, .pixel .step, .pixel .ev .dt, .pixel .kpi { border-radius: 0; box-shadow: 3px 3px 0 #000; }
+.pixel .ap { border-width: 2px; }
+.pixel .btn { border-radius: 0; box-shadow: 2px 2px 0 #000; }
+.pixel .ow-tab { border-radius: 0; }
+.pixel .ow { height: auto; }
+.pixel .stream { max-height: 380px; }
+.ptitle { font-family: var(--mono); font-size: 11px; color: var(--warn); letter-spacing: 2px; margin: 0 0 8px; }
+.pmini { display: flex; flex-direction: column; gap: 6px; }
+.pmini .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--sub); }
+.pmini .row b { color: var(--fg); }
+.psteps { display: flex; gap: 3px; margin-top: 4px; }
+.psteps i { flex: 1; height: 8px; background: var(--panel3); }
+.psteps i.done { background: var(--ok); }
+.psteps i.running { background: var(--fg); animation: blink 1s steps(2) infinite; }
+.psteps i.waiting_approval { background: var(--warn); animation: blink .6s steps(2) infinite; }
+.psteps i.failed { background: var(--accent); }
+.psteps i.skipped { background: #555; }
+@keyframes blink { 50% { opacity: .4; } }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+body.calm *, body.calm *::before, body.calm *::after { animation: none !important; transition: none !important; }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo"><svg width="20" height="20" viewBox="0 0 20 20"><g fill="#18181b"><path d="M10 10 L10 1.5 Q14 3 10 10Z"/><path d="M10 10 L18.5 10 Q17 14 10 10Z"/><path d="M10 10 L10 18.5 Q6 17 10 10Z"/><path d="M10 10 L1.5 10 Q3 6 10 10Z"/></g><circle cx="10" cy="10" r="1.6" fill="#e0674b"/></svg></div>
+    Hela 办公室 <small>原型</small>
+  </div>
+  <div class="seg" id="sceneSeg"><button data-s="studio" class="on">精简版</button><button data-s="pixel">像素版</button></div>
+  <div class="rel" id="proWrap">
+    <button class="btn" id="proBtn"><svg class="i" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>专业工具</button>
+    <div class="pop menu hide" id="proMenu">
+      <div class="mi">关键词获客 <span>获客专员</span></div>
+      <div class="mi">智能客服 <span>客服</span></div>
+      <div class="mi">批量发布 <span>对外发送</span></div>
+      <div class="mi">生图 / 生视频 <span>原工具页</span></div>
+      <div class="mi">剪辑 <span>原工具页</span></div>
+    </div>
+  </div>
+  <div class="grow"></div>
+  <div class="chips" id="chips"></div>
+  <span class="clock" id="clock">T+00:00</span>
+  <div class="seg"><button id="playBtn" class="on" title="播放 / 暂停"></button><button id="resetBtn" title="重置脚本"><svg class="i" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg> 重置</button></div>
+  <div class="seg" id="speedSeg"><button data-v="1" class="on">1×</button><button data-v="2">2×</button><button data-v="4">4×</button></div>
+  <label class="sw" id="autoSw" title="脚本到审批时 1.5 秒后自动点「批准」，方便连播"><i></i>自动批准</label>
+  <label class="sw" id="kidSw" title="只隐藏专业工具和对应员工，计费与审批不变"><i></i>少儿模式</label>
+  <button class="btn bell" id="bellBtn" title="老板收件箱"><svg class="i" viewBox="0 0 24 24"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>收件箱<span class="badge hide" id="bellBadge">0</span></button>
+  <div class="pop hide" id="inboxPop"></div>
+</header>
+<div class="kidbar hide" id="kidbar">少儿模式：已隐藏「获客专员」「客服」和专业工具入口。积分照常扣、审批照常要老板点头，和标准版完全一样；任务会同步进「家长周报」。</div>
+
+<main class="scene studio" id="studio">
+  <aside class="col">
+    <div class="sec">
+      <div class="sec-h">团队 <span id="teamCount"></span></div>
+      <div id="team"></div>
+    </div>
+    <div class="sec">
+      <div class="sec-h">今日简报</div>
+      <div class="today" id="todayKpi"></div>
+      <p class="note">云端能力按次扣积分；自用 API 直连自己的 Key，不扣积分，只记调用次数。两条路的审批流程相同。</p>
+    </div>
+  </aside>
+  <section class="col">
+    <div class="sec stack">
+      <div class="composer" id="composer">
+        <textarea id="goal">参考近期爆款，给新品「山茶花护手霜」做 3 条 30 秒种草短视频（文案、封面、配音字幕都要），做完上传到抖音草稿箱，我最后来发。</textarea>
+        <div class="row"><span class="note">派给「管家」拆解 · 开工前先报价</span><button class="btn primary" id="sendBtn">下达任务</button></div>
+      </div>
+      <div class="approvals" id="apStudio"></div>
+      <div id="briefStudio"></div>
+      <div id="taskHead"></div>
+      <div class="row" style="display:flex;justify-content:space-between;align-items:center">
+        <div class="seg" id="viewSeg"><button data-v="steps" class="on">步骤</button><button data-v="kanban">看板</button><button data-v="chat">对话</button></div>
+        <span class="note" id="viewNote"></span>
+      </div>
+      <div id="taskBody"></div>
+    </div>
+  </section>
+  <aside class="col"><div class="ow" id="owStudio"></div></aside>
+</main>
+
+<main class="scene pixel hide" id="pixel">
+  <div class="stage" id="stage"><canvas id="cv"></canvas><div class="hint">点小生物查看它的操作窗口 · 空闲时会去茶水间、小院、展厅溜达</div></div>
+  <aside class="pside">
+    <div class="sec"><p class="ptitle">▌当前任务</p><div id="pTask"></div></div>
+    <div class="sec"><p class="ptitle">▌老板收件箱</p><div class="approvals" id="apPixel"></div><div id="briefPixel"></div></div>
+    <div class="sec" style="padding-top:0"><p class="ptitle">▌操作窗口</p><div class="card" style="padding:0"><div class="ow" id="owPixel"></div></div></div>
+  </aside>
+</main>
+
+<script>
+'use strict';
+/* ========== 常量：员工、步骤 ========== */
+const EMPS = [
+  { id: 'butler',   name: '管家',     role: '经理 · 拆解派活', color: '#7d8fe2', decor: { hat: 'tophat', neck: 'bowtie' }, desk: 0, tools: ['llm.chat', 'task.plan'] },
+  { id: 'director', name: '爆款导演', role: '拆片 · 结构卡',   color: '#e27b98', decor: { hat: 'beret', prop: 'megaphone' }, desk: 1, tools: ['web.search', 'analyze.video'] },
+  { id: 'writer',   name: '文案',     role: '口播 · 标题',     color: '#5fc0a0', decor: { face: 'glasses', prop: 'pencil' }, desk: 2, tools: ['llm.chat'] },
+  { id: 'painter',  name: '画师',     role: '封面 · 海报',     color: '#e8c46c', decor: { neck: 'scarf', prop: 'brush' }, desk: 3, tools: ['image.generate'] },
+  { id: 'editor',   name: '剪辑师',   role: '配音 · 字幕 · 出片', color: '#a88cf0', decor: { hat: 'headphones', prop: 'clapper' }, desk: 4, tools: ['tts.speak', 'asr.subtitle', 'ffmpeg.render', 'douyin.draftUpload'] },
+  { id: 'leads',    name: '获客专员', role: '评论获客',        color: '#58aae2', decor: { hat: 'cap', prop: 'phone' }, desk: 5, pro: true, tools: ['leads.search', 'leads.reply'] },
+  { id: 'service',  name: '客服',     role: '私信 · 售后',     color: '#d98cba', decor: { hat: 'headset' }, desk: 6, pro: true, tools: ['service.reply'] },
+];
+const EMP = Object.fromEntries(EMPS.map(e => [e.id, e]));
+const STEPS = [
+  { id: 's1', emp: 'butler',   title: '拆解任务、给出报价',          tools: ['llm.chat'], route: 'cloud', credits: 2 },
+  { id: 's2', emp: 'director', title: '找 2 条参考爆款，拆成结构卡',  tools: ['web.search', 'analyze.video'], route: 'cloud', credits: 7 },
+  { id: 's3', emp: 'writer',   title: '按结构卡写 3 版口播文案和标题', tools: ['llm.chat'], route: 'own', calls: 3 },
+  { id: 's4', emp: 'painter',  title: '生成 3 张封面',               tools: ['image.generate'], route: 'cloud', credits: 12, gate: 'credits' },
+  { id: 's5', emp: 'editor',   title: '3 版文案配音',                tools: ['tts.speak'], route: 'own', calls: 3 },
+  { id: 's6', emp: 'editor',   title: 'AI 字幕 + 混剪出片 3 条',     tools: ['asr.subtitle', 'ffmpeg.render'], route: 'cloud', credits: 9, gate: 'credits' },
+  { id: 's7', emp: 'editor',   title: '上传到抖音草稿箱',            tools: ['douyin.draftUpload'], route: 'local', credits: 0, gate: 'external' },
+  { id: 's8', emp: 'butler',   title: '汇总简报',                    tools: ['llm.chat'], route: 'cloud', credits: 1 },
+];
+const ROUTE_TXT = { cloud: '云端 · 扣积分', own: '自用 API · 不扣积分', local: '本机 · 不扣积分' };
+const GATE_TXT = { credits: '需审批 · 扣积分', external: '需审批 · 对外发送' };
+const STATUS_TXT = { idle: '空闲', working: '工作中', waiting: '等审批', handoff: '交接中', offline: '离线' };
+const TASK_TXT = { draft: '拆解中', quoted: '待确认报价', running: '执行中', waiting_approval: '等审批', done: '已完成', failed: '失败', canceled: '已取消', pending: '待开始', skipped: '已拒绝' };
+const START_BALANCE = 1280;
+
+/* ========== 假事件脚本 ==========
+   wait：上一条事件之后多少毫秒（1× 速度）；lane 默认是员工 id：某员工在等审批时只卡住他自己，别人照常干活。
+   approval 带 onApprove / onReject 两个分支；blockAll 的审批会停住全部脚本（报价确认）。needs：等这些审批有结果后才执行。 */
+function buildScript() {
+  const st = (emp, status, activity, extra) => ({ type: 'status', emp, status, activity, ...extra });
+  const lg = (emp, kind, text, detail, wait = 700) => ({ type: 'log', emp, kind, text, detail, wait });
+  const say = (emp, text, wait = 600) => ({ type: 'say', emp, text, wait });
+  const sp = (emp, step, route, n, tool, note, wait = 400) => ({ type: 'spend', emp, step, route, credits: route === 'cloud' ? n : 0, calls: route === 'own' ? n : 0, tool, note, wait });
+  const ss = (step, status, progress, extra, wait = 300) => ({ type: 'step', step, status, progress, ...extra, wait });
+  const out = (emp, step, kind, name, wait = 400) => ({ type: 'output', emp, step, kind, name, wait });
+  const ho = (from, to, what, wait = 600) => ({ type: 'handoff', emp: from, to, what, wait });
+  const ap = (o) => ({ type: 'approval', wait: 600, ...o });
+
+  return [
+    { type: 'task', wait: 0, lane: 'main', title: '山茶花护手霜 · 抖音种草首发' },
+    st('butler', 'working', '读任务', { place: 'meeting', wait: 500 }),
+    lg('butler', 'think', '老板要 3 条 30 秒种草视频，最后上传草稿箱由老板发布。先让导演找参考爆款出结构卡，文案和画师并行，剪辑师最后出片。'),
+    lg('butler', 'tool', 'llm.chat · 拆解任务', 'model=deepseek-chat  route=cloud\n输入 1.2k tokens → 输出 640 tokens', 900),
+    { type: 'plan', emp: 'butler', wait: 600 },
+    sp('butler', 's1', 'cloud', 2, 'llm.chat', '拆解任务'),
+    lg('butler', 'result', '拆成 8 步，派给 4 位员工；第 4、6、7 步需要老板审批', null, 300),
+    { type: 'quote', emp: 'butler', wait: 500 },
+    say('butler', '老板，任务拆好了：8 步，云端约 31 积分，自用 API 约 6 次调用（不扣积分）。生图、AI 字幕会再单独问您，上传草稿箱也要您点头。', 300),
+    ap({ id: 'A0', emp: 'butler', step: 's1', cls: 'quote', kind: 'quote', blockAll: true, title: '确认报价，开工',
+      desc: '按步骤报价，执行中超出报价 20% 会停下来重新问您。',
+      onApprove: [
+        ss('s1', 'done', 100, null, 200),
+        { type: 'taskStatus', status: 'running', wait: 100, lane: 'main' },
+        say('butler', '收到，开工。', 200),
+        ho('butler', 'director', '任务卡：产品卖点 + 目标人群（办公室女性 25–35）'),
+        st('butler', 'idle', '等员工回报', { wait: 200 }),
+        ...directorPart(),
+      ],
+      onReject: [
+        say('butler', '好的，任务已取消。只扣了拆解的 2 积分，其他都没动。', 400),
+        ss('s1', 'done', 100, null, 100),
+        { type: 'taskStatus', status: 'canceled', wait: 200, lane: 'main' },
+        st('butler', 'idle', ''),
+        { type: 'brief', wait: 300, lane: 'main' },
+        { type: 'abort', wait: 0, lane: 'main' },
+      ] }),
+  ];
+
+  function directorPart() {
+    return [
+      st('director', 'working', '搜索参考爆款', { wait: 400 }),
+      ss('s2', 'running', 10),
+      lg('director', 'think', '先搜近 30 天护手霜赛道点赞 10 万以上的视频，挑节奏快、开头 3 秒有钩子的。'),
+      lg('director', 'tool', 'web.search × 3', 'q="护手霜 种草" 近30天 点赞>10万\nq="冬天 手干 急救"\nq="办公室 护手霜 测评"', 1000),
+      sp('director', 's2', 'cloud', 3, 'web.search', '联网搜索 3 次（按次计费）'),
+      lg('director', 'result', '找到 12 条，选 2 条：《冬天手裂口 7 天救回来》52.1 万赞、《打工人工位护手》31.4 万赞', null, 800),
+      ss('s2', 'running', 35, { note: '拆片 1/2' }),
+      st('director', 'working', '拆片 1/2'),
+      lg('director', 'tool', 'analyze.video · 参考 1', '抽帧 48 张 · 镜头切分 14 段 · 口播转写 212 字', 1100),
+      ss('s2', 'running', 65, { note: '拆片 2/2' }),
+      st('director', 'working', '拆片 2/2'),
+      lg('director', 'tool', 'analyze.video · 参考 2', '抽帧 36 张 · 镜头切分 11 段 · 口播转写 168 字', 1000),
+      sp('director', 's2', 'cloud', 4, 'analyze.video', '拆片 2 条'),
+      lg('director', 'output', '爆款结构卡：0–3 秒痛点钩子 → 对比实验 → 质地特写 → 价格锚点 → 引导评论', '钩子句式：「冬天手干到裂口的姐妹看过来」\n节奏：平均 2.1 秒一切，字幕全程居中大字', 800),
+      out('director', 's2', 'card', '爆款结构卡'),
+      ss('s2', 'done', 100),
+      ho('director', 'writer', '结构卡 + 2 条参考的口播转写'),
+      st('director', 'idle', ''),
+      say('director', '结构卡交给文案了，画师可以按「质地特写」那段的画面做封面。', 300),
+      // 文案与画师并行
+      st('writer', 'working', '写口播 1/3', { wait: 300 }),
+      ss('s3', 'running', 10, { note: '1/3' }, 100),
+      st('painter', 'working', '构思封面', { wait: 200 }),
+      ss('s4', 'running', 5, null, 100),
+      lg('writer', 'think', '三版切三个人群：裂口急救、工位不油腻、送礼。都用结构卡的钩子开头。', null, 500),
+      lg('painter', 'think', '三张统一米白底，产品居中，标题大字放上三分之一，和账号主页风格一致。', null, 400),
+      lg('writer', 'tool', 'llm.chat · 第 1 版', '直连 api.deepseek.com（自用 Key）\n输入 2.4k tokens → 输出 410 tokens', 700),
+      sp('writer', 's3', 'own', 1, 'llm.chat', '自用 DeepSeek'),
+      ap({ id: 'A1', emp: 'painter', step: 's4', cls: 'image', kind: 'credits', title: '生成 3 张封面',
+        desc: 'image.generate × 3 · grsai 云端 · 1080×1920', credits: 12, items: [['封面 · 裂口急救', 4], ['封面 · 工位不油腻', 4], ['封面 · 送礼', 4]],
+        onApprove: [
+          lg('painter', 'tool', 'image.generate · 3 张', 'model=gpt-image  route=cloud(grsai)\nsize=1080x1920  n=3', 600),
+          ss('s4', 'running', 30, { note: '1/3' }),
+          st('painter', 'working', '生成封面 1/3'),
+          out('painter', 's4', 'image', '封面 · 裂口急救', 1300),
+          ss('s4', 'running', 62, { note: '2/3' }),
+          st('painter', 'working', '生成封面 2/3'),
+          out('painter', 's4', 'image', '封面 · 工位不油腻', 1300),
+          ss('s4', 'running', 90, { note: '3/3' }),
+          st('painter', 'working', '生成封面 3/3'),
+          out('painter', 's4', 'image', '封面 · 送礼', 1300),
+          sp('painter', 's4', 'cloud', 12, 'image.generate', '3 张 × 4 积分'),
+          ss('s4', 'done', 100),
+          lg('painter', 'result', '3 张封面已存入素材库「山茶花护手霜/封面」', null, 300),
+          ho('painter', 'editor', '3 张封面'),
+          st('painter', 'idle', ''),
+        ],
+        onReject: [
+          lg('painter', 'log', '老板没批生图 → 改用素材库里已有的 3 张产品图加标题字，本机处理，不扣积分', null, 600),
+          st('painter', 'working', '套标题字 1/3'),
+          ss('s4', 'running', 50),
+          out('painter', 's4', 'image', '封面（素材库图）', 1600),
+          ss('s4', 'done', 100, { note: '改用素材库图' }),
+          ho('painter', 'editor', '3 张素材库封面'),
+          st('painter', 'idle', ''),
+        ] }),
+      ss('s3', 'running', 40, { note: '2/3' }, 1000),
+      st('writer', 'working', '写口播 2/3'),
+      lg('writer', 'tool', 'llm.chat · 第 2 版', '直连 api.deepseek.com（自用 Key）\n输入 2.5k tokens → 输出 388 tokens', 900),
+      sp('writer', 's3', 'own', 1, 'llm.chat', '自用 DeepSeek'),
+      ss('s3', 'running', 72, { note: '3/3' }, 700),
+      st('writer', 'working', '写口播 3/3'),
+      lg('writer', 'tool', 'llm.chat · 第 3 版', '直连 api.deepseek.com（自用 Key）\n输入 2.5k tokens → 输出 402 tokens', 900),
+      sp('writer', 's3', 'own', 1, 'llm.chat', '自用 DeepSeek'),
+      lg('writer', 'output', '3 版口播 + 标题', '① 冬天手干到裂口的姐妹看过来…（92 字 · 约 28 秒）\n② 工位上抹完不油不粘，键盘照敲…（88 字）\n③ 送闺蜜不踩雷的小心意…（85 字）', 600),
+      out('writer', 's3', 'text', '口播文案 3 版'),
+      ss('s3', 'done', 100),
+      ho('writer', 'editor', '3 版口播文案'),
+      st('writer', 'idle', ''),
+      ...editorPart(),
+    ];
+  }
+
+  function asrApproval(n, extraOk) {
+    return ap({ id: 'A3' + n, emp: 'editor', step: 's6', cls: 'asr', kind: 'credits', batch: true, title: `第 ${n}/3 条：AI 字幕`,
+      desc: 'asr.subtitle · 云端语音识别 · 逐字时间轴', credits: 3, items: [[`第 ${n} 条配音 · 约 28 秒`, 3]],
+      onApprove: [
+        lg('editor', 'tool', `asr.subtitle · 第 ${n} 条`, 'route=cloud  时长 28.4s → 字幕 31 行', 700),
+        sp('editor', 's6', 'cloud', 3, 'asr.subtitle', `第 ${n} 条字幕`),
+        ...extraOk,
+      ],
+      onReject: [
+        lg('editor', 'log', `第 ${n} 条不用 AI 字幕：直接按文案切句生成字幕（本机，不扣积分，时间轴略粗）`, null, 600),
+        ...extraOk,
+      ] });
+  }
+  function render(n, wait = 1200) {
+    return [
+      st('editor', 'working', `出片 ${n}/3`, { wait: 200, doneSteps: ['s4'] }), // 出片要等封面
+      lg('editor', 'tool', `ffmpeg.render · 第 ${n} 条`, '本机 FFmpeg · 1080×1920 · 30fps · 素材 9 段 + 封面 + 配音 + 字幕', wait),
+    ];
+  }
+
+  function editorPart() {
+    return [
+      st('editor', 'working', '配音 1/3', { wait: 400 }),
+      ss('s5', 'running', 10),
+      lg('editor', 'think', '先配音，按配音时长卡片段；三条都用「温柔女声」，语速 1.1。'),
+      lg('editor', 'tool', 'tts.speak × 3', '直连火山语音（自用 Key） voice=温柔女声 speed=1.1', 900),
+      ss('s5', 'running', 45, { note: '2/3' }),
+      st('editor', 'working', '配音 2/3', { wait: 800 }),
+      ss('s5', 'running', 80, { note: '3/3' }, 800),
+      st('editor', 'working', '配音 3/3'),
+      sp('editor', 's5', 'own', 3, 'tts.speak', '自用火山语音 3 次'),
+      ss('s5', 'done', 100, null, 400),
+      lg('editor', 'result', '配音 3 段：28.4s / 26.9s / 27.6s', null, 300),
+      st('editor', 'working', 'AI 字幕 1/3'),
+      ss('s6', 'running', 5, { note: '1/3' }),
+      asrApproval(1, [
+        ...render(1),
+        ss('s6', 'running', 33, { note: '1/3 完成' }),
+        out('editor', 's6', 'video', '成片 1 · 裂口急救'),
+        st('editor', 'working', 'AI 字幕 2/3'),
+        asrApproval(2, [
+          ...render(2, 1400),
+          lg('editor', 'error', 'ffmpeg 退出码 1：clip_07.mp4 第 3.2 秒解码失败（文件损坏）', 'Invalid NAL unit size (1830 > 1204)\nError while decoding stream #0:0', 400),
+          ss('s6', 'failed', 45, { error: '第 2 条出片失败：clip_07.mp4 损坏', retries: 0 }),
+          st('editor', 'working', '出片失败，准备重试'),
+          lg('editor', 'retry', '宿主重跑失败槽位：跳过损坏的 clip_07.mp4，从素材库换同场景的 clip_11.mp4', '只重跑第 2 条的出片，不重新配音、不重新扣字幕积分', 1200),
+          ss('s6', 'running', 50, { error: null, retries: 1, note: '重试 1/2' }),
+          st('editor', 'working', '重试出片 2/3'),
+          lg('editor', 'tool', 'ffmpeg.render · 第 2 条（重试 1/2）', '本机 FFmpeg · clip_07 → clip_11', 1400),
+          lg('editor', 'result', '第 2 条重试成功', null, 300),
+          ss('s6', 'running', 66, { note: '2/3 完成' }),
+          out('editor', 's6', 'video', '成片 2 · 工位不油腻'),
+          st('editor', 'working', 'AI 字幕 3/3'),
+          asrApproval(3, [
+            ...render(3),
+            ss('s6', 'done', 100),
+            out('editor', 's6', 'video', '成片 3 · 送礼'),
+            lg('editor', 'result', '3 条成片已存入素材库「山茶花护手霜/成片」，每条约 28 秒', null, 300),
+            st('editor', 'working', '准备上传'),
+            ss('s7', 'running', 5),
+            ap({ id: 'A4', emp: 'editor', step: 's7', cls: 'external', kind: 'external', title: '上传 3 条视频到抖音草稿箱',
+              desc: 'douyin.draftUpload · 账号「山茶花小铺」 · 只进草稿箱，不会公开发布', credits: 0, items: [['成片 1 · 裂口急救', 0], ['成片 2 · 工位不油腻', 0], ['成片 3 · 送礼', 0]],
+              onApprove: [
+                lg('editor', 'tool', 'douyin.draftUpload · 1/3', '本机抖音窗口 · 账号「山茶花小铺」', 900),
+                ss('s7', 'running', 40, { note: '1/3' }),
+                lg('editor', 'tool', 'douyin.draftUpload · 2/3', null, 900),
+                ss('s7', 'running', 70, { note: '2/3' }),
+                lg('editor', 'tool', 'douyin.draftUpload · 3/3', null, 900),
+                ss('s7', 'done', 100),
+                lg('editor', 'result', '3 条已进草稿箱，等老板发布', null, 300),
+                st('editor', 'idle', ''),
+              ],
+              onReject: [
+                lg('editor', 'log', '老板没批上传：不对外发送，3 条成片留在素材库', null, 500),
+                ss('s7', 'skipped', 0, { note: '老板拒绝' }),
+                st('editor', 'idle', ''),
+              ] }),
+          ]),
+        ]),
+      ]),
+      // 管家汇总：等封面和上传两个审批都有结果
+      st('butler', 'working', '汇总简报', { needs: ['A1', 'A4'], doneSteps: ['s4', 's7'], wait: 800 }),
+      { type: 'step', step: 's8', status: 'running', progress: 30, wait: 300, needs: ['A1', 'A4'], doneSteps: ['s4', 's7'], lane: 'butler' },
+      { type: 'log', emp: 'butler', kind: 'tool', text: 'llm.chat · 汇总简报', detail: 'model=deepseek-chat  route=cloud', wait: 1000, needs: ['A1', 'A4'], doneSteps: ['s4', 's7'] },
+      { type: 'spend', emp: 'butler', step: 's8', route: 'cloud', credits: 1, calls: 0, tool: 'llm.chat', note: '汇总简报', wait: 300, needs: ['A1', 'A4'], doneSteps: ['s4', 's7'] },
+      { type: 'step', step: 's8', status: 'done', progress: 100, wait: 300, lane: 'butler', doneSteps: ['s4', 's7'] },
+      { type: 'taskStatus', status: 'done', wait: 200, lane: 'butler' },
+      { type: 'brief', emp: 'butler', wait: 200 },
+      st('butler', 'idle', ''),
+    ];
+  }
+}
+
+/* ========== OfficeState 与 reducer ========== */
+let S, E;
+function freshState() {
+  const employees = {};
+  for (const e of EMPS) employees[e.id] = { id: e.id, status: 'idle', activity: '', taskId: null, logs: [], session: 'dsh#' + Math.abs(hash(e.id)).toString(16).slice(0, 4) };
+  return { employees, task: null, inbox: [], chat: [], outputs: [], today: { credits: 0, ownCalls: 0, outputs: 0 }, balance: START_BALANCE, elapsed: 0, brief: null, lastActive: 'butler', ver: 0 };
+}
+function freshEngine() {
+  return { tracks: [{ q: buildScript(), acc: 0 }], cur: null, playing: false, speed: E ? E.speed : 1, blockAll: null, blockedLanes: {}, resolved: {}, autoTimers: [], started: false, ended: false };
+}
+function hash(s) { let h = 7; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+const laneOf = ev => ev.lane || ev.emp || 'main';
+const stepOf = id => S.task && S.task.steps.find(s => s.id === id);
+function log(emp, kind, text, detail, extra) {
+  S.employees[emp].logs.push({ t: S.elapsed, kind, text, detail, ...extra });
+  S.lastActive = emp;
+}
+function apply(ev) {
+  const T = S.task;
+  switch (ev.type) {
+    case 'task': {
+      const goal = document.getElementById('goal').value.trim();
+      S.task = { id: 't1', title: ev.title, goal, owner: 'butler', status: 'draft', steps: [], quote: null, spent: { credits: 0, ownCalls: 0 }, outputs: [], allowClass: {}, createdAt: S.elapsed };
+      S.chat.push({ who: 'boss', text: goal, t: S.elapsed });
+      S.employees.butler.taskId = 't1';
+      log('butler', 'log', '收到老板的任务：' + goal);
+      break;
+    }
+    case 'status': {
+      const e = S.employees[ev.emp];
+      e.status = ev.status; e.activity = ev.activity || ''; e.place = ev.place || null;
+      if (ev.status === 'working') { e.taskId = 't1'; S.lastActive = ev.emp; }
+      break;
+    }
+    case 'log': log(ev.emp, ev.kind, ev.text, ev.detail); break;
+    case 'say':
+      S.chat.push({ who: ev.emp, text: ev.text, t: S.elapsed });
+      log(ev.emp, 'log', '对老板说：' + ev.text);
+      break;
+    case 'plan':
+      T.steps = STEPS.map(s => ({ ...s, status: 'pending', progress: 0, spentCredits: 0, ownCalls: 0, retries: 0, note: '', error: null }));
+      T.steps[0].status = 'running'; T.steps[0].progress = 60;
+      S.chat.push({ who: 'sys', text: '管家把任务拆成 8 步', t: S.elapsed });
+      break;
+    case 'quote': {
+      const items = T.steps.map(s => ({ step: s.id, tool: s.tools.join(' + '), route: s.route, credits: s.credits || 0, calls: s.calls || 0 }));
+      T.quote = { items, totalCredits: items.reduce((a, b) => a + b.credits, 0), ownCalls: items.reduce((a, b) => a + b.calls, 0) };
+      T.status = 'quoted';
+      log('butler', 'result', `报价：云端约 ${T.quote.totalCredits} 积分 + 自用 API 约 ${T.quote.ownCalls} 次`);
+      break;
+    }
+    case 'step': {
+      const s = stepOf(ev.step);
+      s.status = ev.status; if (ev.progress != null) s.progress = ev.progress;
+      if ('note' in ev) s.note = ev.note || '';
+      if ('error' in ev) s.error = ev.error;
+      if ('retries' in ev) s.retries = ev.retries;
+      if (ev.status === 'failed') S.chat.push({ who: 'sys', text: `第 ${STEPS.findIndex(x => x.id === s.id) + 1} 步失败：${ev.error}，自动重试`, t: S.elapsed });
+      break;
+    }
+    case 'spend': {
+      const s = stepOf(ev.step);
+      S.today.credits += ev.credits; S.today.ownCalls += ev.calls; S.balance -= ev.credits;
+      T.spent.credits += ev.credits; T.spent.ownCalls += ev.calls;
+      s.spentCredits += ev.credits; s.ownCalls += ev.calls;
+      if (ev.route === 'cloud') log(ev.emp, 'spend', `−${ev.credits} 积分 · ${ev.tool} · ${ev.note}`, null, { route: 'cloud' });
+      else log(ev.emp, 'spend', `自用 API +${ev.calls} 次 · ${ev.tool} · ${ev.note} · 不扣积分`, null, { route: 'own' });
+      break;
+    }
+    case 'output': {
+      const o = { id: 'o' + (S.outputs.length + 1), emp: ev.emp, step: ev.step, kind: ev.kind, name: ev.name, t: S.elapsed, fresh: performance.now() };
+      S.outputs.push(o); T.outputs.push(o.id); S.today.outputs++;
+      log(ev.emp, 'output', '产出：' + ev.name + '（已存入素材库）');
+      break;
+    }
+    case 'handoff': {
+      S.employees[ev.emp].status = 'handoff'; S.employees[ev.emp].activity = '交给' + EMP[ev.to].name;
+      log(ev.emp, 'handoff', `交给 ${EMP[ev.to].name}：${ev.what}`);
+      log(ev.to, 'handoff', `收到 ${EMP[ev.emp].name} 交来的：${ev.what}`);
+      S.chat.push({ who: 'sys', text: `${EMP[ev.emp].name} → ${EMP[ev.to].name}：${ev.what}`, t: S.elapsed });
+      Pixel.handoff(ev.emp, ev.to);
+      break;
+    }
+    case 'taskStatus': T.status = ev.status; break;
+    case 'approval': {
+      const step = stepOf(ev.step);
+      const item = { id: ev.id, type: 'approval', emp: ev.emp, step: ev.step, cls: ev.cls, kind: ev.kind, batch: !!ev.batch, title: ev.title, desc: ev.desc, credits: ev.credits || 0, items: ev.items, state: 'pending', t: S.elapsed, lane: laneOf(ev), blockAll: !!ev.blockAll, onApprove: ev.onApprove, onReject: ev.onReject };
+      if (T.allowClass[ev.cls]) {
+        item.state = 'approved'; item.auto = true; S.inbox.push(item);
+        log(ev.emp, 'approval', `${ev.title}：已按「本任务内同类都批准」自动通过`);
+        E.resolved[ev.id] = true; E.cur.q.unshift(...ev.onApprove);
+        break;
+      }
+      S.inbox.push(item);
+      const e = S.employees[ev.emp];
+      e.status = 'waiting'; e.prevActivity = e.activity; e.activity = '等老板审批：' + ev.title;
+      if (step && ev.kind !== 'quote') step.status = 'waiting_approval';
+      if (ev.kind !== 'quote') T.status = 'waiting_approval';
+      log(ev.emp, 'approval', '停下等老板审批：' + ev.title, ev.desc);
+      S.chat.push({ who: 'approval', id: ev.id, t: S.elapsed });
+      if (ev.blockAll) E.blockAll = ev.id; else E.blockedLanes[item.lane] = ev.id;
+      if (Ctl.auto) E.autoTimers.push({ id: ev.id, left: 1500 });
+      break;
+    }
+    case 'abort': for (const tr of E.tracks) tr.q.length = 0; break;
+    case 'brief': S.brief = makeBrief(); S.inbox.push({ id: 'R1', type: 'report', title: S.task.status === 'canceled' ? '任务已取消' : '任务完成，简报已送达', state: 'info', t: S.elapsed }); break;
+  }
+  S.ver++;
+}
+function resolve(id, decision) {
+  const it = S.inbox.find(x => x.id === id);
+  if (!it || it.state !== 'pending') return;
+  it.state = decision === 'reject' ? 'rejected' : 'approved'; it.decision = decision;
+  const T = S.task, e = S.employees[it.emp];
+  if (decision === 'approveAll') T.allowClass[it.cls] = true;
+  E.resolved[id] = true;
+  if (E.blockAll === id) E.blockAll = null;
+  if (E.blockedLanes[it.lane] === id) delete E.blockedLanes[it.lane];
+  E.autoTimers = E.autoTimers.filter(a => a.id !== id);
+  const txt = { approve: '老板批准', approveAll: '老板批准（本任务内同类操作都批准）', reject: '老板拒绝' }[decision];
+  log(it.emp, 'approval', `${txt}：${it.title}`);
+  S.chat.push({ who: 'sys', text: `${txt}：${it.title}`, t: S.elapsed });
+  e.status = 'working'; e.activity = e.prevActivity || '';
+  const step = stepOf(it.step);
+  if (step && step.status === 'waiting_approval') step.status = 'running';
+  // 审批结果的分支另起一条轨道，和其他员工的活并行推进
+  E.tracks.push({ q: (decision === 'reject' ? it.onReject : it.onApprove).slice(), acc: 0 });
+  if (!S.inbox.some(x => x.state === 'pending') && (T.status === 'waiting_approval' || T.status === 'quoted')) T.status = 'running';
+  S.ver++;
+  renderAll();
+  if (!E.playing && !E.ended) Ctl.play(true);
+}
+
+function makeBrief() {
+  const T = S.task;
+  const outs = S.outputs.map(o => o);
+  const decisions = S.inbox.filter(x => x.type === 'approval');
+  const todo = [];
+  const s7 = stepOf('s7');
+  if (T.status === 'canceled') todo.push('任务已取消，可以改需求后重新下达');
+  else if (s7 && s7.status === 'skipped') todo.push('上传被拒：3 条成片在素材库，需要时手动发布');
+  else todo.push('去抖音草稿箱检查并发布 3 条视频');
+  if (decisions.some(d => d.cls === 'asr' && d.state === 'rejected')) todo.push('有字幕走了本机切句，时间轴可能偏粗，发布前看一眼');
+  const retries = T.steps.reduce((a, s) => a + s.retries, 0);
+  return {
+    title: T.status === 'canceled' ? '任务已取消' : '任务完成 · 简报',
+    credits: T.spent.credits, quote: T.quote ? T.quote.totalCredits : 0, own: T.spent.ownCalls, outputs: outs, elapsed: S.elapsed,
+    lines: [
+      `用时 ${fmtT(S.elapsed)}，${T.steps.filter(s => s.status === 'done').length}/${T.steps.length} 步完成，失败重试 ${retries} 次`,
+      `审批 ${decisions.length} 次：批准 ${decisions.filter(d => d.state === 'approved').length}，拒绝 ${decisions.filter(d => d.state === 'rejected').length}${decisions.some(d => d.auto) ? '，其中按「同类都批准」自动通过 ' + decisions.filter(d => d.auto).length : ''}`,
+      `花费 ${T.spent.credits} 积分（报价 ${T.quote ? T.quote.totalCredits : 0}），自用 API ${T.spent.ownCalls} 次不扣积分`,
+    ],
+    todo,
+  };
+}
+
+/* ========== 引擎：播放 / 暂停 / 重置 ========== */
+function nextIndex(q) {
+  // 同一条 lane 内保持顺序：前面的事件还卡着，后面的也不能插队
+  const held = new Set();
+  for (let i = 0; i < q.length; i++) {
+    const ev = q[i], ln = laneOf(ev);
+    if (held.has(ln)) continue;
+    if (eligible(ev)) return i;
+    held.add(ln);
+  }
+  return -1;
+}
+function eligible(ev) {
+  if (E.blockAll) return false;
+  if (E.blockedLanes[laneOf(ev)]) return false;
+  if (ev.needs) for (const n of ev.needs) if (!E.resolved[n]) return false;
+  if (ev.doneSteps) for (const sid of ev.doneSteps) { const s = stepOf(sid); if (!s || !['done', 'skipped'].includes(s.status)) return false; }
+  return true;
+}
+let lastTick = performance.now();
+function tick() {
+  const now = performance.now(); const raw = Math.min(200, now - lastTick); lastTick = now;
+  if (!E.playing) return;
+  const dt = raw * E.speed;
+  if (E.started) S.elapsed += dt;
+  for (const a of [...E.autoTimers]) { a.left -= dt; if (a.left <= 0) { const it = S.inbox.find(x => x.id === a.id); resolve(a.id, it && it.batch ? 'approveAll' : 'approve'); } }
+  let changed = false;
+  for (const tr of E.tracks.slice()) {
+    let first = true;
+    for (let guard = 0; guard < 20; guard++) {
+      const i = nextIndex(tr.q);
+      if (i < 0) { tr.acc = 0; break; }
+      if (first) { tr.acc += dt; first = false; }
+      if (tr.acc < (tr.q[i].wait || 0)) break;
+      tr.acc -= tr.q[i].wait || 0;
+      const ev = tr.q.splice(i, 1)[0];
+      E.started = true; E.cur = tr;
+      apply(ev); changed = true;
+    }
+  }
+  E.tracks = E.tracks.filter(tr => tr.q.length);
+  if (!E.tracks.length && !S.inbox.some(x => x.state === 'pending') && E.started) { E.playing = false; E.ended = true; changed = true; }
+  if (changed) renderAll(); else renderClock();
+}
+setInterval(tick, 50);
+
+const Ctl = {
+  auto: false, kid: false, scene: 'studio', view: 'steps', follow: true, selected: 'butler', inboxOpen: false,
+  play(force) {
+    if (E.ended) { Ctl.reset(); }
+    E.playing = force === true ? true : !E.playing;
+    lastTick = performance.now(); renderAll();
+  },
+  reset() { Ctl.resetVer = (Ctl.resetVer || 0) + 1; E = null; S = freshState(); E = freshEngine(); E.speed = Ctl.speed || 1; Ctl.selected = 'butler'; Ctl.follow = true; Pixel.reset(); renderAll(); },
+};
+
+/* ========== 像素小生物：精灵与装饰（原创，按像素矩阵绘制） ========== */
+const BODY = [
+  '...ww....ww...',
+  '...wp....pw...',
+  '....d....d....',
+  'cc..d....d..cc',
+  'cc.dbbbbbbd.cc',
+  '.cdbllbbbbbdc.',
+  '..dbbbbbbbbd..',
+  '..dbbbmmbbbd..',
+  '...dbbbbbbd...',
+  '....dddddd....',
+];
+const LEGS = ['...L.L..L.L...', '..L..L..L..L..'];
+const BLINK = ['...dd....dd...', '..............'];
+const DECOR = {
+  tophat:     { at: [4, -4], px: ['.kkkk.', '.kkkk.', '.rrrr.', 'kkkkkk'], pal: { k: '#1a1a1d', r: '#c8452e' } },
+  beret:      { at: [4, 1],  px: ['...r..', '.rrrrr', 'rrrrrr'], pal: { r: '#c8452e' } },
+  cap:        { at: [4, 1],  px: ['.uuuu..', 'uuuuuuuu'], pal: { u: '#2f5f9e' } },
+  headphones: { at: [1, -2], px: ['..kkkkkkkk..', '.k........k.', '.k........k.', 'pp........pp', 'pp........pp'], pal: { k: '#1a1a1d', p: '#f2ede4' } },
+  headset:    { at: [1, -2], px: ['..kkkkkkkk..', '.k........k.', '.k........k.', 'pp........pp', 'pp........pp', '..........k.', '.........kk.', '........m...'], pal: { k: '#1a1a1d', p: '#d24a6b', m: '#f2ede4' } },
+  glasses:    { at: [2, -1], px: ['gggg..gggg', 'g..g..g..g', 'g..gggg..g', 'gggg..gggg'], pal: { g: '#e3b34e' } },
+  bowtie:     { at: [5, 8],  px: ['r..r', 'rrrr', 'r..r'], pal: { r: '#c8452e' } },
+  scarf:      { at: [3, 8],  px: ['ssssssss', '......s.', '......s.'], pal: { s: '#c8452e' } },
+  megaphone:  { at: [12, 0], px: ['...w', '..ww', 'kwww', '..ww', '...w'], pal: { w: '#f2ede4', k: '#1a1a1d' } },
+  pencil:     { at: [12, -1], px: ['..p', '.y.', '.y.', 'y..', 'k..'], pal: { y: '#f0c43a', p: '#e88aa0', k: '#1a1a1d' } },
+  brush:      { at: [12, -2], px: ['..u', '..u', '.n.', '.n.', 'n..'], pal: { u: '#58aae2', n: '#8a5a3a' } },
+  clapper:    { at: [11, 0], px: ['wkwk', 'kkkk', 'kwwk', 'kkkk'], pal: { w: '#f2ede4', k: '#1a1a1d' } },
+  phone:      { at: [12, 1], px: ['kkk', 'kbk', 'kbk', 'kkk'], pal: { k: '#1a1a1d', b: '#7fd0f0' } },
+};
+function shade(hex, f) {
+  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  const m = v => Math.max(0, Math.min(255, Math.round(f >= 0 ? v + (255 - v) * f : v * (1 + f))));
+  return `rgb(${m(r)},${m(g)},${m(b)})`;
+}
+function drawCreature(ctx, emp, x, y, opt = {}) {
+  // (x, y) 是左上角，世界像素；精灵 14×11
+  const pal = { d: '#18181b', b: emp.color, l: shade(emp.color, .35), c: shade(emp.color, -.22), w: '#f2ede4', p: '#18181b', m: '#18181b', L: shade(emp.color, -.45) };
+  const flip = opt.flip, W = 14;
+  const put = (cx, cy, col) => { ctx.fillStyle = col; ctx.fillRect(x + (flip ? W - 1 - cx : cx), y + cy, 1, 1); };
+  const rows = BODY.slice(); if (opt.blink) { rows[0] = BLINK[0]; rows[1] = BLINK[1]; }
+  if (opt.claw) { rows[3] = '.c..d....d..c.'; }
+  rows.forEach((r, ry) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') put(i, ry, pal[r[i]]); });
+  const legs = LEGS[opt.frame || 0]; for (let i = 0; i < legs.length; i++) if (legs[i] !== '.') put(i, 10, pal.L);
+  for (const key of ['face', 'neck', 'hat', 'prop']) {
+    const d = DECOR[emp.decor[key]]; if (!d) continue;
+    if (key === 'face' && opt.blink) continue;
+    d.px.forEach((r, ry) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') put(d.at[0] + i, d.at[1] + ry, d.pal[r[i]]); });
+  }
+  if (opt.carry) { ctx.fillStyle = '#f2ede4'; ctx.fillRect(x + (flip ? -3 : 12), y + 5, 4, 5); ctx.fillStyle = '#9a948a'; ctx.fillRect(x + (flip ? -2 : 13), y + 6, 2, 1); ctx.fillRect(x + (flip ? -2 : 13), y + 8, 2, 1); }
+}
+const AVATAR = {};
+function buildAvatars() {
+  for (const e of EMPS) {
+    const c = document.createElement('canvas'); c.width = 20; c.height = 20;
+    const g = c.getContext('2d'); g.fillStyle = shade(e.color, -.7); g.fillRect(0, 0, 20, 20);
+    drawCreature(g, e, 3, 6, {});
+    AVATAR[e.id] = c.toDataURL();
+  }
+}
+
+/* ========== 像素版场景 ========== */
+const Pixel = (() => {
+  const T = 8, GW = 56, GH = 32, WW = GW * T, WH = GH * T;
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+  const world = document.createElement('canvas'); world.width = WW; world.height = WH; const wctx = world.getContext('2d');
+  const bg = document.createElement('canvas'); bg.width = WW; bg.height = WH; const bctx = bg.getContext('2d');
+  const solid = Array.from({ length: GH }, () => new Array(GW).fill(false));
+  const ROOMS = [
+    { name: '老板室', x: 1, y: 1, w: 14, h: 12, floor: ['#5b4331', '#634937'] },
+    { name: '会议室', x: 16, y: 1, w: 18, h: 12, floor: ['#34405a', '#38455f'] },
+    { name: '展厅', x: 35, y: 1, w: 20, h: 12, floor: ['#cfc6b6', '#c6bdac'] },
+    { name: '工作区', x: 1, y: 14, w: 36, h: 17, floor: ['#3e3b37', '#44403b'] },
+    { name: '茶水间', x: 38, y: 14, w: 17, h: 8, floor: ['#bba68a', '#c4b093'] },
+    { name: '小院', x: 38, y: 23, w: 17, h: 8, floor: ['#4f7a43', '#56824a'] },
+  ];
+  const DESKS = [[3, 17], [12, 17], [21, 17], [30, 17], [3, 25], [12, 25], [21, 25]];
+  const SEAT = DESKS.map(([x, y]) => [x + 1, y - 1]);
+  const DOOR_SPOTS = [[7, 15], [10, 15], [5, 16], [12, 15]];
+  const MEET = [[18, 9], [22, 9], [26, 9], [30, 9]];
+  const WANDER = [[41, 17], [45, 19], [51, 20], [48, 17], [44, 25], [40, 25], [47, 30], [53, 29], [52, 24], [38, 10], [44, 10], [51, 10], [42, 4], [18, 3], [31, 11]];
+  const FRAMES = [[36, 1], [40, 1], [44, 1], [48, 1], [36, 6], [40, 6], [44, 6], [48, 6]];
+  const block = (x, y, w, h) => { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (solid[j]) solid[j][i] = true; };
+
+  function buildMap() {
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) solid[y][x] = (x === 0 || y === 0 || x === GW - 1 || y === GH - 1);
+    for (let x = 0; x < GW; x++) solid[13][x] = true;
+    for (const dx of [7, 8, 24, 25, 44, 45]) solid[13][dx] = false;
+    for (let y = 0; y < 13; y++) { solid[y][15] = true; solid[y][34] = true; }
+    for (let y = 13; y < GH; y++) solid[y][37] = true;
+    for (const dy of [17, 18, 27, 28]) solid[dy][37] = false;
+    for (let x = 37; x < GW; x++) solid[22][x] = true;
+    for (const dx of [45, 46]) solid[22][dx] = false;
+    block(4, 4, 6, 2);           // 老板桌
+    block(19, 5, 12, 3);         // 会议桌
+    for (const [x, y] of DESKS) block(x, y, 4, 2);
+    block(36, 6, 3, 2); block(40, 6, 3, 2); block(44, 6, 3, 2); block(48, 6, 3, 2); // 展板
+    block(47, 14, 6, 1); block(53, 14, 1, 2); // 茶水台、冰箱（展厅门在 44–45，别堵住）
+    block(42, 18, 2, 1); block(49, 18, 2, 1); // 小圆桌
+    block(50, 26, 2, 2); block(40, 28, 4, 2); block(46, 24, 3, 1); // 树、池塘、长椅
+  }
+  function paintBg() {
+    const g = bctx;
+    g.fillStyle = '#18181b'; g.fillRect(0, 0, WW, WH);
+    for (const r of ROOMS) for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      g.fillStyle = r.floor[(x + y) % 2]; g.fillRect(x * T, y * T, T, T);
+      if (r.name === '小院' && (x * 7 + y * 13) % 5 === 0) { g.fillStyle = '#6a9a58'; g.fillRect(x * T + 2, y * T + 3, 1, 2); g.fillRect(x * T + 5, y * T + 5, 1, 2); }
+      if (r.name === '老板室') { g.fillStyle = '#4e3a2b'; g.fillRect(x * T, y * T + 7, T, 1); }
+    }
+    // 门洞：地板延伸
+    for (const [x, y] of [[7, 13], [8, 13], [24, 13], [25, 13], [44, 13], [45, 13], [37, 17], [37, 18], [37, 27], [37, 28], [45, 22], [46, 22]]) { g.fillStyle = '#4a4540'; g.fillRect(x * T, y * T, T, T); }
+    // 墙顶面
+    for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) if (solid[y][x] && isWall(x, y)) { g.fillStyle = '#26262a'; g.fillRect(x * T, y * T, T, T); g.fillStyle = '#323237'; g.fillRect(x * T, y * T, T, 2); }
+    // 老板桌 + 椅子 + 收件盘
+    px(g, 4 * T, 4 * T, 6 * T, 2 * T, '#7a5232'); px(g, 4 * T, 4 * T, 6 * T, 2, '#94673f');
+    px(g, 6 * T + 4, 2 * T + 4, 12, 10, '#2c2c31'); px(g, 6 * T + 6, 2 * T + 2, 8, 4, '#3a3a40');
+    px(g, 2 * T, 9 * T, 2 * T, 2 * T, '#3f6b3a'); px(g, 2 * T + 5, 11 * T - 4, 6, 4, '#7a5232'); // 盆栽
+    px(g, 11 * T, 2 * T, 3 * T, 3, '#3a3a40'); for (let i = 0; i < 3; i++) px(g, 11 * T + 2 + i * 8, 2 * T + 3, 5, 9, ['#b8432b', '#e8c46c', '#5fc0a0'][i]); // 书架
+    // 会议桌 + 白板
+    px(g, 19 * T, 5 * T, 12 * T, 3 * T, '#7a5a3e'); px(g, 19 * T, 5 * T, 12 * T, 2, '#957050');
+    for (let i = 0; i < 5; i++) { px(g, (20 + i * 2.2) * T, 4 * T + 2, 7, 5, '#2b3346'); px(g, (20 + i * 2.2) * T, 8 * T + 1, 7, 5, '#2b3346'); }
+    px(g, 18 * T, 1 * T + 2, 10 * T, 2 * T - 2, '#e7e2d8'); px(g, 18 * T, 1 * T + 2, 10 * T, 1, '#ffffff');
+    // 展板
+    for (const [x, y] of FRAMES) if (y > 3) { px(g, x * T, y * T, 3 * T, 2 * T, '#6b6258'); px(g, x * T + 2, y * T + 2 * T, 2, 4, '#4a443d'); px(g, x * T + 3 * T - 4, y * T + 2 * T, 2, 4, '#4a443d'); }
+    for (const [x, y] of FRAMES) { px(g, x * T + 1, y * T + 1, 3 * T - 2, 2 * T - 2 + (y < 4 ? 8 : 0), '#2a2a2f'); }
+    // 茶水间
+    px(g, 47 * T, 14 * T, 6 * T, T, '#8a6e4e'); px(g, 47 * T, 14 * T, 6 * T, 2, '#a4855f');
+    px(g, 50 * T, 13 * T + 6, 10, 10, '#3a3a40'); px(g, 50 * T + 3, 13 * T + 8, 4, 3, '#b8432b'); // 咖啡机
+    px(g, 47 * T + 3, 14 * T - 3, 5, 5, '#f2ede4'); px(g, 48 * T + 4, 14 * T - 2, 4, 4, '#f2ede4'); // 杯子
+    px(g, 39 * T, 15 * T, 2 * T, 2 * T, '#3f6b3a'); px(g, 39 * T + 4, 17 * T - 3, 8, 3, '#7a5232'); // 盆栽
+    px(g, 53 * T, 14 * T - 4, T, 2 * T + 4, '#d8d4cc'); px(g, 53 * T + 1, 15 * T - 2, T - 2, 1, '#9a948a');
+    for (const [x, y] of [[42, 18], [49, 18]]) { px(g, x * T, y * T, 2 * T, T, '#e7e2d8'); px(g, x * T + 6, y * T + T, 4, 4, '#6b6258'); }
+    // 小院
+    px(g, 40 * T, 28 * T, 4 * T, 2 * T, '#3d6f93'); px(g, 40 * T + 3, 28 * T + 3, 8, 2, '#7fb8d8'); px(g, 42 * T, 29 * T, 6, 2, '#7fb8d8');
+    px(g, 46 * T, 24 * T, 3 * T, 5, '#8a5a3a'); px(g, 46 * T + 2, 24 * T + 5, 2, 3, '#5a3a24'); px(g, 49 * T - 4, 24 * T + 5, 2, 3, '#5a3a24');
+    for (let i = 0; i < 8; i++) { px(g, (39 + i * 2) * T + 3, 30 * T + 2, 2, 2, ['#e8c46c', '#e27b98', '#f2ede4'][i % 3]); }
+    // 石板路
+    for (let y = 23; y < 31; y += 1) px(g, 45 * T + 2 + (y % 2) * 3, y * T + 2, 7, 4, '#9a948a');
+  }
+  const px = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(Math.round(x), Math.round(y), w, h); };
+  function isWall(x, y) {
+    if (x === 0 || y === 0 || x === GW - 1 || y === GH - 1) return true;
+    if (y === 13) return true;
+    if ((x === 15 || x === 34) && y < 13) return true;
+    if (x === 37 && y >= 13) return true;
+    if (y === 22 && x >= 37) return true;
+    return false;
+  }
+  // 简单网格 BFS 寻路
+  function path(from, to) {
+    const key = (x, y) => y * GW + x;
+    const prev = new Map(); const q = [from]; prev.set(key(...from), null);
+    while (q.length) {
+      const [x, y] = q.shift();
+      if (x === to[0] && y === to[1]) break;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= GW || ny >= GH || solid[ny][nx] || prev.has(key(nx, ny))) continue;
+        prev.set(key(nx, ny), [x, y]); q.push([nx, ny]);
+      }
+    }
+    if (!prev.has(key(...to))) return [];
+    const out = []; let cur = to;
+    while (cur) { out.unshift(cur); cur = prev.get(key(...cur)); }
+    return out.slice(1);
+  }
+
+  let C = {}; let selected = null; let running = false; let last = 0; let scale = 2, ox = 0, oy = 0;
+  function reset() {
+    C = {};
+    EMPS.forEach((e, i) => {
+      const [sx, sy] = WANDER[(i * 3) % WANDER.length];
+      C[e.id] = { id: e.id, tx: sx, ty: sy, x: sx * T + 4, y: sy * T + 7, path: [], goal: null, pause: Math.random() * 2000, frame: 0, ft: 0, flip: false, bubble: null, override: null, blinkT: 1500 + Math.random() * 3000, seed: i };
+    });
+  }
+  function handoff(from, to) {
+    const c = C[from]; if (!c) return;
+    const [sx, sy] = SEAT[EMP[to].desk];
+    c.override = { target: [sx + 1, sy], carry: true, then: () => { C[from].bubble = { text: '给你～', t: 1400 }; C[to].bubble = { text: '收到', t: 1400 }; } };
+  }
+  function targetFor(c) {
+    const e = S.employees[c.id];
+    if (c.override) return c.override.target;
+    if (e.status === 'working' && e.place === 'meeting') return MEET[0];
+    if (e.status === 'working') return SEAT[EMP[c.id].desk];
+    if (e.status === 'waiting') {
+      const order = S.inbox.filter(x => x.state === 'pending').map(x => x.emp);
+      const i = Math.max(0, order.indexOf(c.id));
+      return DOOR_SPOTS[i % DOOR_SPOTS.length];
+    }
+    return null; // 空闲：闲逛
+  }
+  const IDLE_TALK = ['喝口水', '晒太阳', '看看展厅', '咖啡真香', '……', '伸个懒腰', '摸摸池塘的鱼'];
+  function update(dt) {
+    const mv = 32 * E.speed * dt / 1000;
+    for (const e of EMPS) {
+      const c = C[e.id]; if (!c) continue;
+      if (Ctl.kid && e.pro) continue;
+      c.blinkT -= dt; if (c.blinkT < -140) c.blinkT = 2000 + Math.random() * 3000;
+      if (c.bubble) { c.bubble.t -= dt; if (c.bubble.t <= 0) c.bubble = null; }
+      let tgt = targetFor(c);
+      if (!tgt) {
+        if (!c.goal || (c.path.length === 0 && (c.pause -= dt) <= 0)) {
+          if (!c.goal || c.path.length === 0) {
+            const opts = WANDER.filter(w => !(w[0] === c.tx && w[1] === c.ty));
+            const w = opts[Math.floor(Math.random() * opts.length)];
+            c.goal = w; c.path = path([c.tx, c.ty], w); c.pause = 1800 + Math.random() * 3500;
+            if (Math.random() < .25) c.bubble = { text: IDLE_TALK[Math.floor(Math.random() * IDLE_TALK.length)], t: 1600 };
+          }
+        }
+      } else if (!c.goal || c.goal[0] !== tgt[0] || c.goal[1] !== tgt[1]) {
+        c.goal = tgt; c.path = path([c.tx, c.ty], tgt);
+      }
+      if (c.path.length) {
+        const [nx, ny] = c.path[0]; const gx = nx * T + 4, gy = ny * T + 7;
+        const dx = gx - c.x, dy = gy - c.y, d = Math.hypot(dx, dy);
+        if (dx) c.flip = dx < 0;
+        if (d <= mv) { c.x = gx; c.y = gy; c.tx = nx; c.ty = ny; c.path.shift(); }
+        else { c.x += dx / d * mv; c.y += dy / d * mv; }
+        c.ft += dt; if (c.ft > 140) { c.ft = 0; c.frame ^= 1; }
+        c.moving = true;
+      } else {
+        c.moving = false;
+        if (c.override && c.goal && c.tx === c.goal[0] && c.ty === c.goal[1]) { const th = c.override.then; c.override = null; c.goal = null; th && th(); }
+      }
+    }
+  }
+  function atSeat(c) { const s = SEAT[EMP[c.id].desk]; return !c.moving && c.tx === s[0] && c.ty === s[1]; }
+
+  const ICON = {
+    chat:   ['.wwwww.', 'w.....w', 'w.w.w.w', 'w.....w', '.wwwww.', '.w.....'],
+    search: ['.www...', 'w...w..', 'w...w..', '.www...', '....ww.', '.....ww'],
+    image:  ['wwwwwww', 'w.....w', 'w.y...w', 'w..g.gw', 'wgggggw', 'wwwwwww'],
+    film:   ['wwwwwww', 'w.w.w.w', 'wwwwwww', 'w.....w', 'wwwwwww', 'w.w.w.w'],
+    voice:  ['...w...', '..www..', '..www..', '..www..', 'w.www.w', '.wwwww.'],
+    upload: ['...w...', '..www..', '.w.w.w.', '...w...', '...w...', 'wwwwwww'],
+    pen:    ['.....ww', '....ww.', '...ww..', '..ww...', '.ww....', 'w......'],
+  };
+  function iconFor(id) {
+    const a = S.employees[id].activity || '';
+    if (/搜索|拆片/.test(a)) return 'search';
+    if (/封面|标题字/.test(a)) return 'image';
+    if (/配音/.test(a)) return 'voice';
+    if (/字幕|出片|重试/.test(a)) return 'film';
+    if (/上传/.test(a)) return 'upload';
+    if (/口播/.test(a)) return 'pen';
+    return 'chat';
+  }
+  function drawIcon(g, name, x, y) {
+    const m = ICON[name]; const pal = { w: '#f2ede4', y: '#e8c46c', g: '#5fc0a0' };
+    m.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] !== '.') { g.fillStyle = pal[r[i]]; g.fillRect(x + i, y + j, 1, 1); } });
+  }
+  const OUT_COL = { card: ['#e27b98', '#f2ede4'], text: ['#5fc0a0', '#f2ede4'], image: ['#e8c46c', '#b8432b'], video: ['#a88cf0', '#18181b'] };
+
+  function drawWorld(now) {
+    const g = wctx;
+    g.drawImage(bg, 0, 0);
+    // 展厅里的成果
+    S.outputs.slice(0, FRAMES.length).forEach((o, i) => {
+      const [fx, fy] = FRAMES[i]; const [a, b] = OUT_COL[o.kind];
+      const x = fx * T + 2, y = fy * T + 2, w = 3 * T - 4, h = 2 * T - 4 + (fy < 4 ? 8 : 0);
+      g.fillStyle = a; g.fillRect(x, y, w, h);
+      g.fillStyle = b;
+      if (o.kind === 'video') { g.fillRect(x + w / 2 - 2, y + h / 2 - 3, 2, 6); g.fillRect(x + w / 2, y + h / 2 - 2, 2, 4); g.fillRect(x + w / 2 + 2, y + h / 2 - 1, 1, 2); }
+      else if (o.kind === 'image') { g.fillRect(x + 3, y + h - 6, w - 6, 3); g.fillRect(x + w / 2 - 2, y + 3, 4, h - 10); }
+      else for (let k = 0; k < 3; k++) g.fillRect(x + 3, y + 3 + k * 4, w - 6 - (k === 2 ? 6 : 0), 2);
+      const age = now - o.fresh;
+      if (age < 2500 && Math.floor(age / 200) % 2 === 0) { g.fillStyle = '#fff'; g.fillRect(x - 2, y - 2, 2, 2); g.fillRect(x + w, y - 2, 2, 2); g.fillRect(x - 2, y + h, 2, 2); g.fillRect(x + w, y + h, 2, 2); }
+    });
+    // 老板桌收件盘：有待审批就闪
+    const pend = S.inbox.filter(x => x.state === 'pending').length;
+    g.fillStyle = pend ? (Math.floor(now / 300) % 2 ? '#e8b85c' : '#b8432b') : '#6b6258'; g.fillRect(8 * T, 4 * T + 2, 10, 5);
+    for (let i = 0; i < Math.min(pend, 4); i++) { g.fillStyle = '#f2ede4'; g.fillRect(8 * T + 1, 4 * T + 1 - i * 2, 8, 1); }
+    // 门（老板室门口有人等时门半开）
+    g.fillStyle = pend ? '#94673f' : '#7a5232'; g.fillRect(7 * T, 13 * T, pend ? 4 : 16, 8);
+    // 按 y 排序画桌子和小生物
+    const items = [];
+    DESKS.forEach(([dx, dy], i) => { const owner = EMPS.find(e => e.desk === i); if (Ctl.kid && owner && owner.pro) { items.push({ y: dy * T + 12, draw: () => drawDesk(g, dx, dy, null, now) }); return; } items.push({ y: dy * T + 12, draw: () => drawDesk(g, dx, dy, owner, now) }); });
+    for (const e of EMPS) {
+      if (Ctl.kid && e.pro) continue;
+      const c = C[e.id];
+      items.push({ y: c.y, draw: () => {
+        const st = S.employees[e.id].status;
+        const typing = st === 'working' && atSeat(c);
+        const bob = typing ? (Math.floor(now / 160 + c.seed) % 2) : (c.moving ? 0 : (Math.floor(now / 700 + c.seed) % 2));
+        const sx = Math.round(c.x - 7), sy = Math.round(c.y - 10 - (typing ? bob : 0));
+        if (selected === e.id) { g.fillStyle = 'rgba(242,237,228,.35)'; g.fillRect(sx + 1, Math.round(c.y), 12, 2); g.fillRect(sx + 3, Math.round(c.y) + 2, 8, 1); }
+        else { g.fillStyle = 'rgba(0,0,0,.25)'; g.fillRect(sx + 2, Math.round(c.y), 10, 2); }
+        drawCreature(g, e, sx, sy, { frame: c.moving ? c.frame : 0, flip: typing ? false : c.flip, blink: c.blinkT < 0, carry: c.override && c.override.carry, claw: typing && bob });
+        if (st === 'working' && (typing || e.id === 'butler')) { g.fillStyle = 'rgba(24,24,27,.85)'; g.fillRect(sx + 2, sy - 11, 11, 9); drawIcon(g, iconFor(e.id), sx + 4, sy - 10); }
+      } });
+    }
+    items.sort((a, b) => a.y - b.y).forEach(it => it.draw());
+  }
+  function drawDesk(g, dx, dy, owner, now) {
+    const x = dx * T, y = dy * T;
+    px(g, x, y - 2, 4 * T, 2 * T + 2, '#6e4c31'); px(g, x, y - 2, 4 * T, 2, '#8c6442'); px(g, x + 2, y + 2 * T, 3, 3, '#4e3626'); px(g, x + 4 * T - 5, y + 2 * T, 3, 3, '#4e3626');
+    // 显示器（背面朝镜头，侧边透出屏幕光）
+    const on = owner && S.employees[owner.id].status === 'working';
+    px(g, x + 8, y - 9, 16, 9, '#2a2a2f'); px(g, x + 14, y, 4, 2, '#2a2a2f');
+    if (on) { const c = Math.floor(now / 250) % 2 ? '#8fc49a' : '#7fd0f0'; px(g, x + 7, y - 8, 1, 7, c); px(g, x + 24, y - 8, 1, 7, c); }
+    if (owner) { px(g, x + 2, y + 6, 8, 4, owner.color); px(g, x + 3, y + 7, 6, 1, '#18181b'); }
+    px(g, x + 22, y + 5, 6, 3, '#d8d4cc'); // 键盘
+  }
+  function layout() {
+    const st = document.getElementById('stage'); const r = st.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    scale = Math.max(1, Math.min((r.width - 24) / WW, (r.height - 40) / WH));
+    scale = scale >= 2 ? Math.floor(scale * 2) / 2 : scale;
+    cv.style.width = Math.round(WW * scale) + 'px'; cv.style.height = Math.round(WH * scale) + 'px';
+    cv.width = Math.round(WW * scale * dpr); cv.height = Math.round(WH * scale * dpr);
+  }
+  function drawHud(now) {
+    const dpr = window.devicePixelRatio || 1, k = scale * dpr;
+    ctx.imageSmoothingEnabled = false;
+    ctx.clearRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(world, 0, 0, cv.width, cv.height);
+    ctx.save(); ctx.scale(dpr, dpr);
+    const f = Math.max(10, Math.round(5 * scale));
+    // 房间名
+    ctx.font = `600 ${f}px ${getComputedStyle(document.body).fontFamily}`; ctx.textBaseline = 'top';
+    for (const r of ROOMS) { const t = r.name; const x = (r.x * T + 3) * scale, y = (r.y * T + 2) * scale; ctx.fillStyle = 'rgba(24,24,27,.6)'; const w = ctx.measureText(t).width; ctx.fillRect(x - 3, y - 2, w + 6, f + 4); ctx.fillStyle = '#f2ede4'; ctx.fillText(t, x, y); }
+    const pend = S.inbox.filter(x => x.state === 'pending').length;
+    if (pend) bubble(ctx, (8 * T + 5) * scale, (4 * T - 2) * scale, `收件箱 ${pend}`, '#e8b85c', '#18181b', f);
+    // 小生物：名字、气泡
+    for (const e of EMPS) {
+      if (Ctl.kid && e.pro) continue;
+      const c = C[e.id], st = S.employees[e.id];
+      const x = c.x * scale, y = c.y * scale;
+      ctx.font = `600 ${Math.round(f * .85)}px ${getComputedStyle(document.body).fontFamily}`;
+      const nw = ctx.measureText(e.name).width;
+      ctx.fillStyle = 'rgba(24,24,27,.75)'; ctx.fillRect(x - nw / 2 - 3, y + 3 * scale, nw + 6, f);
+      ctx.fillStyle = e.color; ctx.fillText(e.name, x - nw / 2, y + 3 * scale + 1);
+      ctx.font = `500 ${f}px ${getComputedStyle(document.body).fontFamily}`;
+      const top = y - 13 * scale, topIcon = y - 23 * scale;
+      if (st.status === 'waiting') {
+        const jump = Math.floor(now / 250) % 2 ? 0 : -3;
+        bubble(ctx, x, top + jump, '！等老板审批', '#e8b85c', '#18181b', f);
+      } else if (st.status === 'working' && (atSeat(c) || st.place === 'meeting')) {
+        bubble(ctx, x, topIcon, short(st.activity, 9), '#f2ede4', '#18181b', f);
+      } else if (c.bubble) {
+        bubble(ctx, x, top, c.bubble.text, 'rgba(242,237,228,.85)', '#18181b', f);
+      } else if (st.status === 'handoff' || (c.override && c.override.carry)) {
+        bubble(ctx, x, top, '送文件', '#93a9e6', '#18181b', f);
+      }
+    }
+    ctx.restore();
+  }
+  function bubble(g, cx, by, text, bgc, fg, f) {
+    const w = g.measureText(text).width + 10, h = f + 6;
+    const x = Math.round(cx - w / 2), y = Math.round(by - h);
+    g.fillStyle = '#18181b'; g.fillRect(x - 2, y - 2, w + 4, h + 4);
+    g.fillStyle = bgc; g.fillRect(x, y, w, h);
+    g.fillRect(Math.round(cx) - 2, y + h, 4, 3);
+    g.fillStyle = fg; g.fillText(text, x + 5, y + 3);
+  }
+  const short = (s, n) => (s || '').length > n ? s.slice(0, n) + '…' : s;
+  function frame(now) {
+    if (!running) return;
+    const dt = Math.min(100, now - last); last = now;
+    if (!document.hidden) { update(dt); drawWorld(now); drawHud(now); }
+    requestAnimationFrame(frame);
+  }
+  function start() { if (running) return; running = true; layout(); last = performance.now(); requestAnimationFrame(frame); }
+  function stop() { running = false; }
+  cv.addEventListener('click', ev => {
+    const r = cv.getBoundingClientRect(); const wx = (ev.clientX - r.left) / scale, wy = (ev.clientY - r.top) / scale;
+    let best = null, bd = 14;
+    for (const e of EMPS) { if (Ctl.kid && e.pro) continue; const c = C[e.id]; const d = Math.hypot(c.x - wx, c.y - 5 - wy); if (d < bd) { bd = d; best = e.id; } }
+    if (best) { selected = best; Ctl.selected = best; Ctl.follow = false; renderAll(); }
+  });
+  window.addEventListener('resize', () => { if (running) layout(); });
+  buildMap(); paintBg();
+  return { reset, handoff, start, stop, select(id) { selected = id; }, debug: () => C };
+})();
+
+/* ========== 共用组件（HTML 字符串） ========== */
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const fmtT = ms => { const s = Math.floor(ms / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); };
+const av = (id, cls = '') => `<span class="av ${cls}"><img src="${AVATAR[id]}" alt=""></span>`;
+const visibleEmps = () => EMPS.filter(e => !(Ctl.kid && e.pro));
+const IC = {
+  think: '<svg viewBox="0 0 24 24" class="i"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
+  tool: '<svg viewBox="0 0 24 24" class="i"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4z"/></svg>',
+  result: '<svg viewBox="0 0 24 24" class="i"><path d="M20 6 9 17l-5-5"/></svg>',
+  output: '<svg viewBox="0 0 24 24" class="i"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="m21 15-5-5L5 21"/></svg>',
+  log: '<svg viewBox="0 0 24 24" class="i"><path d="M4 6h16M4 12h16M4 18h10"/></svg>',
+  error: '<svg viewBox="0 0 24 24" class="i"><path d="M12 8v5M12 17h.01"/><circle cx="12" cy="12" r="9"/></svg>',
+  approval: '<svg viewBox="0 0 24 24" class="i"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>',
+  handoff: '<svg viewBox="0 0 24 24" class="i"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  spend: '<svg viewBox="0 0 24 24" class="i"><circle cx="12" cy="12" r="9"/><path d="M9 9h6M9 13h6M12 9v8"/></svg>',
+  retry: '<svg viewBox="0 0 24 24" class="i"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>',
+};
+const KIND_TXT = { think: '思考', tool: '工具调用', result: '结果', output: '中间产物', log: '日志', error: '错误', approval: '审批', handoff: '交接', spend: '花费', retry: '重试' };
+
+function approvalCards() {
+  const pend = S.inbox.filter(x => x.type === 'approval' && x.state === 'pending');
+  return pend.map(it => {
+    const step = stepOf(it.step); const no = STEPS.findIndex(s => s.id === it.step) + 1;
+    const kindTxt = { quote: '报价确认', credits: '扣积分', external: '对外发送' }[it.kind];
+    let body = '';
+    if (it.kind === 'quote') {
+      const q = S.task.quote;
+      body = `<table>${q.items.map((x, i) => `<tr><td>${i + 1}. ${esc(STEPS[i].title)} · ${av(STEPS[i].emp, 'sm')}</td><td>${x.route === 'cloud' ? x.credits + ' 积分' : x.route === 'own' ? '自用 ' + x.calls + ' 次' : '本机'}</td></tr>`).join('')}</table>
+        <div class="bal">合计 <b>约 ${q.totalCredits} 积分</b> + 自用 API ${q.ownCalls} 次（不扣积分） · 余额 <b>${S.balance}</b></div>`;
+    } else {
+      body = `<div class="det"><span class="mono">${esc(it.desc)}</span></div>
+        ${it.items ? `<table>${it.items.map(([n, c]) => `<tr><td>${esc(n)}</td><td>${c ? c + ' 积分' : '—'}</td></tr>`).join('')}</table>` : ''}
+        <div class="bal">${it.credits ? `本次 <b>约 ${it.credits} 积分</b> · 余额 ${S.balance} → <b>${S.balance - it.credits}</b>` : '<b>不扣积分</b> · 但会把内容发到平台账号上'}</div>`;
+    }
+    return `<div class="ap ${it.kind}">
+      <div class="h"><span class="kind">${kindTxt}</span><span class="who">${av(it.emp, 'sm')} ${EMP[it.emp].name} · 第 ${no} 步</span></div>
+      <div class="ttl">${esc(it.title)}</div>${it.kind === 'quote' ? `<div class="det">${esc(it.desc)}</div>` : ''}
+      ${body}
+      <div class="acts">
+        <button class="btn ok" data-ap="${it.id}" data-d="approve">${it.kind === 'quote' ? '确认报价，开工' : '批准'}</button>
+        ${it.batch ? `<button class="btn" data-ap="${it.id}" data-d="approveAll">本任务内同类都批准</button>` : ''}
+        <button class="btn danger" data-ap="${it.id}" data-d="reject">${it.kind === 'quote' ? '取消任务' : '拒绝'}</button>
+      </div></div>`;
+  }).join('');
+}
+
+const evHTML = (l, fresh) => `<div class="ev ${l.kind} ${l.route || ''}${fresh ? ' fresh' : ''}"><span class="t">${fmtT(l.t)}</span><span class="ic">${IC[l.kind]}</span><div class="bd"><div class="k"><b>${KIND_TXT[l.kind]}</b></div><div class="tx">${esc(l.text)}</div>${l.detail ? `<div class="dt">${esc(l.detail)}</div>` : ''}</div></div>`;
+// 操作窗口：事件流只追加新条目，旧条目不重绘（不闪、不丢滚动位置）
+function renderOW(container) {
+  const sel = Ctl.follow ? S.lastActive : Ctl.selected;
+  if (!container.querySelector('.stream')) container.innerHTML = '<div class="owtop"></div><div class="stream"></div>';
+  const tabs = `<div class="ow-tabs"><button class="ow-tab all ${Ctl.follow ? 'on' : ''}" data-ow="follow">跟随最新</button>${visibleEmps().map(e => {
+    const st = S.employees[e.id].status;
+    return `<button class="ow-tab ${!Ctl.follow && Ctl.selected === e.id ? 'on' : ''}" data-ow="${e.id}">${av(e.id, 'sm')}${e.name}${st === 'working' ? '<i class="mini"></i>' : st === 'waiting' ? '<i class="mini" style="background:var(--warn)"></i>' : ''}</button>`;
+  }).join('')}</div>`;
+  const E2 = EMP[sel], st = S.employees[sel];
+  const head = `<div class="ow-head">${av(sel)}<div><div class="nm">${E2.name} <span class="stl ${st.status}">${STATUS_TXT[st.status]}</span></div>
+    <div class="sub">${esc(st.activity || E2.role)}</div><div class="sess">${st.session} · 工具 ${E2.tools.join(' / ')}</div></div></div>`;
+  setHTML(container.querySelector('.owtop'), tabs + head);
+  const stream = container.querySelector('.stream'), logs = st.logs, n = +(stream.dataset.n || 0);
+  const atBottom = stream.scrollHeight - stream.scrollTop - stream.clientHeight < 40;
+  if (stream.dataset.emp !== sel || stream.dataset.ver !== String(Ctl.resetVer) || n > logs.length || !logs.length) {
+    stream.innerHTML = logs.length ? logs.map(l => evHTML(l, false)).join('') : `<div class="empty">${E2.name}还没有接到活。<br>员工的思考、工具调用、中间产物和日志会在这里一步一步出现。</div>`;
+    stream.dataset.emp = sel; stream.dataset.ver = Ctl.resetVer; stream.scrollTop = stream.scrollHeight;
+  } else if (logs.length > n) {
+    stream.insertAdjacentHTML('beforeend', logs.slice(n).map(l => evHTML(l, true)).join(''));
+    if (atBottom) stream.scrollTop = stream.scrollHeight;
+  }
+  stream.dataset.n = logs.length;
+}
+function setHTML(el, html) { if (el._html !== html) { el.innerHTML = html; el._html = html; } }
+
+function briefCard() {
+  const b = S.brief; if (!b) return '';
+  const thumbs = b.outputs.map(o => { const [a, c] = { card: ['#e27b98', '#f2ede4'], text: ['#5fc0a0', '#f2ede4'], image: ['#e8c46c', '#b8432b'], video: ['#a88cf0', '#18181b'] }[o.kind]; return `<span class="outc"><span class="thumb" style="background:linear-gradient(135deg,${a} 60%,${c} 60%)"></span>${esc(o.name)}</span>`; }).join('');
+  return `<div class="brief"><h3>${esc(b.title)}${Ctl.kid ? '<span class="pill quoted">已记入家长周报</span>' : ''}</h3>
+    <div class="g"><div class="kpi"><div class="v">${b.credits}</div><div class="k">花费积分 / 报价 ${b.quote}</div></div><div class="kpi"><div class="v">${b.own}</div><div class="k">自用 API 次数</div></div>
+    <div class="kpi"><div class="v">${b.outputs.length}</div><div class="k">产出</div></div><div class="kpi"><div class="v">${fmtT(b.elapsed)}</div><div class="k">用时</div></div></div>
+    <ul>${b.lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+    <div class="note" style="margin-top:6px">待办</div><ul>${b.todo.map(l => `<li>${esc(l)}</li>`).join('')}</ul>
+    ${thumbs ? `<div class="outs">${thumbs}</div>` : ''}</div>`;
+}
+
+/* ========== 渲染 ========== */
+const $ = id => document.getElementById(id);
+let lastVer = -1;
+function renderClock() { $('clock').textContent = 'T+' + fmtT(S.elapsed); }
+function renderAll() {
+  renderClock();
+  document.body.classList.toggle('kid', Ctl.kid);
+  $('kidbar').classList.toggle('hide', !Ctl.kid);
+  $('proWrap').classList.toggle('hide', Ctl.kid);
+  $('playBtn').innerHTML = E.playing ? '<svg class="i" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg> 暂停' : `<svg class="i" viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg> ${E.ended ? '重新播放' : E.started ? '继续' : '播放'}`;
+  $('autoSw').classList.toggle('on', Ctl.auto); $('kidSw').classList.toggle('on', Ctl.kid);
+  const pend = S.inbox.filter(x => x.state === 'pending').length;
+  $('bellBadge').textContent = pend; $('bellBadge').classList.toggle('hide', !pend);
+  $('chips').innerHTML = `<span class="chip" title="今日简报">今日 积分 <b>−${S.today.credits}</b><i class="sep">·</i>自用 <b>${S.today.ownCalls}</b> 次<i class="sep">·</i>产出 <b>${S.today.outputs}</b><i class="sep">·</i>余额 <b>${S.balance}</b></span>`;
+  $('sendBtn').disabled = E.started; $('goal').disabled = E.started;
+  $('composer').classList.toggle('sent', E.started);
+  renderInbox();
+  if (Ctl.scene === 'studio') renderStudio(); else renderPixelSide();
+}
+function renderInbox() {
+  const pop = $('inboxPop'); pop.classList.toggle('hide', !Ctl.inboxOpen);
+  if (!Ctl.inboxOpen) return;
+  const items = S.inbox.slice().reverse();
+  pop.innerHTML = `<h4>老板收件箱 · 待审批 / 汇报 / 成果</h4>${items.length ? items.map(it => {
+    const stTxt = it.type === 'report' ? '汇报' : it.state === 'pending' ? '待审批' : it.state === 'approved' ? (it.auto ? '自动通过' : '已批准') : '已拒绝';
+    const cls = it.state === 'pending' ? 'waiting_approval' : it.state === 'rejected' ? 'failed' : it.type === 'report' ? 'done' : 'running';
+    return `<div class="inbox-item">${it.emp ? av(it.emp, 'sm') : '<span class="bossav">简</span>'}<div class="tx"><div>${esc(it.title)}</div><div>${it.emp ? EMP[it.emp].name + ' · ' : ''}${fmtT(it.t)}${it.credits ? ' · 约 ' + it.credits + ' 积分' : ''}</div></div><span class="pill ${cls}">${stTxt}</span></div>`;
+  }).join('') : '<div class="empty">还没有消息</div>'}
+  ${S.outputs.length ? `<h4>成果（${S.outputs.length}）</h4>` + S.outputs.map(o => `<div class="inbox-item">${av(o.emp, 'sm')}<div class="tx"><div>${esc(o.name)}</div><div>素材库 · ${fmtT(o.t)}</div></div></div>`).join('') : ''}`;
+}
+function renderStudio() {
+  const team = visibleEmps();
+  $('teamCount').textContent = `${team.filter(e => S.employees[e.id].status !== 'idle').length}/${team.length} 在忙`;
+  $('team').innerHTML = team.map(e => {
+    const st = S.employees[e.id]; const waiting = st.status === 'waiting';
+    const sel = (Ctl.follow ? S.lastActive : Ctl.selected) === e.id;
+    return `<div class="emp ${sel ? 'sel' : ''}" data-emp="${e.id}"><span class="av st-${st.status}"><img src="${AVATAR[e.id]}" alt=""><i class="dot"></i>${waiting ? '<i class="ping">!</i>' : ''}</span>
+      <div class="meta"><div class="nm">${e.name}<span class="stl ${st.status}">${STATUS_TXT[st.status]}</span></div><div class="role">${e.role}</div><div class="act">${st.activity ? esc(st.activity) : '<span style="color:var(--faint)">' + (st.logs.length ? '空闲' : '待命') + '</span>'}</div></div></div>`;
+  }).join('');
+  $('todayKpi').innerHTML = `<div class="kpi"><div class="v">${S.today.credits}</div><div class="k">积分花费</div></div><div class="kpi"><div class="v">${S.today.ownCalls}</div><div class="k">自用 API 调用</div></div><div class="kpi"><div class="v">${S.today.outputs}</div><div class="k">产出</div></div><div class="kpi"><div class="v">${S.balance}</div><div class="k">积分余额</div></div>`;
+  setHTML($('apStudio'), approvalCards());
+  setHTML($('briefStudio'), briefCard());
+  const T = S.task;
+  if (!T) { $('taskHead').innerHTML = `<div class="card empty">还没有任务。点「下达任务」或顶栏「播放」开始演示：<br>老板下任务 → 管家拆解报价 → 员工执行 → 扣积分 / 对外发送前停下等审批 → 失败自动重试 → 简报。</div>`; $('taskBody').innerHTML = ''; $('viewNote').textContent = ''; }
+  else {
+    const done = T.steps.filter(s => s.status === 'done' || s.status === 'skipped').length;
+    const q = T.quote ? T.quote.totalCredits : 0;
+    $('taskHead').innerHTML = `<div class="card taskhead"><div class="t1"><h2>${esc(T.title)}</h2><span class="pill ${T.status}">${TASK_TXT[T.status]}</span></div>
+      <div class="note" style="font-size:12px;color:var(--sub)">负责人 ${av('butler', 'sm')} 管家 · 下达于 ${fmtT(T.createdAt)}</div>
+      <div class="bars"><div><div class="lbl">进度<b>${done}/${T.steps.length || 8} 步</b></div><div class="bar"><i style="width:${T.steps.length ? done / T.steps.length * 100 : 5}%"></i></div></div>
+      <div><div class="lbl">积分 已花 / 报价<b>${T.spent.credits} / ${q || '—'}</b></div><div class="bar cr"><i style="width:${q ? Math.min(100, T.spent.credits / q * 100) : 0}%"></i></div></div></div></div>`;
+    $('viewNote').textContent = Ctl.view === 'chat' ? '老板与员工的对话、交接和审批记录' : '每张卡：负责人、工具、云端 / 自用、报价与实际花费';
+    $('taskBody').innerHTML = Ctl.view === 'steps' ? stepsView(T) : Ctl.view === 'kanban' ? kanbanView(T) : chatView();
+  }
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === Ctl.view));
+  renderOW($('owStudio'));
+}
+function lastLogOf(emp) { const l = S.employees[emp].logs; for (let i = l.length - 1; i >= 0; i--) if (['tool', 'result', 'output', 'error', 'retry'].includes(l[i].kind)) return l[i]; return null; }
+function stepsView(T) {
+  if (!T.steps.length) return '<div class="card empty">管家正在拆解任务…</div>';
+  return `<div class="steps">${T.steps.map((s, i) => {
+    const active = ['running', 'waiting_approval', 'failed'].includes(s.status);
+    const ll = active ? lastLogOf(s.emp) : null;
+    const cost = s.route === 'cloud' ? `报价 ${s.credits} 积分 · 已花 <b style="color:var(--fg)">${s.spentCredits}</b>` : s.route === 'own' ? `自用 ${s.ownCalls}/${s.calls} 次` : '本机';
+    return `<div class="step ${s.status}" data-step="${s.id}"><span class="no">${s.status === 'done' ? '✓' : i + 1}</span><div class="ttl">${esc(s.title)}</div><span class="pill ${s.status}">${TASK_TXT[s.status]}${s.note ? ' · ' + esc(s.note) : ''}</span>
+      <div class="sub">${av(s.emp, 'sm')} ${EMP[s.emp].name} ${s.tools.map(t => `<span class="tool">${t}</span>`).join('')} <span class="route ${s.route}">${ROUTE_TXT[s.route]}</span> ${s.gate ? `<span class="gate ${s.gate}">${GATE_TXT[s.gate]}</span>` : ''} <span>${cost}</span>${s.retries ? ` <span class="gate credits">重试 ${s.retries} 次</span>` : ''}</div>
+      ${s.status !== 'pending' ? `<div class="bar"><i style="width:${s.progress}%;${s.status === 'failed' ? 'background:var(--accent)' : s.status === 'waiting_approval' ? 'background:var(--warn)' : ''}"></i></div>` : ''}
+      ${s.error ? `<div class="err">✕ ${esc(s.error)} · 自动重试中</div>` : ''}
+      ${ll ? `<div class="last">↳ ${esc(ll.text)}</div>` : ''}</div>`;
+  }).join('')}</div>`;
+}
+function kanbanView(T) {
+  const cols = [['pending', '待开始'], ['running', '进行中'], ['waiting_approval', '等审批'], ['done', '完成']];
+  const bucket = s => s.status === 'failed' ? 'running' : s.status === 'skipped' ? 'done' : s.status;
+  return `<div class="kanban">${cols.map(([k, n]) => { const list = T.steps.filter(s => bucket(s) === k); return `<div class="kcol"><h5>${n}<span>${list.length}</span></h5>${list.map(s => `<div class="kcard"><div class="k1">${av(s.emp, 'sm')}${esc(s.title)}</div><div class="k2"><span class="route ${s.route}">${s.route === 'cloud' ? s.credits + ' 积分' : s.route === 'own' ? '自用' : '本机'}</span> ${s.status === 'failed' ? '<span style="color:var(--accent)">失败重试</span>' : s.status === 'skipped' ? '已拒绝' : s.progress && s.status !== 'done' ? s.progress + '%' : ''}</div></div>`).join('')}</div>`; }).join('')}</div>`;
+}
+function chatView() {
+  return `<div class="chat">${S.chat.map(m => {
+    if (m.who === 'boss') return `<div class="msg boss"><span class="bossav">老板</span><div class="bubble">${esc(m.text)}</div></div>`;
+    if (m.who === 'sys') return `<div class="msg sys"><div class="bubble">${fmtT(m.t)} · ${esc(m.text)}</div></div>`;
+    if (m.who === 'approval') { const it = S.inbox.find(x => x.id === m.id); return `<div class="msg sys"><div class="bubble">${fmtT(m.t)} · ${EMP[it.emp].name} 请求审批：${esc(it.title)}（${it.state === 'pending' ? '待处理，见上方卡片' : it.state === 'approved' ? '已批准' : '已拒绝'}）</div></div>`; }
+    return `<div class="msg">${av(m.who, 'sm')}<div class="bubble"><div class="who">${EMP[m.who].name} · ${fmtT(m.t)}</div>${esc(m.text)}</div></div>`;
+  }).join('')}</div>`;
+}
+function renderPixelSide() {
+  const T = S.task;
+  $('pTask').innerHTML = !T ? '<div class="card note">还没有任务。点顶栏「播放」，小生物们就会开工。</div>' :
+    `<div class="card pmini"><div class="row"><b>${esc(T.title)}</b><span class="pill ${T.status}">${TASK_TXT[T.status]}</span></div>
+      <div class="psteps">${(T.steps.length ? T.steps : STEPS.map(() => ({ status: 'pending' }))).map(s => `<i class="${s.status}" title="${esc(s.title || '')}"></i>`).join('')}</div>
+      <div class="row"><span>积分 已花 / 报价</span><b>${T.spent.credits} / ${T.quote ? T.quote.totalCredits : '—'}</b></div>
+      <div class="row"><span>自用 API</span><b>${T.spent.ownCalls} 次</b></div></div>`;
+  const cards = approvalCards();
+  setHTML($('apPixel'), cards || '<div class="note">没有待审批的事。有员工来敲门时，审批卡会出现在这里。</div>');
+  setHTML($('briefPixel'), briefCard());
+  renderOW($('owPixel'));
+  Pixel.select(Ctl.follow ? null : Ctl.selected);
+}
+
+/* ========== 交互 ========== */
+document.addEventListener('click', ev => {
+  const a = ev.target.closest('[data-ap]'); if (a) { resolve(a.dataset.ap, a.dataset.d); return; }
+  const ow = ev.target.closest('[data-ow]'); if (ow) { if (ow.dataset.ow === 'follow') Ctl.follow = true; else { Ctl.follow = false; Ctl.selected = ow.dataset.ow; } renderAll(); return; }
+  const em = ev.target.closest('[data-emp].emp'); if (em) { Ctl.follow = false; Ctl.selected = em.dataset.emp; renderAll(); return; }
+  if (!ev.target.closest('#inboxPop') && !ev.target.closest('#bellBtn') && Ctl.inboxOpen) { Ctl.inboxOpen = false; renderInbox(); }
+  if (!ev.target.closest('#proWrap')) $('proMenu').classList.add('hide');
+});
+$('bellBtn').onclick = () => { Ctl.inboxOpen = !Ctl.inboxOpen; renderInbox(); };
+$('proBtn').onclick = () => $('proMenu').classList.toggle('hide');
+$('playBtn').onclick = () => Ctl.play();
+$('resetBtn').onclick = () => Ctl.reset();
+$('sendBtn').onclick = () => { if (!E.started) Ctl.play(true); };
+$('autoSw').onclick = () => { Ctl.auto = !Ctl.auto; if (Ctl.auto) S.inbox.filter(x => x.state === 'pending').forEach(x => E.autoTimers.push({ id: x.id, left: 1500 })); renderAll(); };
+$('kidSw').onclick = () => { Ctl.kid = !Ctl.kid; if (Ctl.kid) setScene('pixel'); if (Ctl.kid && EMP[Ctl.selected].pro) Ctl.selected = 'butler'; renderAll(); };
+document.querySelectorAll('#speedSeg button').forEach(b => b.onclick = () => { Ctl.speed = E.speed = +b.dataset.v; document.querySelectorAll('#speedSeg button').forEach(x => x.classList.toggle('on', x === b)); });
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => { Ctl.view = b.dataset.v; renderAll(); });
+document.querySelectorAll('#sceneSeg button').forEach(b => b.onclick = () => setScene(b.dataset.s));
+function setScene(s) {
+  Ctl.scene = s;
+  document.querySelectorAll('#sceneSeg button').forEach(x => x.classList.toggle('on', x.dataset.s === s));
+  $('studio').classList.toggle('hide', s !== 'studio'); $('pixel').classList.toggle('hide', s !== 'pixel');
+  if (s === 'pixel') Pixel.start(); else Pixel.stop();
+  renderAll();
+}
+document.addEventListener('keydown', ev => { if (ev.target.tagName === 'TEXTAREA') return; if (ev.code === 'Space') { ev.preventDefault(); Ctl.play(); } });
+
+// 地址参数：?scene=pixel&kid=1&auto=1&speed=4&play=1，方便截图和演示
+buildAvatars();
+S = freshState(); E = freshEngine();
+const qs = new URLSearchParams(location.search);
+Ctl.auto = qs.get('auto') === '1'; Ctl.kid = qs.get('kid') === '1';
+Ctl.speed = E.speed = +(qs.get('speed') || 1);
+document.querySelectorAll('#speedSeg button').forEach(x => x.classList.toggle('on', +x.dataset.v === E.speed));
+Pixel.reset();
+setScene(qs.get('scene') ? (qs.get('scene') === 'pixel' ? 'pixel' : 'studio') : Ctl.kid ? 'pixel' : 'studio'); // 少儿模式默认像素版
+if (qs.get('play') === '1') Ctl.play(true);
+window.HelaDemo = { get state() { return S; }, get engine() { return E; }, resolve, setScene, Ctl };
+</script>
+</body>
+</html>

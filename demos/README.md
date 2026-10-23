@@ -5,3 +5,4 @@
 | 原型 | 说明 |
 | --- | --- |
 | [expert-team](expert-team/index.html) | AI 助手「专家团」：右下角胶囊展开成大厅、打字时专家头像预感知、@ 召唤、专家交接、两人并行作答、私聊与「发到群里」。右上角「▶ 演示」自动连播全部场景（约 45 秒），`Esc` 收起，`Ctrl/⌘+K` 展开 |
+| [office](office/index.html) | AI 办公室（P0-b，见 [OFFICE-PLAN.md](../docs/OFFICE-PLAN.md)）：精简版 / 像素版两个场景共用一份 OfficeState，同一个假事件脚本驱动（下任务 → 拆解报价 → 执行 → 扣积分 / 对外发送前停下审批 → 失败重试 → 简报）。顶栏播放 / 暂停 / 重置、1× / 2× / 4×、自动批准、少儿模式；空格键播放暂停。地址参数 `?scene=pixel&kid=1&auto=1&speed=4&play=1` 可直接进入某种状态 |
