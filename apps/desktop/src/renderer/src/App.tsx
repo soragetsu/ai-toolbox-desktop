@@ -15,6 +15,7 @@ import { LeadsPage } from './pages/Leads'
 import { FloatPanel } from './pages/leads/FloatPanel'
 import { LoginPage } from './pages/Login'
 import { SettingsPage } from './pages/Settings'
+import { OfficePage } from './components/office/OfficePage'
 import { AccountProvider, useAccount } from './lib/account'
 import { AppearanceProvider } from './lib/appearance'
 import { NavCtx } from './lib/nav'
@@ -23,9 +24,10 @@ import { EASE } from './lib/motion'
 
 const PAGES: Record<PageId, () => JSX.Element | null> = {
   home: HomePage, image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
+  office: OfficePage,
 }
 /** 需要铺满一屏的 bento 页面（内部自行处理滚动） */
-const FILL: Partial<Record<PageId, true>> = { home: true, image: true }
+const FILL: Partial<Record<PageId, true>> = { home: true, image: true, office: true }
 
 /** 页面路由同步到 location.hash（#/image），便于刷新保持页面、截图时直达指定页面 */
 const pageFromHash = (): PageId => {

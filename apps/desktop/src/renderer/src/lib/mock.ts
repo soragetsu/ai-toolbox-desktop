@@ -11,6 +11,7 @@ import { RATIO_SIZES } from './mock-data'
 import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection } from '@toolbox/agent/src/llm/presets'
 import { DEFAULT_EXPERT, mergeExperts, sanitizeExpert, type Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
+import { createOfficeMock } from './office-mock'
 
 const PALETTES = [
   ['#8b5cf6', '#22d3ee', '#0b0b12'],
@@ -320,6 +321,8 @@ export function installMock() {
   } as any
   installSpeechMock(api, sleep)
   installGrsaiMock(api, sleep)
+  // AI 办公室：回放原型同款假脚本（见 office-mock.ts）
+  api.office = createOfficeMock()
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }

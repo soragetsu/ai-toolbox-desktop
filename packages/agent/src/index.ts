@@ -7,3 +7,4 @@ export { DshBridge, completionToChunks, toWireName, type LlmUpstream } from './d
 export * from './experts'
 export * from './experts-runner'
 export { installDshRuntime, type DshManifest, type DshManifestAsset, type DshInstallProgress, type DshInstallResult } from './dsh/install'
+export * from './office/engines'

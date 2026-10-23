@@ -1,7 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join, parse } from 'node:path'
-import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sdk'
+import { definePlugin, defineTool, quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import {
   buildMixCommand,
   extractCover,
@@ -157,6 +157,8 @@ export default definePlugin({
       { cues: Cue[]; srtPath: string; duration: number }
     >({
       name: 'editor.asr',
+      requiresApproval: true,
+      estimate: (_i, route) => quoteCalls('editor.asr', route, 1),
       description: 'AI 识别字幕：抽取视频/音频的音轨做语音识别，按标点和每行字数拆成字幕。返回的时间相对素材文件开头（已加上 start），同时保存一份 SRT',
       parameters: {
         type: 'object',
@@ -225,6 +227,8 @@ export default definePlugin({
       { path: string; duration: number; sentences: TtsSentence[]; format: 'mp3' | 'wav' }
     >({
       name: 'editor.tts',
+      requiresApproval: true,
+      estimate: (_i, route) => quoteCalls('editor.tts', route, 1),
       description: 'AI 配音：把文案合成为语音，保存到数据目录 voiceovers，返回音频路径、时长与每句时间（可直接生成字幕）',
       parameters: {
         type: 'object',

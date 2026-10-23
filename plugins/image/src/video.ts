@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import { defineTool, type PluginContext } from '@toolbox/plugin-sdk'
+import { defineTool, quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import type { ComfyClient } from './comfy'
 import { cloudWithHint, downloadResults, pollStatus, toDataUrl, writeMeta } from './grsai'
 import { GrsaiError, grsaiDirectOf, grsaiVideoBody, localTaskId, mapState } from './grsai-direct'
@@ -148,6 +148,8 @@ export const videoModelsTool = defineTool<Record<string, never>, { models: Video
 export function videoTool(getClient: (ctx: PluginContext) => ComfyClient) {
   return defineTool<VideoGenerateInput, VideoGenerateOutput>({
     name: 'video.generate',
+    requiresApproval: true,
+    estimate: (_i, route) => quoteCalls('video.generate', route, 1, '按条'),
     description:
       '文生视频或图生视频：默认走 grsai 云端商用 API（agnes-video-2.5 / minimax-h3，按条扣积分）；高级选项可用本地 ComfyUI 跑 Wan2.1/2.2。可选时长（秒）、比例（16:9/9:16/1:1）、首帧图片，返回本地 mp4 路径',
     parameters: {

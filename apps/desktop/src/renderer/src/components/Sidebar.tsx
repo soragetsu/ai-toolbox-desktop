@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { House, Image, Video, Scissors, MessageCircle, Magnet, Settings, type LucideIcon } from 'lucide-react'
+import { House, Image, Video, Scissors, MessageCircle, Magnet, Settings, Building2, type LucideIcon } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 import { BRAND } from '../../../shared/brand'
 import clsx from 'clsx'
@@ -11,12 +11,13 @@ import { useAccount } from '../lib/account'
 import { ExpertEntry } from './assistant/ExpertEntry'
 import type { Expert } from './assistant/types'
 
-export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings'
+export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings' | 'office'
 type Item = { id: PageId; label: string; icon: LucideIcon }
 const GROUPS: { cap?: string; items: Item[] }[] = [
   { items: [{ id: 'home', label: '工作台', icon: House }] },
   { cap: '创作', items: [{ id: 'image', label: 'AI 生图', icon: Image }, { id: 'video', label: 'AI 生视频', icon: Video }, { id: 'editor', label: '信息流剪辑', icon: Scissors }] },
   { cap: '运营', items: [{ id: 'service', label: '自动客服', icon: MessageCircle }, { id: 'leads', label: '抖音获客', icon: Magnet }] },
+  { cap: '办公室', items: [{ id: 'office', label: 'AI 办公室', icon: Building2 }] },
 ]
 
 /** 新线索数（侧边栏绿色徽章）：离线 / 未授权时接口会报错，静默忽略 */
