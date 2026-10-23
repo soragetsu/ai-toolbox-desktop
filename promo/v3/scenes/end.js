@@ -13,7 +13,7 @@ import { rng, clamp, lerp, inv, sstep, smooth, easeInOutCubic, easeOutCubic, eas
 
 const SHUTTER = 1 / 60
 const WHITE = [0.949, 0.929, 0.894]
-const COOL = [0.50, 0.60, 0.86], WARM = [0.95, 0.42, 0.32], AMBER = [0.92, 0.62, 0.30]
+const COOL = [0.46, 0.56, 0.92], WARM = [0.95, 0.42, 0.32], AMBER = [0.92, 0.62, 0.30]
 
 // —— 光场：底色 + 6 团高斯光（bg 模式不透明，glow 模式相加）——
 const FIELD = /* glsl */ `
@@ -82,7 +82,7 @@ void main() {
   float core = exp(-pow(d / uW, 2.0));
   float g1 = exp(-d / (uW * 5.0)) * 0.45;
   float g2 = exp(-d / (uW * 26.0)) * 0.16;
-  vec3 c = col * (g1 + g2) * (1.0 + hot * 1.5) + mix(col, vec3(1.0, 0.97, 0.94), 0.55 + 0.3 * hot) * core * (1.0 + hot);
+  vec3 c = col * (g1 + g2) * (1.0 + hot * 1.5) + mix(col, vec3(1.0, 0.97, 0.94), 0.32 + 0.4 * hot) * core * (1.0 + hot);
   c *= arc * (1.0 + head) * uK;
   gl_FragColor = vec4(c, 0.0);
 }
@@ -125,7 +125,7 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
   const [texL, texK] = await Promise.all([loadTexture('./scenes/end/screen-light.jpg'), loadTexture('./scenes/end/screen-ink.jpg')])
   const scrL = uiPlane(texL), scrK = uiPlane(texK)
   for (const s of [scrL, scrK]) { s.u.uRadius.value = 44; s.shadow.material.uniforms.uOpacity.value = 0.5 }
-  scrL.group.scale.setScalar(0.36); scrK.group.scale.setScalar(0.47)
+  scrL.group.scale.setScalar(0.31); scrK.group.scale.setScalar(0.47)
   scrK.u.uRim.value = 0.75
   const cam = new THREE.PerspectiveCamera(30, 16 / 9, 10, 40000)
   const FOC = 540 / Math.tan(15 * Math.PI / 180)    // 30° 视角下 1 单位 = 1px 的距离
@@ -173,19 +173,20 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
   const parts = createParticles({ n, start, target, scale })
   const pu = parts.uniforms
   pu.uAssDur.value = dA; pu.uGradScale.value = gradScale; pu.uKeyScale.value = 300; pu.uLight.value = 0
-  pu.uC.value.set(formC.x, formC.y, -120)
+  pu.uC.value.set(formC.x, formC.y, 0)
   pu.uVortex.value.set(E.burst - 0.02, E.burst + 0.3)
-  pu.uDiskR.value.set(30, 280)
+  pu.uDiskR.value.set(22, 175)
+  pu.uKick.value.set(0.06, 0.22, 0.35)   // 小漩涡：不往左上甩、盘要薄，像一团被拧紧的光
   pu.uCollapse.value.set(1e6, 1e6 + 1)   // 不收成横带，直接从漩涡卷进风车
   pu.uBand.value.set(formC.x - 40, formC.y)
   pu.uBandSize.value.set(520, 300)
-  pu.uOmega.value = 5.0
-  pu.uTilt.value = 0.55
-  pu.uOpacity.value = 0.9
-  pu.uSize.value = 2.0
+  pu.uOmega.value = 4.2
+  pu.uTilt.value = 0.42
+  pu.uOpacity.value = 0.85
+  pu.uSize.value = 1.5
 
   // —— 时间函数 ——
-  const gradPhase = (t) => (t - 70.6) * 0.22
+  const gradPhase = (t) => (t - 70.6) * 0.22 - 0.35   // 风车拼成时落在朱砂→珊瑚→琥珀段，不扫到米白
   const flowRing = (t) => (t - 64.8) * 0.28
   const ringR = (t) => t < E.grow[0] ? lerp(455, 470, smooth(inv(E.ring[0], E.grow[0], t))) : lerp(470, 1350, easeInCubic(inv(E.grow[0], E.cut1, t)))
   const millAt = (t) => {
@@ -288,7 +289,7 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
         scrK.u.uFocus.value = cam.position.distanceTo(new THREE.Vector3(-400, -400, 140)); scrK.u.uT.value = t
         draw(stage, scrK.group, cam)
         // 前面那块：亮主题工作台
-        scrL.group.position.set(-400, -420 - 1000 * (1 - kL), 140)
+        scrL.group.position.set(-440, -390 - 1000 * (1 - kL), 140)
         scrL.group.rotation.set(-0.05, 0.36 - 0.16 * (1 - kL), 0.02)
         scrL.u.uOpacity.value = o * sstep(0, 0.3, kL); scrL.shadow.material.uniforms.uOpacity.value = 0.5 * o
         scrL.u.uFocus.value = scrK.u.uFocus.value; scrL.u.uT.value = t
@@ -312,10 +313,10 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
     const bl = sstep(b0, b1, t) * (1 - sstep(b1, b2, t))
     const ok = outK(t)
     bgF.set(t, [0, 0, 0], 0, [
-      { x: -560, y: 330, r: 900, k: 0.17 * bl, c: WARM },
-      { x: -420, y: -420, r: 850, k: 0.17 * bl, c: [0.36, 0.52, 0.50] },
-      { x: 520, y: 360, r: 800, k: 0.13 * bl, c: AMBER },
-      { x: 600, y: -380, r: 820, k: 0.20 * bl, c: [0.42, 0.52, 0.78] },
+      { x: -640, y: 400, r: 820, k: 0.17 * bl, c: WARM },
+      { x: -460, y: -440, r: 780, k: 0.11 * bl, c: AMBER },
+      { x: 640, y: -160, r: 950, k: 0.24 * bl, c: [0.40, 0.50, 0.80] },
+      { x: 260, y: 460, r: 700, k: 0.10 * bl, c: [0.55, 0.58, 0.74] },
     ])
     draw(stage, bgF.mesh)
     // 光点：69.9 出现，70.0 炸开后缩小，拼字后变成风车背后的一团暖光，最后收掉

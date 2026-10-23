@@ -23,6 +23,7 @@ uniform float uTimes[9];
 uniform float uOmega, uTilt, uAssDur;
 uniform vec3 uC;
 uniform vec2 uCollapse, uBand, uBandSize, uVortex, uDiskR;
+uniform vec3 uKick;                            // 甩动 / 盘厚 / 湍流 倍率（默认 1，T7 片尾小漩涡调小）
 uniform int uTexW, uTexH;
 vec3 turb(vec3 p) {
   return vec3(sin(p.y * 1.7 + p.z) + sin(p.z * 2.3 + p.x * 1.3),
@@ -37,8 +38,8 @@ vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
   bool bokeh = R.w > 0.985;                    // 极少数贴近镜头的大虚化光斑
   // —— 碎开：从关键词上剥落，被风往左上吹成一缕 ——
   vec3 W = vec3(S.xy, 0.0);
-  W.xy += vec2(-1.0, 0.62) * (380.0 * u + 1500.0 * u * u) * (0.55 + R.y);
-  W += (vec3(R.z, R.w, R.x) - 0.5) * vec3(90.0, 70.0, 160.0) * u * (0.6 + R.y);
+  W.xy += vec2(-1.0, 0.62) * (380.0 * u + 1500.0 * u * u) * (0.55 + R.y) * uKick.x;
+  W += (vec3(R.z, R.w, R.x) - 0.5) * vec3(90.0, 70.0, 160.0) * u * (0.6 + R.y) * uKick.x;
   // —— 漩涡（第一版的饱满圆盘）：从关键词处螺旋展开成一个倾斜的大圆盘，差速旋转 + 湍流 ——
   float kV = smoothstep(uVortex.x + R.x * 0.08, uVortex.y + R.x * 0.08, t);
   bool wisp = R.z < 0.22;                       // 剥落那一缕：先被风吹走，再卷进漩涡；其余粒子在漩涡展开时才显现
@@ -51,16 +52,16 @@ vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
     float r = mix(r0, Rb, kr);
     float om = uOmega * pow(520.0 / Rb, 0.6) * (0.85 + 0.3 * R.y);
     float ang = th0 + (R.y - 0.5) * 3.4 * kr + om * (tv - 0.18 * (1.0 - exp(-tv / 0.18)));   // 逆时针
-    float h = ((R.w - 0.5) * 140.0 + sin(ang * 2.0 + R.y * 6.283) * 60.0) * kr;
+    float h = ((R.w - 0.5) * 140.0 + sin(ang * 2.0 + R.y * 6.283) * 60.0) * kr * uKick.y;
     vec3 lp = vec3(r * cos(ang), r * sin(ang), h);
     float tl = uTilt * kr, cs = cos(tl), sn = sin(tl);
     vec3 V = vec3(lp.x, lp.y * cs - lp.z * sn, -lp.y * sn + lp.z * cs);    // 圆盘下半部分朝镜头
     V += vec3(uC.xy, uC.z * kr);
     // 甩动：刚卷进来时整体往左上甩一下、每颗各自炸开一点
     float kick = tv * exp(-tv / 0.2);
-    V.xy += vec2(-1.0, 0.45) * 1400.0 * kick * (0.4 + R.z);
-    V += (vec3(R.z, R.w, R.x) - 0.5) * 1100.0 * kick * (0.5 + R.y);
-    V += turb(V * 0.0023 + vec3(0.0, 0.0, t * 0.7 + R.y)) * 55.0 * kr;
+    V.xy += vec2(-1.0, 0.45) * 1400.0 * kick * (0.4 + R.z) * uKick.x;
+    V += (vec3(R.z, R.w, R.x) - 0.5) * 1100.0 * kick * (0.5 + R.y) * uKick.x;
+    V += turb(V * 0.0023 + vec3(0.0, 0.0, t * 0.7 + R.y)) * 55.0 * kr * uKick.z;
     if (bokeh) V += vec3((R.y - 0.5) * 900.0, (R.z - 0.5) * 500.0, 520.0 + R.x * 250.0) * kr;
     W = mix(W, V, kV);
     if (!wisp) alpha *= smoothstep(0.0, 0.4, kV) * smoothstep(0.04, 0.35, kr);   // 展开以后才显现，避免在关键词处堆成一团
@@ -229,6 +230,7 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     uC: { value: new THREE.Vector3(0, -40, -350) }, uTexW: { value: TW }, uTexH: { value: TH },
     uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uVortex: { value: new THREE.Vector2(13.95, 14.25) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1300, 300) },
     uDiskR: { value: new THREE.Vector2(220, 1550) },   // 漩涡圆盘内外半径（T7 片尾用小圆盘）
+    uKick: { value: new THREE.Vector3(1, 1, 1) },
   }
   const compute = new THREE.Mesh(fsGeo, new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: COMPUTE, uniforms: cu, depthTest: false, depthWrite: false }))
   compute.frustumCulled = false
@@ -240,7 +242,7 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     uGradPhase: { value: 0 }, uKeyScale: { value: 300 }, uKeyPhase: { value: 0 }, uOpacity: { value: 1 }, uD: { value: D }, uHalf: { value: new THREE.Vector2(960, 540) }, uInvSub: { value: 0.25 },
     // 运动参数（与预计算共用）
     uTilt: cu.uTilt, uOmega: cu.uOmega, uC: cu.uC, uBand: cu.uBand, uCollapse: cu.uCollapse,
-    uVortex: cu.uVortex, uBandSize: cu.uBandSize, uDiskR: cu.uDiskR,
+    uVortex: cu.uVortex, uBandSize: cu.uBandSize, uDiskR: cu.uDiskR, uKick: cu.uKick,
   }
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, ...PREMUL })
   const mesh = new THREE.Mesh(g, mat)
