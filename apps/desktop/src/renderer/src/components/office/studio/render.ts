@@ -65,17 +65,17 @@ export class StudioRenderer {
   }
   clamp() {
     const t = this.target
-    t.zoom = Math.min(2, Math.max(this.minZoom(), t.zoom))
+    t.zoom = Math.min(1.6, Math.max(this.minZoom(), t.zoom))
     const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)
     const hw = this.cam.w / 2 / t.zoom, hh = this.cam.h / 2 / t.zoom
     t.x = Math.min(b.x - hw, Math.max(a.x + hw, t.x)); if (b.x - a.x < hw * 2) t.x = (a.x + b.x) / 2
     t.y = Math.min(d.y - hh, Math.max(c.y + hh, t.y)); if (d.y - c.y < hh * 2) t.y = (c.y + d.y) / 2
   }
   /** 默认游玩视角：对准工作区和老板门口 */
-  home(snap = false) { const p = iso(7.6, 7.6, 0.3); this.target = { x: p.x, y: p.y, zoom: 1.15 }; this.clamp(); if (snap) this.snap() }
+  home(snap = false) { const p = iso(7.6, 7.6, 0.3); this.target = { x: p.x, y: p.y, zoom: 0.62 }; this.clamp(); if (snap) this.snap() }
   overview() { const p = iso((WORLD.x0 + WORLD.x1) / 2, (WORLD.y0 + WORLD.y1) / 2); this.target = { x: p.x, y: p.y, zoom: 0 }; this.clamp() }
-  focus(gx: number, gy: number, zoom?: number) { const p = iso(gx, gy, 0.3); this.target = { x: p.x, y: p.y, zoom: zoom ?? Math.max(this.target.zoom, 1.25) }; this.clamp() }
-  focusRoom(id: string) { const r = ROOMS.find((x) => x.id === id); if (r) this.focus((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, 1.5) }
+  focus(gx: number, gy: number, zoom?: number) { const p = iso(gx, gy, 0.3); this.target = { x: p.x, y: p.y, zoom: zoom ?? Math.max(this.target.zoom, 0.85) }; this.clamp() }
+  focusRoom(id: string) { const r = ROOMS.find((x) => x.id === id); if (r) this.focus((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, 0.95) }
   panBy(dx: number, dy: number) { this.target.x -= dx / this.target.zoom; this.target.y -= dy / this.target.zoom; this.clamp(); this.snap() }
   zoomAt(f: number, vx: number, vy: number) {
     const before = { x: (vx - this.cam.w / 2) / this.target.zoom + this.target.x, y: (vy - this.cam.h / 2) / this.target.zoom + this.target.y }
@@ -147,7 +147,7 @@ export class StudioRenderer {
       if (!a.visible) continue
       const e = f.employees.find((x) => x.id === a.id)
       if (!e) continue
-      list.push({ key: a.x + a.y + (a.lift > 0.15 ? 0.55 : 0.12) + (a.dragging ? 3 : 0), draw: () => this.drawActor(a, e, f) })
+      list.push({ key: a.x + a.y + (a.lift > 0.15 ? 0.2 : 0.12) + (a.dragging ? 3 : 0), draw: () => this.drawActor(a, e, f) })
     }
     list.sort((p, q) => p.key - q.key)
     for (const d of list) d.draw()
@@ -218,7 +218,7 @@ export class StudioRenderer {
       }
       ctx.restore()
     }
-    for (const it of ITEMS) if (it.floor) drawSprite(ctx, it.key, it.gx, it.gy, 0.05, it.scale, 0.92)
+    for (const it of ITEMS) if (it.floor) drawSprite(ctx, it.key, it.gx, it.gy, 0.05, it.scale, 0.92, it.tint)
     // 窗户投在地上的光斑
     if (L.sun > 0.05) {
       ctx.save()
@@ -407,16 +407,16 @@ export class StudioRenderer {
   private drawPlaque(text: string, axis: 'x' | 'y', gx: number, gy: number, hl: boolean, top = GLASS_TOP) {
     const { ctx, base } = this
     ctx.save()
-    ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif'
-    const tw = ctx.measureText(text).width + 18
+    ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif'
+    const tw = ctx.measureText(text).width + 32
     const off = tw / 200
     if (axis === 'x') wallPlane(ctx, base, 'x', gx - (top === GLASS_TOP ? off : 0), gy + 0.06, top)
     else wallPlane(ctx, base, 'y', gx + 0.06, gy + off, top)
-    ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif'
-    ctx.fillStyle = 'rgba(60,35,15,.25)'; rr(ctx, 2, 3, tw, 20, 4); ctx.fill()
-    ctx.fillStyle = hl ? '#9d6a46' : '#86583a'; rr(ctx, 0, 0, tw, 20, 4); ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(3, 2, tw - 6, 3)
-    ctx.fillStyle = '#fff4e2'; ctx.textBaseline = 'middle'; ctx.fillText(text, 9, 10.5)
+    ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif'
+    ctx.fillStyle = 'rgba(60,35,15,.25)'; rr(ctx, 3, 4, tw, 34, 6); ctx.fill()
+    ctx.fillStyle = hl ? '#9d6a46' : '#86583a'; rr(ctx, 0, 0, tw, 34, 6); ctx.fill()
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(4, 3, tw - 8, 4)
+    ctx.fillStyle = '#fff4e2'; ctx.textBaseline = 'middle'; ctx.fillText(text, 16, 18)
     ctx.restore()
   }
 
@@ -473,14 +473,14 @@ export class StudioRenderer {
     }
     if (hov) ctx.filter = 'brightness(1.1) drop-shadow(0 0 3px rgba(255,255,255,.95))'
     if (it.hit === 'bossDesk' && f.state.inbox.some((i) => i.type === 'approval' && i.state === 'pending')) ctx.filter = 'brightness(1.06) drop-shadow(0 0 4px rgba(245,170,40,.9))'
-    drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale)
+    drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale, 1, it.tint)
     ctx.restore()
     if (it.light === 'screen') {
       // 显示器亮屏：主人在工位上工作时亮，蓝光
       const working = it.owner && f.director.actors.get(it.owner)?.act === 'type'
       if (working || (it.owner === 'boss' && f.light.lamps > 0.5)) {
         ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.35 + Math.sin(f.now / 160) * 0.08
-        drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale)
+        drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale, 1, it.tint)
         ctx.restore()
       }
     }

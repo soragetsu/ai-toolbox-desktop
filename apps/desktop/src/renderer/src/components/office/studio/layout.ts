@@ -79,6 +79,15 @@ export const CHALKBOARD = { axis: 'y' as const, gx: 0.04, gy: 12.2, top: 1.18, w
 export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.28 : 0.82, w: 0.78, h: 0.38 }))
 
 export const ITEMS: Item[] = []
+/** Kenney 默认配色偏红，按 BRIEF 的暖白 / 浅木 / 浅灰调色（运行时 CSS filter，素材原图不动） */
+const TINT = {
+  chair: 'grayscale(.8) brightness(.78) contrast(1.1)',
+  boss: 'hue-rotate(-12deg) saturate(.55) brightness(.72)',
+  rug: 'hue-rotate(28deg) saturate(.35) brightness(1.2)',
+  rugGrey: 'grayscale(.9) brightness(1.25)',
+  sofa: 'hue-rotate(160deg) saturate(.45) brightness(1.05)',
+  sofa2: 'hue-rotate(195deg) saturate(.4) brightness(1.1)',
+}
 type PutOpt = Partial<Pick<Item, 'h' | 'scale' | 'hit' | 'light' | 'owner' | 'shadow' | 'tint'>> & { block?: boolean; floor?: boolean }
 /** 以占地框左上角（最小 gx / gy）放一件家具 */
 function put(key: string, x0: number, y0: number, o: PutOpt = {}) {
@@ -110,11 +119,10 @@ const deskOrder = ['butler', 'director', 'writer', 'painter', 'editor', 'leads',
 const deskPos: [number, number][] = [[7.0, 7.4], [8.9, 7.4], [10.8, 7.4], [12.7, 7.4], [7.95, 10.5], [9.85, 10.5], [11.75, 10.5]]
 deskOrder.forEach((id, i) => {
   const [x, y] = deskPos[i]
-  put('rugRectangle_SW', x - 0.42, y - 0.95, { floor: true, scale: 1, tint: 'rgba(0,0,0,0)' })
   put('desk_NW', x, y, { hit: `desk:${id}` })
-  put('computerScreen_NE', x + 0.08, y + 0.06, { h: 0.384, light: 'screen', owner: id, block: false, shadow: 0 })
-  put('computerKeyboard_SE', x + 0.24, y + 0.06, { h: 0.384, block: false, shadow: 0 })
-  put('chairDesk_SE', x + 0.2, y - 0.42, { block: false, shadow: 0.7 })
+  // 朝向（Kenney 视角 → 面向）：NW=-gy，NE=-gx，SE=+gx，SW=+gy。人坐在桌子 -gy 一侧面朝镜头，笔记本屏幕朝他（NW），矮，不挡脸
+  put('laptop_NW', x + 0.24, y + 0.1, { h: 0.384, light: 'screen', owner: id, block: false, shadow: 0 })
+  put('chairDesk_SW', x + 0.2, y - 0.42, { block: false, shadow: 0.7, tint: TINT.chair })
   DESKS[id] = { x: x + 0.36, y: y - 0.25 }
   wp(`work.desk.${id}`, x + 0.36, y - 0.26, 1, 0.24)
   wp(`work.desk.${id}.side`, x + 0.36, y - 0.75, 1)
@@ -139,24 +147,24 @@ wp('boss.door.2', 5.8, 8.4, 2)
 wp('boss.door.report', 4.4, 6.6, 2)
 
 // ───── 老板室 ─────
-put('rugRounded_SW', 1.1, 8.0, { floor: true })
+put('rugRounded_SW', 1.1, 8.0, { floor: true, tint: TINT.rug })
 put('desk_NW', 1.6, 8.5, { hit: 'bossDesk' })
 put('desk_NW', 2.32, 8.5, { hit: 'bossDesk' })
-put('computerScreen_NE', 1.9, 8.56, { h: 0.384, light: 'screen', owner: 'boss', block: false, shadow: 0 })
-put('laptop_NE', 2.55, 8.55, { h: 0.384, block: false, shadow: 0 })
-put('chairDesk_SE', 2.15, 7.95, { block: false })
+put('computerScreen_NW', 1.95, 8.72, { h: 0.384, light: 'screen', owner: 'boss', block: false, shadow: 0 })
+put('laptop_NW', 2.6, 8.62, { h: 0.384, block: false, shadow: 0 })
+put('chairDesk_SW', 2.15, 7.95, { block: false, tint: TINT.boss })
 put('bookcaseOpen_SE', 0.08, 5.3)
 put('bookcaseOpen_SE', 0.08, 5.75)
 put('pottedPlant_SE', 0.25, 12.4, { hit: 'plant' })
-put('loungeSofa_SW', 1.2, 11.6)
-put('tableCoffee_SE', 1.65, 10.6)
-put('lampRoundFloor_SE', 0.3, 10.0, { light: 'lamp', hit: 'lamp' })
+put('loungeSofa_SE', 0.1, 10.3, { tint: TINT.sofa })
+put('tableCoffee_SE', 0.85, 10.45)
+put('lampRoundFloor_SE', 0.12, 11.5, { light: 'lamp', hit: 'lamp' })
 put('coatRackStanding_SE', 4.4, 12.3)
 wp('boss.desk', 2.3, 8.15, 1, 0.24)
 wp('boss.inbox', 2.9, 9.3, 3)
 
 // ───── 会议室 ─────
-put('rugRectangle_SW', 1.2, 1.1, { floor: true, scale: 1.55 })
+put('rugRectangle_SW', 1.2, 1.1, { floor: true, scale: 1.55, tint: TINT.rugGrey })
 put('table_SW', 1.8, 2.05)
 put('table_SW', 2.64, 2.05)
 put('table_SW', 3.48, 2.05)
@@ -164,9 +172,9 @@ put('table_SW', 1.8, 2.5)
 put('table_SW', 2.64, 2.5)
 put('table_SW', 3.48, 2.5)
 ;[2.1, 2.95, 3.8].forEach((x, i) => {
-  put('chairCushion_SE', x, 1.72, { block: false })
+  put('chairCushion_SW', x, 1.72, { block: false })
   wp(`meeting.seat.${i + 1}`, x + 0.1, 1.84, 1, 0.24)
-  put('chairCushion_NE', x, 3.0, { block: false })
+  put('chairCushion_NW', x, 3.0, { block: false })
   wp(`meeting.seat.${i + 4}`, x + 0.1, 3.1, 3, 0.24)
 })
 wp('meeting.board', 4.95, 1.0, 1)
@@ -175,24 +183,24 @@ put('pottedPlant_SE', 0.3, 4.4, { hit: 'plant' })
 put('cabinetTelevision_SE', 0.08, 2.2)
 
 // ───── 茶水间 ─────
-put('kitchenFridgeLarge_SE', 7.15, 0.08)
-put('kitchenCabinet_SE', 7.75, 0.05)
-put('kitchenSink_SE', 8.18, 0.05)
-put('kitchenCabinet_SE', 8.61, 0.05)
-put('kitchenCabinet_SE', 9.04, 0.05)
-put('kitchenCoffeeMachine_SE', 8.7, 0.12, { h: 0.45, hit: 'coffee', block: false, shadow: 0 })
-put('kitchenMicrowave_SE', 9.1, 0.07, { h: 0.45, block: false, shadow: 0 })
+put('kitchenFridgeLarge_SW', 7.15, 0.08)
+put('kitchenCabinet_SW', 7.75, 0.05)
+put('kitchenSink_SW', 8.18, 0.05)
+put('kitchenCabinet_SW', 8.61, 0.05)
+put('kitchenCabinet_SW', 9.04, 0.05)
+put('kitchenCoffeeMachine_SW', 8.7, 0.12, { h: 0.45, hit: 'coffee', block: false, shadow: 0 })
+put('kitchenMicrowave_SW', 9.1, 0.07, { h: 0.45, block: false, shadow: 0 })
 put('kitchenBar_SE', 9.4, 2.2)
 put('kitchenBar_SE', 9.4, 2.63)
 put('stoolBar_SE', 9.05, 2.35, { block: false })
 put('stoolBar_SE', 9.05, 2.8, { block: false })
-put('loungeSofa_SE', 7.15, 2.3)
+put('loungeSofa_SE', 7.15, 2.3, { tint: TINT.sofa2 })
 put('tableCoffee_SE', 7.8, 2.65)
 put('pottedPlant_SE', 11.0, 4.4, { hit: 'plant' })
 wp('pantry.coffee', 8.82, 0.9, 3)
 wp('pantry.coffee.2', 9.4, 1.2, 3)
-wp('pantry.sofa.1', 7.38, 2.6, 1, 0.22)
-wp('pantry.sofa.2', 7.38, 3.1, 1, 0.22)
+wp('pantry.sofa.1', 7.38, 2.6, 0, 0.22)
+wp('pantry.sofa.2', 7.38, 3.1, 0, 0.22)
 wp('pantry.sofa.3', 8.7, 2.6, 0, 0.3)
 
 // ───── 成果墙 ─────
@@ -201,7 +209,7 @@ put('benchCushion_SW', 12.6, 3.2)
 put('benchCushion_SW', 13.8, 3.2)
 put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant' })
 put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant' })
-put('speaker_SE', 15.6, 2.0)
+put('speaker_NE', 15.6, 2.0)
 wp('gallery.view', 13.4, 2.4, 3)
 
 // ───── 院子（楼前）与外面的世界 ─────

@@ -46,10 +46,24 @@ export function meta(key: string): SpriteMeta & { pack: Pack } {
 export function preload(keys: Iterable<string>) { for (const k of keys) { const m = meta(k); img(m.pack, k) } }
 
 /** 以模型原点为锚点画一张等距图；scale 为额外缩放（自然包会先换算到家具包的单位） */
-export function drawSprite(ctx: CanvasRenderingContext2D, key: string, gx: number, gy: number, h = 0, scale = 1, alpha = 1) {
+const tinted = new Map<string, HTMLCanvasElement>()
+/** 换色：用 CSS filter 预先画一份缓存（素材原图不动） */
+function tintOf(im: HTMLImageElement, key: string, filter: string) {
+  const id = key + '|' + filter
+  let c = tinted.get(id)
+  if (!c) {
+    c = document.createElement('canvas'); c.width = im.naturalWidth; c.height = im.naturalHeight
+    const x = c.getContext('2d')!; x.filter = filter; x.drawImage(im, 0, 0)
+    tinted.set(id, c)
+  }
+  return c
+}
+
+export function drawSprite(ctx: CanvasRenderingContext2D, key: string, gx: number, gy: number, h = 0, scale = 1, alpha = 1, tint?: string) {
   const m = meta(key)
-  const im = img(m.pack, key)
-  if (!im.complete || !im.naturalWidth) return
+  const raw = img(m.pack, key)
+  if (!raw.complete || !raw.naturalWidth) return
+  const im: CanvasImageSource = tint ? tintOf(raw, key, tint) : raw
   const s = (SPRITE_K / m.k) * scale
   const p = iso(gx, gy, h)
   if (alpha !== 1) ctx.globalAlpha = alpha

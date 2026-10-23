@@ -11,6 +11,7 @@ import type { TimeMode } from './studio/lighting'
 import { useOffice, usePrefersReduced } from './shared/useOffice'
 import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, InboxList, OperationWindow, OutputPreview, StatsCard, TaskBoard } from './shared/overlays'
 import { CameraBar, ControlBar } from './shared/ControlBar'
+import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 
 type Open =
@@ -27,6 +28,11 @@ const PRO: { id: 'image' | 'video' | 'editor' | 'service' | 'leads'; label: stri
 const q = new URLSearchParams(location.search)
 
 export function OfficePage() {
+  if (q.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
+  return <Office />
+}
+
+function Office() {
   const { store, state, demo } = useOffice()
   const { go } = useNav()
   const scene = useRef<SceneHandle>(null)
@@ -64,6 +70,14 @@ export function OfficePage() {
   }, [state])
   // 离线预览：?play 直接开始演示脚本
   useEffect(() => { if (q.has('play') && src.kind === 'demo' && !activeTask(store.get())) void src.createTask({ goal: q.get('goal') || '' }) }, [src, store])
+
+  // 演示模式下给无头截图脚本留个口子（宿主模式不暴露）
+  useEffect(() => {
+    if (src.kind !== 'demo') return
+    const w = window as unknown as { __officeUi?: unknown }
+    w.__officeUi = { store, open: (o: Open | null) => setOpen(o), select: setSelected, scene: () => scene.current, setTime, setFollow }
+    return () => { delete w.__officeUi }
+  }, [src, store])
 
   const err = (e: unknown) => setToast(e instanceof Error ? e.message : String(e))
   const name = (id: string) => employees.find((e) => e.id === id)?.name ?? id

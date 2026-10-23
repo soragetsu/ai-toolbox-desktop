@@ -1,5 +1,6 @@
 /** 角落的小控制条（小而不抢眼）+ 小地图 + 专业模式入口；两个场景共用 */
 import clsx from 'clsx'
+import { Building2, Clock, Map as MapIcon, Minus, Moon, Pause, Play, Plus, RefreshCw, RotateCcw, Sun, Sunset } from 'lucide-react'
 import type { ReactNode, RefObject } from 'react'
 import type { DemoControls } from '../demo/source'
 import { TIME_TXT, type TimeMode } from '../studio/lighting'
@@ -21,13 +22,13 @@ export function ControlBar({ demo, reduced, setReduced, time, setTime, follow, s
   return (
     <Pill className="absolute bottom-3 left-3 z-10" >
       {demo && <>
-        <Ctl title={demo.playing ? '暂停' : '播放'} onClick={() => (demo.playing ? demo.pause() : demo.play())}>{demo.playing ? '❚❚' : '▶'}</Ctl>
+        <Ctl title={demo.playing ? '暂停' : '播放'} onClick={() => (demo.playing ? demo.pause() : demo.play())}>{demo.playing ? <Pause size={13} /> : <Play size={13} />}</Ctl>
         {[1, 2, 4].map((n) => <Ctl key={n} title={`${n} 倍速`} on={demo.speed === n} onClick={() => demo.setSpeed(n)}>{n}×</Ctl>)}
-        <Ctl title="重置演示" onClick={() => demo.reset()}>↺</Ctl>
+        <Ctl title="重置演示" onClick={() => demo.reset()}><RotateCcw size={13} /></Ctl>
         <Ctl title="自动批准（演示）" on={demo.autoApprove} onClick={() => demo.setAutoApprove(!demo.autoApprove)}>自动批准</Ctl>
         <Sep />
       </>}
-      <Ctl title={`时间：${TIME_TXT[time]}（点击切换）`} onClick={() => setTime(TIMES[(TIMES.indexOf(time) + 1) % TIMES.length])}>{time === 'night' ? '🌙' : time === 'dusk' ? '🌇' : time === 'cycle' ? '🔄' : '☀️'}<span>{TIME_TXT[time]}</span></Ctl>
+      <Ctl title={`时间：${TIME_TXT[time]}（点击切换）`} onClick={() => setTime(TIMES[(TIMES.indexOf(time) + 1) % TIMES.length])}>{time === 'night' ? <Moon size={13} /> : time === 'dusk' ? <Sunset size={13} /> : time === 'cycle' ? <RefreshCw size={13} /> : time === 'day' ? <Sun size={13} /> : <Clock size={13} />}<span>{TIME_TXT[time]}</span></Ctl>
       <Ctl title="减少动画" on={reduced} onClick={() => setReduced(!reduced)}>减少动画</Ctl>
       <Ctl title="点员工时镜头跟随" on={follow} onClick={() => setFollow(!follow)}>跟随</Ctl>
     </Pill>
@@ -39,11 +40,11 @@ export function CameraBar({ minimap, onHome, onOverview, onZoom }: { minimap: Re
     <div className="absolute bottom-3 right-3 z-10 flex flex-col items-end gap-1.5">
       <Pill className="!p-1.5"><canvas ref={minimap} width={176} height={120} title="小地图：点哪看哪" className="block h-[120px] w-[176px] cursor-pointer rounded-lg bg-[#e8e2d4]" /></Pill>
       <Pill>
-        <Ctl title="回到办公室" onClick={onHome}>🏢 回到办公室</Ctl>
-        <Ctl title="全景" onClick={onOverview}>全景</Ctl>
+        <Ctl title="回到办公室" onClick={onHome}><Building2 size={13} />回到办公室</Ctl>
+        <Ctl title="全景" onClick={onOverview}><MapIcon size={13} />全景</Ctl>
         <Sep />
-        <Ctl title="缩小" onClick={() => onZoom(1 / 1.25)}>－</Ctl>
-        <Ctl title="放大" onClick={() => onZoom(1.25)}>＋</Ctl>
+        <Ctl title="缩小" onClick={() => onZoom(1 / 1.25)}><Minus size={13} /></Ctl>
+        <Ctl title="放大" onClick={() => onZoom(1.25)}><Plus size={13} /></Ctl>
       </Pill>
     </div>
   )

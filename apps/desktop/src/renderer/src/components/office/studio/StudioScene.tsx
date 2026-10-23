@@ -17,6 +17,8 @@ export interface SceneHandle {
   overview(): void
   zoomBy(f: number): void
   focusActor(id: string): void
+  focusRoom(id: string): void
+  focus(gx: number, gy: number, zoom?: number): void
 }
 interface Props {
   store: OfficeStore
@@ -47,6 +49,8 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
     home: () => rend.current?.home(),
     overview: () => rend.current?.overview(),
     zoomBy: (f) => { const r = rend.current; if (r) r.zoomAt(f, r.cam.w / 2, r.cam.h / 2) },
+    focusRoom: (id) => rend.current?.focusRoom(id),
+    focus: (gx, gy, z) => rend.current?.focus(gx, gy, z),
     focusActor: (id) => { const a = store.director.actors.get(id); if (a && rend.current) rend.current.focus(a.x, a.y) },
   }), [store])
 
@@ -175,7 +179,7 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
       const h = r.hitTest(p.x, p.y)
       const g = r.ground(p.x, p.y)
       if (h?.startsWith('room:')) r.focusRoom(h.slice(5))
-      else r.focus(g.x, g.y, Math.min(2, r.target.zoom * 1.4))
+      else r.focus(g.x, g.y, Math.min(1.6, r.target.zoom * 1.4))
     }
     cv.addEventListener('pointerdown', onDown)
     cv.addEventListener('pointermove', onMove)
