@@ -7,7 +7,7 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 - `components.js`：组件（都返回 DOM 元素，先 `await preload()`，它返回 `{ a0, t1, l1 }`）。
 - `motion.js`：动效函数（下文「动效 API」）。
 - `icons.js`：5 个侧栏细线图标（生图/生视频/剪辑/专家团/获客）+ 小图标。
-- `assets/`：真实素材缩小版（A0、A4 竖/横、V1 第 2.2s 帧、V2 封面 01/04/07）。
+- `assets/`：真实素材缩小版（A0 3200×1800、A4 竖 1800×2400 / 横 1800×1013，够 2K 大特写；V1 第 2.2s 帧、V2 封面 01/04/07 为 900/420 宽，只适合小卡，2K 下放大用要从 `v2/assets` 重新导出）。
 - 静帧：`stills.html?s=1|2a|2b|3` + `stills.js`，`node ui/render-stills.js`（1080p + 4K → `out/stills/`），`ui/compare.sh` 出对比图。景深在 `post.py`（屏幕空间分级高斯）。
 - 动效小样：`motion.html?demo=home|expand|team&t=秒` + `motion-demo.js`，`NODE_PATH=/vercel/sandbox/node_modules node ui/render-motion.js [--demos home,expand,team] [--fps 30] [--stills 0.5,1.6]` → `out/T2/`（playwright 装在 /vercel/sandbox/node_modules）。
   - `home`：工作台卡片错落浮入 + 倾斜视差 + 描边光扫 + 第一张拉近成焦点（参考 18–20s）。
@@ -67,6 +67,11 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 **景深**
 - `depthOfField(els, poses, { focus, k=9, max=12, near=.6 })`：量出焦点元素的屏幕放大率，其余元素按放大率的对数差加模糊，叠在姿态模糊上。必须在本帧所有 transform 写完之后调用。`focus` 可为小数（配 `focusTrack`），焦点放大率在相邻两张间插值，换焦点时模糊连续。`depthBlur(el, { focusMag })` 是单个元素的版本。
 - 静帧另有屏幕空间后期景深 `post.py`。动效里只用 `depthOfField`（逐卡模糊）。
+
+**分辨率无关（2K60 交付）**
+- 所有组件和动效按逻辑 1920×1080 排版、以 CSS px 计；出 2K 只改 Playwright 的 `deviceScaleFactor`（2560/1920 = 4/3），文字、SVG 图标、描边、blur、阴影都由浏览器按 DPR 矢量重绘，不要先截 1080p 再放大。`render-motion.js --dpr 1.3333333` 即出 2560×1440（已抽帧验证：`out/T2/*_1440p.jpg`）。
+- motion.js 里的模糊/位移都是 CSS px，自动随 DPR 换算；`depthOfField` 用的是放大率比值，与 DPR 无关。
+- 2K 渲染约 1.3× 于 1080p 的耗时（本机 team 单帧约 8 s）。
 
 **注意**
 - `.hb-3d` 窗口里卡片的 z 要始终大于约 20px，并大于倾斜时半边下沉的量（≈ 半高 × sin 倾角），否则会和窗口底面相交、被切成三角。`focusPull` 的 `recede` 在 3D 窗口里设 0。
