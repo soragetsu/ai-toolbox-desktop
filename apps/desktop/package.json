@@ -14,7 +14,9 @@
     "typecheck": "tsc -p . --noEmit",
     "dist:win": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --publish never",
     "dist:dir": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --dir --publish never",
-    "dist:win:dsh": "pnpm --filter @toolbox/agent dsh:prepare:win && pnpm run dist:win"
+    "dist:win:dsh": "pnpm --filter @toolbox/agent dsh:prepare:win && pnpm run dist:win",
+    "dist:mac": "electron-vite build && electron-builder --config electron-builder.config.cjs --mac --publish never",
+    "dist:mac:dir": "electron-vite build && electron-builder --config electron-builder.config.cjs --mac --dir --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.3.0"
