@@ -6,7 +6,7 @@
 
 1. **先合并 #42（`spike/dsh-latest`）**，再合并 #41（`docs/office-plan-v2`）。P1 依赖 #42 的三样东西：dsh 0.2.1-rc.3、`/tools/invoke` 请求体里的 `sessionId` / `callId`、`agent:installDsh` 按需下载。
 2. 所有 P1 分支都从合并后的 `origin/main` 拉，一人一个 worktree（见 CLAUDE.md）。
-3. 原型由用户在另一个分支做（还没推送）。原型推上来以后，`feat/office-studio` 和 `feat/office-pixel` 要以它为视觉参考。
+3. 原型以 #41 为准（用户 2026-10-24 确认）：`docs/OFFICE-DEMO-BRIEF.md` 的规格 + `docs/office-mockups/` 的 v3 示例图（及其中“已知问题”）。`feat/office-studio` 和 `feat/office-pixel` 以它为视觉参考。
 
 ## 1. 已定的约束（不要再讨论）
 
@@ -24,7 +24,7 @@
 | --- | --- | --- | --- | --- |
 | P1-1 | `feat/office-core` | `packages/office`（类型 + TaskService + ApprovalGate + CostRouter + 员工注册表），纯 TS，不碰界面 | #42 合并 | 先做 |
 | P1-2 | `feat/office-host` | 主进程接线：`office:*` IPC、preload、`lib/mock.ts`；DshBridge / DirectAdapter 接入 ApprovalGate；`toolbox-bridge` 插件按员工 restrict；plugin-sdk 新增 `requiresApproval` / `estimate` | P1-1 的类型定稿（可以先合 P1-1 的类型提交） | 类型定稿后可以和 P1-3 并行 |
-| P1-3 | `feat/office-studio` | `components/office/`：共用组件（审批卡、操作窗口浮层、头顶气泡、任务进度）+ 成人版等距 2.5D 场景，接 `window.toolbox.office`；没有后端时用 mock | P1-1 类型 + 用户原型 | 可以和 P1-2 并行 |
+| P1-3 | `feat/office-studio` | `components/office/`：共用组件（审批卡、操作窗口浮层、头顶气泡、任务进度）+ 成人版等距 2.5D 场景，接 `window.toolbox.office`；没有后端时用 mock | P1-1 类型 + #41 原型 | 可以和 P1-2 并行 |
 | P2 | `feat/office-pixel` | 少儿版像素场景，复用 P1-3 的共用组件 | P1-3 | — |
 | P3 | `feat/office-kid` | 少儿模式开关 + 家长周报 | P1-3 | 可以和 P2 并行 |
 | 之后 | `feat/analyze`、`feat/clone` | 员工"爆款导演"，见 CLONE-PIPELINE.md | P1-2 | — |
@@ -52,7 +52,7 @@ packages/office/
 ### 3.2 类型要点
 
 - `Task` 沿用 OFFICE-PLAN §3.1 的定义；状态包括 `draft → quoted → running ⇄ waiting_approval → done / failed / canceled`。
-- `OfficeEvent` 是界面唯一的数据来源，至少包括：`task.created`、`task.quoted`、`step.started`、`step.progress`、`step.output`、`step.failed`、`step.retry`、`approval.requested`、`approval.resolved`、`employee.status`（idle / walking / working / waiting_approval / handoff / celebrating）、`handoff`、`brief.ready`。**员工状态和原型的角色状态机一一对应**，原型推上来后对一遍字段名。
+- `OfficeEvent` 是界面唯一的数据来源，至少包括：`task.created`、`task.quoted`、`step.started`、`step.progress`、`step.output`、`step.failed`、`step.retry`、`approval.requested`、`approval.resolved`、`employee.status`（idle / walking / working / waiting_approval / handoff / celebrating）、`handoff`、`brief.ready`。**员工状态和原型的角色状态机一一对应**，字段名对照 OFFICE-DEMO-BRIEF.md §7 / §8。
 - `state.ts` 的 `reduce(state, event)` 是纯函数；界面只订阅事件、自己归约，不直接调 TaskService 的内部方法。
 
 ### 3.3 TaskService
@@ -90,13 +90,13 @@ resolve(approvalId: string, decision: 'approve' | 'approve_same_kind' | 'reject'
 
 ## 5. P1-3 `feat/office-studio` 细节
 
-- 视觉以用户的原型为准（原型分支推上来后先读），规格见 OFFICE-DEMO-BRIEF.md：等距 2.5D，Kenney Furniture Kit（CC0），角色是 B「小屏仔」。
+- 视觉以 #41 的原型为准（先读 OFFICE-DEMO-BRIEF.md 和 `docs/office-mockups/`），规格见 OFFICE-DEMO-BRIEF.md：等距 2.5D，Kenney Furniture Kit（CC0），角色是 B「小屏仔」。
 - 执行信息放在场景里：头顶气泡（进度、花费）、点员工打开操作窗口浮层、老板门口的审批卡。**不做仪表盘**。
 - 只消费 `office:event` 和 `reduce()`；共用组件放 `components/office/shared/`，P2 像素版直接复用。
 - 现有五个工具页保留，作为"专业模式"入口，放在办公室之外（OFFICE-PLAN §9 的建议）。
 
 ## 6. 还没解决、需要用户的
 
-- DeepSeek Key：真实模型和真实 Search API 都还没测过（#42 只用了假模型）。
+- DeepSeek Key：真实模型和真实 Search API 都还没测过（#42 只用了假模型）。接法按 DeepSeek 官方文档实现（用户 2026-10-24 定），测试仍用假模型 / mock。
 - 联网搜索单价和积分换算：等用户决定开始计费时再定，P1 不做。
 - dsh 安装包上传 CDN、接 CI、mac 组件包：放进独立的发版任务，不阻塞 P1。
