@@ -35,10 +35,12 @@
 | `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；`agent:installDsh` 按需下载（`packages/agent/src/dsh/install.ts`、`main/dsh-install.ts`）；见 docs/OFFICE-PLAN.md §2 | 已合并（#42） |
 | `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
+| `feat/office-core` | 办公室 P1-1 核心：`packages/office`（类型、TaskService / ApprovalGate / CostRouter、员工注册表），纯 TS 不碰界面；见 docs/OFFICE-P1-PLAN.md §3 | 未开始 |
+| `feat/office-studio` | 办公室 P1-3 成人版等距 2.5D 场景：`components/office/`（共用组件 + StudioScene）；见 docs/OFFICE-P1-PLAN.md §5 | 未开始 |
+| `feat/office-host` | 办公室 P1-2 主进程接线：`office:*` IPC、preload、`lib/mock.ts`、DshBridge / DirectAdapter 接 ApprovalGate、plugin-sdk 的 `requiresApproval` / `estimate`；见 docs/OFFICE-P1-PLAN.md §4 | 未开始 |
+| `docs/office-p1-plan` | 办公室 P1 实施路线：`docs/OFFICE-P1-PLAN.md` | 已合并（#43） |
 | `docs/office-plan-v2` | 办公室场景方案 v2（房间式双风格：成人 Marvis 风 / 少儿星露谷式像素风）：`docs/OFFICE-PLAN.md` §0 §5 §8、`docs/OFFICE-DEMO-BRIEF.md` | 已合并（#41） |
 | `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
-| `feat/office-core` | 办公室 P1 核心：`packages/office`、主进程 TaskService / ApprovalGate / CostRouter、plugin-sdk 的 `requiresApproval` / `estimate` | 未开始 |
-| `feat/office-studio` | 办公室 P1 成人版场景（Marvis 风等距 2.5D）：`components/office/`（共用组件 + StudioScene） | 未开始 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
