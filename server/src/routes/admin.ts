@@ -39,12 +39,12 @@ export function adminRoutes(app: FastifyInstance, ctx: AppContext) {
     return { items: rows }
   })
 
-  // 查用户：q 模糊匹配手机号 / 邮箱
+  // 查用户：q 模糊匹配手机号 / 邮箱 / 自定义账号
   app.get('/admin/users', async (req) => {
     const q: any = req.query ?? {}
     const limit = int(q.limit, 'limit', { min: 1, max: 500, def: 50 })
     const rows = (q.q
-      ? db.prepare('SELECT * FROM users WHERE phone LIKE ? OR email LIKE ? ORDER BY id DESC LIMIT ?').all(`%${q.q}%`, `%${q.q}%`, limit)
+      ? db.prepare('SELECT * FROM users WHERE phone LIKE ? OR email LIKE ? OR username LIKE ? ORDER BY id DESC LIMIT ?').all(`%${q.q}%`, `%${q.q}%`, `%${q.q}%`, limit)
       : db.prepare('SELECT * FROM users ORDER BY id DESC LIMIT ?').all(limit)) as unknown as UserRow[]
     return { items: rows.map((u) => ({ ...publicUser(u, cfg), disabled: !!u.disabled })) }
   })

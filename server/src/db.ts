@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS users (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   phone         TEXT UNIQUE,
   email         TEXT UNIQUE,
+  -- 自定义账号（既不是手机号也不是邮箱时使用）；唯一索引见 migrate()
+  username      TEXT,
   password_hash TEXT NOT NULL,
   credits       INTEGER NOT NULL DEFAULT 0,
   vip_until     INTEGER NOT NULL DEFAULT 0,
@@ -117,11 +119,22 @@ CREATE TABLE IF NOT EXISTS douyin_search_comments (
 CREATE INDEX IF NOT EXISTS idx_dy_sc_replied ON douyin_search_comments(account_open_id, replied_at);
 `
 
+/**
+ * 增量迁移：老库的 users 表没有 username 列。
+ * SQLite 的 ADD COLUMN 不能带 UNIQUE，唯一性用独立索引保证（新库同样走这里）。
+ */
+function migrate(db: DB) {
+  const cols = db.prepare('PRAGMA table_info(users)').all() as { name: string }[]
+  if (!cols.some((c) => c.name === 'username')) db.exec('ALTER TABLE users ADD COLUMN username TEXT')
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username ON users(username)')
+}
+
 export function openDb(path: string): DB {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
   const db = new DatabaseSync(path)
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;')
   db.exec(SCHEMA)
+  migrate(db)
   return db
 }
 

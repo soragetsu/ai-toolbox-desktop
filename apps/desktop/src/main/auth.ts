@@ -8,7 +8,7 @@ import { join } from 'node:path'
  * 登录态：令牌用 Electron safeStorage（Windows DPAPI / macOS Keychain / libsecret）加密保存在 userData/auth.bin。
  * 系统不支持加密时只保存在内存中，不落盘明文。
  */
-export interface AccountUser { id: number; phone: string | null; email: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
+export interface AccountUser { id: number; phone: string | null; email: string | null; username: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
 
 /**
  * 离线 / 本地体验模式：不连接云端服务也能进入主界面测试本地功能（本地 ComfyUI、FFmpeg 剪辑、知识库等）。
@@ -16,7 +16,7 @@ export interface AccountUser { id: number; phone: string | null; email: string |
  * - 环境变量 TOOLBOX_OFFLINE=1 或启动参数 --offline 强制离线（不可在界面退出）。
  * - 离线时所有云端调用（AI 助手、积分、卡密、云端生图/生视频、抖音获客）直接抛出 OFFLINE_ERROR，不会发起请求。
  */
-export const OFFLINE_USER: AccountUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+export const OFFLINE_USER: AccountUser = { id: 0, phone: null, email: '离线体验账号', username: null, credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
 export const OFFLINE_ERROR = '离线体验模式下不可用：该功能需要连接云端服务。请退出离线体验并登录，或在「设置 → 云端服务」中配置服务器地址'
 export const offlineForced = () => process.env.TOOLBOX_OFFLINE === '1' || process.env.TOOLBOX_OFFLINE === 'true' || process.argv.includes('--offline')
 let offlineChosen: boolean | null = null

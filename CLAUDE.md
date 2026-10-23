@@ -32,6 +32,7 @@
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
 | `feat/editor-folder-view` | 剪辑 · 素材文件夹视图：`plugins/editor/src/thumbs.ts`、`editor.thumbs`、`components/editor-clip-grid.tsx`、`pages/Editor.tsx` 导入区 | 已合并（#30） |
 | `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 已合并（#31） |
+| `feat/account-username` | 账号支持自定义用户名（不再限定手机号 / 邮箱）：`server/src/routes/account.ts` 的 `parseAccount`、`server/src/db.ts` 的 `username` 列与迁移、`context.ts` / `routes/admin.ts` 的 `username` 透出与搜索、桌面端 `main/auth.ts` / `preload/auth.ts` / `components/AccountBadge.tsx` / `pages/Login.tsx` / `lib/mock.ts` | 已合并（#35） |
 | `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；`agent:installDsh` 按需下载（`packages/agent/src/dsh/install.ts`、`main/dsh-install.ts`）；见 docs/OFFICE-PLAN.md §2 | 已合并（#42） |
 | `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
