@@ -17,6 +17,7 @@ import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
+import { registerDshInstallIpc } from './dsh-install'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -68,6 +69,8 @@ function createWindow() {
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
 
+const EXE = process.platform === 'win32' ? '.exe' : ''
+
 async function initCore() {
   const cloudFetch = async (path: string, init: RequestInit = {}) => {
     // 离线体验模式：不发起任何云端请求，直接给出明确提示（插件 / 页面会把它显示为错误信息）
@@ -83,9 +86,9 @@ async function initCore() {
     // 同一个对象原地更新：插件每次读取 ctx.settings 都拿到最新设置
     settings: {
       ...userSettings,
-      // 打包后使用内置的 resources/bin/ffmpeg.exe / ffprobe.exe（见 scripts/fetch-ffmpeg.ps1）
-      ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffmpeg.exe') : 'ffmpeg',
-      ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', 'ffprobe.exe') : 'ffprobe',
+      // 打包后使用内置的 resources/bin/ffmpeg(.exe) / ffprobe(.exe)（见 scripts/fetch-ffmpeg.ps1、fetch-ffmpeg-mac.sh）
+      ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffmpeg${EXE}`) : 'ffmpeg',
+      ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffprobe${EXE}`) : 'ffprobe',
     },
     log: (...a) => console.log('[plugin]', ...a),
     progress: (taskId, value, note) => win?.webContents.send('task:progress', { taskId, value, note }),
@@ -192,8 +195,8 @@ const avatarOk = (p: string) => Boolean(dataDir) && isInside(dataDir, p)
 const customExperts = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk).filter((e) => !e.builtin)
 const teamOf = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk)
 ipcMain.handle('agent:status', () => agentStatus())
-// TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
-ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
+// 高级模式组件按需下载（清单 + sha256 校验 + 解压到 userData/components/dsh），见 docs/DSH.md「P0 摸底结论」
+registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787')
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()

@@ -7,17 +7,27 @@ import { redeemLicense } from '../license'
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
 const PHONE = /^1[3-9]\d{9}$/
+/** 自定义账号：字母 / 数字 / 下划线 / 点 / 短横线，3-32 位（统一小写存储） */
+const USERNAME = /^[a-z0-9_.-]{3,32}$/
 
-function parseAccount(v: unknown): { phone?: string; email?: string } {
+/**
+ * 账号统一入口：「账号」可以是邮箱、手机号，或自定义用户名。
+ * - 含 @ 视为邮箱
+ * - 11 位大陆手机号（可带 +86 / 空格 / 短横线）视为手机号
+ * - 其余按用户名校验
+ */
+function parseAccount(v: unknown): { col: 'phone' | 'email' | 'username'; value: string } {
   const s = str(v, 'account', { min: 3, max: 120 })
   if (s.includes('@')) {
     const email = s.toLowerCase()
     if (!EMAIL.test(email)) throw httpError(400, '邮箱格式不正确')
-    return { email }
+    return { col: 'email', value: email }
   }
   const phone = s.replace(/[\s-]/g, '').replace(/^(\+?86)/, '')
-  if (!PHONE.test(phone)) throw httpError(400, '手机号格式不正确')
-  return { phone }
+  if (PHONE.test(phone)) return { col: 'phone', value: phone }
+  const username = s.toLowerCase()
+  if (!USERNAME.test(username)) throw httpError(400, '账号只能是 3-32 位字母、数字、下划线、点或短横线')
+  return { col: 'username', value: username }
 }
 
 /** 登录失败限流：同账号 15 分钟内最多失败 10 次 */
@@ -64,13 +74,13 @@ export function accountPublicRoutes(app: FastifyInstance, ctx: AppContext) {
     if (cfg.requireLicenseToRegister && !code) throw httpError(400, '注册需要卡密')
     // 无效卡密按 IP 限流，防止脚本反复撞库
     const fail = code ? checkFailures(`reg:${req.ip}`) : null
-    const col = acc.email ? 'email' : 'phone'
-    const val = acc.email ?? acc.phone
+    const col = acc.col
+    const val = acc.value
     const passwordHash = hashPassword(password)
     // 建用户、兑换卡密、赠送、绑定设备在同一事务内，任何一步失败整体回滚
     const u = tx(db, () => {
-      if (db.prepare(`SELECT 1 FROM users WHERE ${col} = ?`).get(val!)) throw httpError(409, '该账号已注册，请直接登录')
-      const r = db.prepare(`INSERT INTO users (${col}, password_hash, credits, created_at) VALUES (?, ?, 0, ?)`).run(val!, passwordHash, Date.now())
+      if (db.prepare(`SELECT 1 FROM users WHERE ${col} = ?`).get(val)) throw httpError(409, '该账号已注册，请直接登录')
+      const r = db.prepare(`INSERT INTO users (${col}, password_hash, credits, created_at) VALUES (?, ?, 0, ?)`).run(val, passwordHash, Date.now())
       const id = Number(r.lastInsertRowid)
       if (code) {
         try { redeemLicense(ctx, id, code) } catch (e) { fail!(); throw e }
@@ -89,9 +99,9 @@ export function accountPublicRoutes(app: FastifyInstance, ctx: AppContext) {
     const password = str(b.password, 'password', { min: 1, max: 128 })
     const machineId = str(b.machineId, 'machineId', { min: 8, max: 128 })
     const name = typeof b.deviceName === 'string' ? b.deviceName.slice(0, 64) : null
-    const key = acc.email ?? acc.phone!
+    const key = acc.value
     const fail = checkFailures(key)
-    const u = db.prepare(`SELECT * FROM users WHERE ${acc.email ? 'email' : 'phone'} = ?`).get(key) as unknown as UserRow | undefined
+    const u = db.prepare(`SELECT * FROM users WHERE ${acc.col} = ?`).get(key) as unknown as UserRow | undefined
     if (!u || !verifyPassword(password, u.password_hash)) { fail(); throw httpError(401, '账号或密码错误') }
     if (u.disabled) throw httpError(403, '账号已被停用')
     bindDevice(u, machineId, name)

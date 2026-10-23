@@ -7,6 +7,7 @@
     "dev": "pnpm --filter @toolbox/desktop dev",
     "build": "pnpm --filter @toolbox/desktop build",
     "dist:win": "pnpm --filter @toolbox/desktop dist:win",
+    "dist:mac": "pnpm --filter @toolbox/desktop dist:mac",
     "server": "pnpm --filter @toolbox/server dev",
     "typecheck": "pnpm -r typecheck",
     "test:dsh": "pnpm --filter @toolbox/agent test:dsh"

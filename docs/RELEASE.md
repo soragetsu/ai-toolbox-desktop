@@ -19,8 +19,8 @@
    git tag v0.2.0
    git push origin v0.2.0
    ```
-3. GitHub Actions（`.github/workflows/release.yml`）自动在 Windows 上：下载 FFmpeg → 安装依赖 → 类型检查 → 校验 tag 与版本号一致 → `pnpm dist:win` → 上传 Artifact → 创建 GitHub Release 并上传 exe / `latest.yml` / `*.blockmap`。
-4. 不发版只想出包：Actions 页面手动运行 “Build Windows installer”，或 `gh workflow run release.yml --ref <分支>`，产物在该 run 的 Artifacts（`AI-Toolbox-win-x64`）里。
+3. GitHub Actions（`.github/workflows/release.yml`）自动在 Windows 上：下载 FFmpeg → 安装依赖 → 类型检查 → 校验 tag 与版本号一致 → `pnpm dist:win` → 上传 Artifact；同时在 macOS 上打 dmg / zip（见下文「macOS」）。两个打包 job 结束后由 `release` job 统一创建 GitHub Release 并上传 exe / dmg / zip / `latest.yml` / `latest-mac.yml` / `*.blockmap`（mac 打包失败不阻塞 Windows 发版，Release 里只是缺 mac 产物）。
+4. 不发版只想出包：Actions 页面手动运行 “Build installers (Windows / macOS)”，或 `gh workflow run release.yml --ref <分支>`，产物在该 run 的 Artifacts（`AI-Toolbox-win-x64`、`AI-Toolbox-mac`）里。
 
 本地打包（Windows）：
 ```powershell
@@ -116,3 +116,60 @@ ossutil cp release/latest.yml oss://my-bucket/ai-toolbox/win/ --meta Cache-Contr
 硬件 Token / 云 HSM 的证书无法导出 pfx：使用厂商提供的签名工具，通过 `win.signtoolOptions.sign` 指定自定义签名脚本（或 `win.azureSignOptions` 使用 Azure Trusted Signing），密钥信息同样放在 Actions Secrets。
 
 签名后可用 `Get-AuthenticodeSignature .\AI-Toolbox-Setup-x.y.z.exe` 验证。
+
+## macOS
+
+### 产物
+
+| 文件 | 说明 |
+| --- | --- |
+| `AI-Toolbox-x.y.z-arm64.dmg` / `AI-Toolbox-x.y.z-x64.dmg` | 安装镜像（Apple Silicon / Intel），拖到「应用程序」即可 |
+| `AI-Toolbox-x.y.z-arm64.zip` / `AI-Toolbox-x.y.z-x64.zip` | electron-updater 在 mac 上用 zip 更新，必须和 dmg 一起上传 |
+| `latest-mac.yml`、`*.blockmap` | mac 的更新元数据（同时列出两个架构）与块表；与 Windows 的 `latest.yml` 文件名不同，可放在同一个更新目录 |
+
+安装包内置对应架构的 FFmpeg（`AI 工具箱.app/Contents/Resources/bin/ffmpeg`、`ffprobe`）：来自 [Martin Riedl 的 FFmpeg 构建服务器](https://ffmpeg.martin-riedl.de/) 的 macOS 静态构建（GPL v3，除系统库外无动态依赖，含 libass / freetype / fontconfig，可烧录字幕），版本与 Windows 一致。
+`apps/desktop/scripts/fetch-ffmpeg-mac.sh` 下载到 `resources/bin/darwin-arm64/`、`darwin-x64/` 并做 SHA256 校验，`electron-builder.config.cjs` 的 `mac.extraResources` 按 `${arch}` 取对应目录。升级时同时修改脚本里的 `BUILD_*` 与 `SHA256_*`（取值方式见脚本开头注释）。
+
+### 本地打包（需要在 Mac 上）
+
+```bash
+bash apps/desktop/scripts/fetch-ffmpeg-mac.sh all   # arm64 + x64；只打本机架构可省略参数
+pnpm install
+pnpm dist:mac                                        # dmg + zip，arm64 与 x64，产物在 apps/desktop/release/
+pnpm --filter @toolbox/desktop dist:mac:dir          # 只出 .app 目录（本机架构），调试用
+```
+
+只打一个架构：`cd apps/desktop && pnpm exec electron-builder --config electron-builder.config.cjs --mac --arm64 --publish never`（先 `pnpm build`）。
+
+### 未签名包的首次打开
+
+没有配置证书时打出的是 **未签名** 包（只做了 ad-hoc 签名，Apple Silicon 要求可执行文件至少有 ad-hoc 签名）。从网上下载后 Gatekeeper 会拦截（“无法打开，因为无法验证开发者” 或 “已损坏，无法打开”）：
+
+- 拖到「应用程序」后，在 Finder 里 **右键 → 打开**，再点「打开」（macOS 15 起需到「系统设置 → 隐私与安全性」底部点「仍要打开」）；
+- 或在终端移除隔离属性（提示“已损坏”时用这个）：
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/AI 工具箱.app"
+  ```
+
+**未签名时 mac 上自动更新不可用**：electron-updater 在 macOS 上要求新旧版本都经过同一个 Developer ID 签名，否则下载后安装会失败。未签名版本请手动下载新的 dmg 覆盖安装。
+
+### 可选：签名与公证
+
+需要 Apple Developer Program 账号和 **Developer ID Application** 证书。全部是可选项：未配置时 CI 正常出未签名包，不报错。
+
+| Secret | 说明 |
+| --- | --- |
+| `MAC_CSC_LINK` | 导出的 Developer ID Application 证书（含私钥）`.p12` 的 base64（`base64 -i cert.p12 \| pbcopy`），或 https 下载链接 |
+| `MAC_CSC_KEY_PASSWORD` | `.p12` 的密码 |
+| `APPLE_ID` | 公证用的 Apple ID |
+| `APPLE_APP_SPECIFIC_PASSWORD` | 该 Apple ID 的 App 专用密码（appleid.apple.com 生成） |
+| `APPLE_TEAM_ID` | 团队 ID（10 位） |
+
+- mac 证书用单独的 `MAC_CSC_*`，不复用 Windows 的 `CSC_LINK`（两者证书不通用）；工作流把它们映射成 electron-builder 识别的 `CSC_LINK` / `CSC_KEY_PASSWORD`。
+- `electron-builder.config.cjs` 检测到 `CSC_LINK`（或本地钥匙串用的 `CSC_NAME`）时才开启正式签名与 hardened runtime（entitlements 见 `build/entitlements.mac.plist`），签名后再看是否配置了公证变量：配置了 `APPLE_ID` 三件套（或 `APPLE_API_KEY` / `APPLE_API_KEY_ID` / `APPLE_API_ISSUER`）就自动公证，未配置只签名不公证。
+- 本地签名：证书装在钥匙串后 `CSC_NAME="Developer ID Application: 名称 (TEAMID)" pnpm dist:mac`，公证变量同上用环境变量传入。
+- 验证：`codesign -dv --verbose=4 "/Applications/AI 工具箱.app"`、`spctl -a -vvv "/Applications/AI 工具箱.app"`（公证通过显示 `source=Notarized Developer ID`）。
+
+### 尚需真机验证
+
+Linux 上只能验证配置能加载、`--mac --dir` 能组出 .app 目录结构；以下需要在 Mac 上确认：获客独立抖音窗口 / 悬浮面板的层级与位置、剪辑导出（中文路径、PingFang SC 字幕字体）、原生 vibrancy 毛玻璃。高级 Agent（dsh）运行时目前只有 Windows 版（`dist:win:dsh`），mac 包不内置。
