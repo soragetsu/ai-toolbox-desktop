@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- T7 片尾两块悬浮屏：用 ui/ 组件平铺渲染（正面、无透视），由 tools/end-screens.js 截成贴图，3D/景深/描边光在 WebGL 里做 -->
+<base href="../ui/">
+<link rel="stylesheet" href="./theme.css">
+<style>
+  html, body { margin: 0; width: 1600px; height: 1000px; overflow: hidden; background: #000; }
+  #stage { position: absolute; left: 0; top: 0; }
+  #stage .hb-win { position: absolute; left: 0; top: 0; box-shadow: none; }
+  #stage .hb-win::before, #stage .hb-win::after { display: none; }   /* 描边微光交给 WebGL 的 uiplane */
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module">
+import { h, preload, ASSET, Window, HomeScreen, ExpertMsg, ExpertAvatar } from './components.js'
+const q = new URLSearchParams(location.search)
+const which = q.get('s') || 'light'
+const stage = document.getElementById('stage')
+const data = await preload()
+const first = (s) => { const p = s.split(/(?<=。)/); return (p[0].length <= 4 ? p[1] : p[0]).trim() }
+if (which === 'light') {
+  stage.className = 'hb-light'
+  stage.append(HomeScreen({ l1: data.l1, phase: 0.18 }))
+} else {
+  stage.className = 'hb-ink'
+  const [guan, ya, jian] = data.t1
+  stage.append(Window({ active: 'team', style: { '--phase': 0.5 }, children: [
+    h('div', { class: 'hb-col', style: { top: '40px', display: 'flex', alignItems: 'center', gap: '14px' } },
+      h('span', { style: { fontSize: '17px', fontWeight: 350, color: 'var(--text-2)' } }, '专家团'),
+      h('span', { style: { display: 'flex', gap: '6px' } }, data.t1.map((m) => ExpertAvatar(m.color)))),
+    h('div', { class: 'hb-col', style: { top: '120px', display: 'flex', flexDirection: 'column', gap: '22px' } },
+      ExpertMsg({ m: guan, body: first(guan.text) }),
+      ExpertMsg({ m: ya, body: first(ya.text), imgs: [ASSET.A4p, ASSET.A4l], accent: true }),
+      ExpertMsg({ m: jian, body: first(jian.text) })),
+  ] }))
+}
+await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))
+await document.fonts.ready
+window.__ready = true
+</script>
+</body>
+</html>
