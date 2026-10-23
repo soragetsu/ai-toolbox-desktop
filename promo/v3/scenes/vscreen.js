@@ -21,18 +21,28 @@ const pad2 = (n) => String(n).padStart(2, '0'), pad4 = (n) => String(n).padStart
 const DEG = Math.PI / 180
 const INK = [0.205, 0.195, 0.185]
 
-// —— 帧图：按 URL 缓存解码好的 Image（LRU），同一帧不重复解码 ——
+// —— 帧图：按 URL 缓存解码好的 Image（LRU，按像素数限额约 300MB，图集一张就 22MB，不能按张数算）——
 const cache = new Map()
+let cachePx = 0
+const BUDGET = 75e6                                  // 像素（×4 字节 ≈ 300MB）
 function getImg(url) {
   let e = cache.get(url)
   if (!e) {
-    const img = new Image(); img.decoding = 'sync'
-    e = { img, p: (img.src = url, img.decode().then(() => img)), ok: false }
-    e.p.then(() => { e.ok = true }, () => console.error('T5 缺帧：' + url + '（先运行 bash tools/t5-frames.sh）'))
+    const img = new Image()
+    e = { img, px: 0, ok: false }
+    img.src = url
+    e.p = img.decode().then(() => { e.ok = true; e.px = img.naturalWidth * img.naturalHeight; cachePx += e.px; trim(); return img })
+    e.p.catch(() => console.error('T5 缺帧：' + url + '（先运行 bash tools/t5-frames.sh）'))
     cache.set(url, e)
-    if (cache.size > 120) cache.delete(cache.keys().next().value)
   } else { cache.delete(url); cache.set(url, e) }
   return e
+}
+function trim() {
+  for (const [k, e] of cache) {
+    if (cachePx <= BUDGET || cache.size <= 16) break
+    if (!e.ok) continue
+    cache.delete(k); cachePx -= e.px
+  }
 }
 function vtex() {
   const tex = new THREE.Texture()
@@ -63,15 +73,14 @@ function poseMatrix(p, out = new THREE.Matrix4()) {
 
 // —— V2 片号安排（1–24，相邻不重复）——
 const SPLIT_CLIPS = [3, 16, 7, 20, 11, 22]          // 从 V1 屏背后滑出的 6 块
-const CONST = [                                      // 多屏悬浮（参考 37.6–39.4）：位置、朝向、片号
-  { p: P(-1250, 260, -2500, 0, 16, -3), c: 5 },
-  { p: P(-520, -170, -1250, 0, 12, -2), c: 1 },
-  { p: P(330, 330, -3100, 0, 8, 2), c: 18 },
-  { p: P(980, -140, -1750, 0, -11, 3), c: 9 },
-  { p: P(1900, 360, -2800, 0, -15, 1), c: 13 },
-  { p: P(-2250, -300, -3400, 0, 19, 0), c: 24 },
-  { p: P(2750, -360, -3700, 0, -19, -2), c: 2 },
-  { p: P(-60, -620, -4300, 0, 6, 1), c: 15 },
+const CONST = [                                      // 多屏悬浮（参考 37.6–39.4）：位置、朝向、片号；留足空隙
+  { p: P(-1500, 330, -3300, 0, 16, -3), c: 5 },
+  { p: P(-430, -120, -1150, 0, 12, -2), c: 1 },      // 前景焦点（参考 37.6 近处手机）
+  { p: P(520, 380, -3600, 0, 8, 2), c: 18 },
+  { p: P(1250, -200, -2100, 0, -12, 3), c: 9 },      // 38.5 换焦到这块
+  { p: P(2500, 300, -3800, 0, -16, 1), c: 13 },
+  { p: P(-2700, -380, -4200, 0, 19, 0), c: 24 },
+  { p: P(3400, -420, -4600, 0, -19, -2), c: 2 },
 ]
 // 整墙：25 列 × 4 行 = 100 块，中间留一条字带；片号 (5·列 + 11·行) mod 24，左右上下都不重复
 const WALL = []
@@ -184,8 +193,8 @@ v1.u.uDof.value = 1.6; v1.u.uMaxBlur.value = 3
       const k = easeInOutCubic(inv(T5.pan[0], T5.pan[1], t))
       const d = t - T5.cut4
       const r = P(lerp(0, -1280, k) - 22 * d, lerp(0, 40, k), 0, 0, lerp(0, -3, k), 0)
-      out.push({ s: heros[1], p: P(1280, -330, -330, 4, -12, 2.5), rig: r, o: 1, src: ['v2h', 9, 0.35 + Math.max(0, t - T5.pan[0])], focusMix: k })
-      out.push({ s: heros[0], p: P(0, -300, -200, 5, -20, 3), rig: r, o: 1, src: ['v2h', 14, 0.3 + d], focusMix: 1 - k })
+      out.push({ s: heros[1], p: P(1280, -330, -330, 4, -12, 2.5), rig: r, o: 1, src: ['v2h', 9, 0.35 + Math.max(0, t - T5.pan[0])], focusMix: sstep(0.3, 0.7, k) })
+      out.push({ s: heros[0], p: P(0, -300, -200, 5, -20, 3), rig: r, o: 1, src: ['v2h', 14, 0.3 + d], focusMix: 1 - sstep(0.3, 0.7, k) })
       return out
     }
     // G / H 整墙
