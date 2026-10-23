@@ -308,7 +308,8 @@ export function installMock() {
         return { adapter: 'direct', mode: 'native' as const, advancedAgent: settings.advancedAgent, dshInstalled: false, model }
       },
       onChange: () => () => {},
-      installDsh: async () => ({ ok: false, error: '高级模式组件下载暂未开放' }),
+      installDsh: async () => ({ ok: false, error: '浏览器预览不支持下载高级模式组件' }),
+      onInstallProgress: () => () => {},
     },
     onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
       progressSubs.add(cb)
