@@ -9,7 +9,10 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 - `icons.js`：5 个侧栏细线图标（生图/生视频/剪辑/专家团/获客）+ 小图标。
 - `assets/`：真实素材缩小版（A0、A4 竖/横、V1 第 2.2s 帧、V2 封面 01/04/07）。
 - 静帧：`stills.html?s=1|2a|2b|3` + `stills.js`，`node ui/render-stills.js`（1080p + 4K → `out/stills/`），`ui/compare.sh` 出对比图。景深在 `post.py`（屏幕空间分级高斯）。
-- 动效小样：`motion.html?demo=home|expand&t=秒` + `motion-demo.js`，`node ui/render-motion.js [--demos home,expand] [--fps 30] [--stills 0.5,1.6]` → `out/T2/`。
+- 动效小样：`motion.html?demo=home|expand|team&t=秒` + `motion-demo.js`，`NODE_PATH=/vercel/sandbox/node_modules node ui/render-motion.js [--demos home,expand,team] [--fps 30] [--stills 0.5,1.6]` → `out/T2/`（playwright 装在 /vercel/sandbox/node_modules）。
+  - `home`：工作台卡片错落浮入 + 倾斜视差 + 描边光扫 + 第一张拉近成焦点（参考 18–20s）。
+  - `expand`：选中卡片展开为结果卡，海报由虚到实长出来，结果卡光扫（参考 22–26s 结果出现）。
+  - `team`：墨主题专家卡一排，镜头沿排横移，焦点 小管→小雅→阿剪 递过去，焦点卡底边光 + 卡内逐字，阿剪的卡翻转成成片（参考 56–64s）。
   耗时：2 核无 GPU 约 2.7 s/帧（1080p，含逐帧截图），3 秒 30fps ≈ 4–5 分钟。
 
 ## 组件
@@ -26,6 +29,8 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 | `ExpertMsg({ m, body, imgs, accent })`、`ExpertAvatar(color)` | 专家消息卡（m 为 T1 条目），头像 = 风车 + 专家原色 |
 | `Backdrop(theme)`、`Fog(spots)` | 背景虚化光团 / 墨主题淡雾 |
 | `sweepable(el)` | 给卡片加描边光扫层，之后用 `setSweep(el, v)` |
+| `glowable(el, color?)` | 给卡片加底边光层（亮线 + 向下辉光），颜色默认取卡片 `--c`（专家色）或朱砂，之后用 `setGlow(el, v)` |
+| `FlipCard({ front, back, style })` | 可翻转卡：两面叠放（`.face.front/.back`，背面预转 180°），整卡尺寸由 style 给；配 `flip` + `applyFlip` |
 
 ## 动效 API（motion.js）
 所有函数只由 `t`（秒）和参数决定，不读时钟，不用 CSS transition/animation；同一 t 任意顺序 seek 结果相同。
@@ -46,6 +51,11 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 - `focusPull(t, { t0, dur, i, focus, lift=160, scale=1.14, toward=[dx,dy], recede=-40, dim=.55, blur=7, spread=40 })`：近处卡片放大成焦点。focus 号卡抬起、放大、移向 toward，其余卡片向两侧让开、退后、变淡、变虚。
 - `expand(t, { t0, dur, from, to })` → `{ x, y, w, h, r, k }`，配 `applyRect(el, r)`：卡片展开为结果（矩形同一坐标系，如窗口 `.hb-main` 内）。
 - `flip(t, { t0, dur, axis='y' })` → `{ ry|rx, back, k }`：翻转；`back` 为 true 时显示背面（两面各自 `backface-visibility: hidden`，背面先 rotateY(180deg)）。
+- `focusTrack(t, [{ t, f }, ...], ease)` → 焦点位置 f（小数）：焦点沿一排卡片递过去（参考暗场 56–64s）。
+- `trackPose(i, f, { lift=120, scale=1.06, dim=.5, blur=5, spread=26, turn=7, reach=1 })` → `{ pose, k }`：第 i 张卡相对焦点 f 的姿态。焦点卡抬起放大正对，旁边的卡让开、退暗、变虚、朝焦点微转；`k`（0–1）是当焦点的程度，可直接喂 `setGlow`。与 `floatIn`/`drift`/基础 z 用 `addPose` 叠加。镜头跟焦点：`cam({ at: [卡心x(f), y], ... })`。
+- `setGlow(el, v)`、`glowEnv(t, { t0, dur, hold, out })`：底边光强度 / 亮起-保持-熄灭包络。
+- `applyFlip(el, flip(...))`：按 `back` 切换 FlipCard 正反面可见（不依赖 backface-visibility，祖先被压平也不穿帮）。翻转角 `fl.ry` 加到卡片姿态里：`addPose(p, { ry: fl.ry, z: 30*Math.sin(Math.PI*fl.k) })`（翻到一半略抬起，避免和窗口相交）。
+- `typeInto(el, t, { t0, text, cps=30 })`：卡内文字逐字出现，未打出的字透明占位，排版不跳。`stepIn(t, els, { t0, stagger, dur, dy, blur })`：子元素（行、图片）逐个浮现。
 - `animateCards(t, cards, { inAt, stagger, sweepAt, focusAt, focus, focusOpt, lifts, driftAmp, from })`：常用组合（浮入 + 微动 + 抬高 + 光扫 + 焦点），直接写入元素，返回各卡姿态。
 
 **文字 / 生成**
@@ -55,13 +65,15 @@ HTML/CSS 矢量重建的 Helabogen 界面，不用截图。亮 `.hb-light`（宣
 - `backdropDrift(bd, t)`：背景光团漂移。
 
 **景深**
-- `depthOfField(els, poses, { focus, k=9, max=12, near=.6 })`：量出焦点元素的屏幕放大率，其余元素按放大率的对数差加模糊，叠在姿态模糊上。必须在本帧所有 transform 写完之后调用。`depthBlur(el, { focusMag })` 是单个元素的版本。
+- `depthOfField(els, poses, { focus, k=9, max=12, near=.6 })`：量出焦点元素的屏幕放大率，其余元素按放大率的对数差加模糊，叠在姿态模糊上。必须在本帧所有 transform 写完之后调用。`focus` 可为小数（配 `focusTrack`），焦点放大率在相邻两张间插值，换焦点时模糊连续。`depthBlur(el, { focusMag })` 是单个元素的版本。
 - 静帧另有屏幕空间后期景深 `post.py`。动效里只用 `depthOfField`（逐卡模糊）。
 
 **注意**
 - `.hb-3d` 窗口里卡片的 z 要始终大于约 20px，并大于倾斜时半边下沉的量（≈ 半高 × sin 倾角），否则会和窗口底面相交、被切成三角。`focusPull` 的 `recede` 在 3D 窗口里设 0。
 - 两层叠在同一位置（如卡片 → 结果卡交接）时，上层至少高 40px 以上，避免相交。
 - 在 3D 链路上的祖先不要设 opacity / filter / overflow:hidden（会压平 3D）；要整体淡出时，对叶子元素各自设。
+- 加了 `glowable` 的卡片不要设 `overflow:hidden`，否则向下的辉光会被切掉（要裁内容就裁内层）。
+- 光扫层是 300% 宽的渐变背景，必须 `background-repeat: no-repeat`（theme.css 已设）；否则 `--sw=-1` 时会平铺漏出一道亮带（墨主题尤其明显）。
 
 ## 用法示例（场景里）
 ```js
@@ -77,3 +89,24 @@ function render(t) {                                                    // 每�
 }
 ```
 界面是 DOM 层：叠在 WebGL 画布上方（`position:absolute` 同尺寸容器）即可，Playwright 截图会一起截到。
+
+### 卡片排 + 焦点递进（team 小样的核心，T6 直接照抄）
+```js
+const FOCUS = [{ t: 0, f: 0.55 }, { t: 1.0, f: 1 }, { t: 1.65, f: 1 }, { t: 2.3, f: 2 }]
+const cards = els.map((el) => glowable(sweepable(el)))                 // 先 sweepable 再 glowable
+function render(t) {
+  const f = M.focusTrack(t, FOCUS)
+  rig.style.transform = M.cam({ at: [cardX(f), rowY], to: [940, 560], z: 380, scale: 1.16, rx: 7, ry: -20, rz: -5 }, 1500)
+  const fl = M.flip(t, { t0: 2.2, dur: 0.75 })
+  const poses = cards.map((el, i) => {
+    const tr = M.trackPose(i, f, { lift: 130, dim: 0.45, blur: 4 })
+    const p = M.addPose(M.floatIn(t, { t0: 0, i, stagger: 0.1, from: { x: 140, y: 40, z: 40, ry: -18, o: 0, blur: 10 } }),
+      M.drift(t, { i, amp: 4, tilt: 0.8 }), { z: 40 }, tr.pose, i === 2 ? { ry: fl.ry } : null)
+    M.applyPose(el, p); M.setGlow(el, tr.k)
+    M.typeInto(bodyEls[i], t, { t0: ARRIVE[i], text: bodies[i] })
+    return p
+  })
+  M.applyFlip(cards[2], fl)
+  M.depthOfField(cards, poses, { focus: f, k: 6, max: 8 })
+}
+```
