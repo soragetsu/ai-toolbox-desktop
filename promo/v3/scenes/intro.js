@@ -455,10 +455,10 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
       cloud.forEach((w, i) => {
         if (t < w.ts) return
         const d = D0 - w.z - cz
-        if (d < 120) return
+        if (d < 260) return
         const s = D0 / d
         const disc = clamp(Math.abs(d - D0 * 0.9) / D0 * 62, 0, 40) * s
-        const op = sstep(w.ts, w.ts + 0.12, t) * clamp((d - 120) / 380) * fade * sstep(c1 + 0.1, c1 - 0.08, t)
+        const op = sstep(w.ts, w.ts + 0.12, t) * clamp((d - 260) / 420) * fade * sstep(c1 + 0.1, c1 - 0.08, t)
         const o = { it: w.it, grad: w.grad, phase: w.phase + (t - c0) * 0.3, gscale: 700, color: w.grad ? INK : [lerp(INK[0], 0.95, w.gray), lerp(INK[1], 0.93, w.gray), lerp(INK[2], 0.9, w.gray)], disc }
         add('cw' + i, o, w.x * s, w.y * s, s, 0, op)
       })
@@ -525,7 +525,9 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
       const p = prevMap.get(o.id)
       const ext = (o.o.it.size || 60) * o.s
       const disp = p ? Math.hypot(o.x - p.x, o.y - p.y) + Math.abs(o.s - p.s) * ext * 0.6 + Math.abs(o.r - p.r) * ext * 0.5 : 0
-      const N = p ? clamp(Math.ceil(disp / 1.5), 1, 32) : 1
+      // 焦外越虚，需要的运动模糊份数越少（圆盘模糊已经把残影糊开了；也避免冲镜头时大字 × 32 份把渲染拖死）
+      const dsc = o.o.disc || 0
+      const N = p ? clamp(Math.ceil(disp / (1.5 + dsc * 0.6)), 1, dsc > 4 ? 10 : 32) : 1
       if (N === 1) { paint(o.o, o.x, o.y, o.s, o.r, o.op); continue }
       if (!used) { used = true; R0.setRenderTarget(acc); R0.setClearColor(0x000000, 0); R0.clear() }
       const tint = clamp(disp / 60) * 0.9 * (o.o.tintK ?? 1)
