@@ -45,8 +45,9 @@
 | `docs/office-p1-plan` | 办公室 P1 实施路线：`docs/OFFICE-P1-PLAN.md` | 已合并（#43） |
 | `docs/office-plan-v2` | 办公室场景方案 v2（房间式双风格：成人 Marvis 风 / 少儿星露谷式像素风）：`docs/OFFICE-PLAN.md` §0 §5 §8、`docs/OFFICE-DEMO-BRIEF.md` | 已合并（#41） |
 | `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
-| `docs/ui-calm` | UI 简约化方案（黑白、只留浅/深两套主题、工作台重排、品牌形象 A/B/C 草案）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 已合并（#47） |
-| `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（待用户拍板品牌形象 A/B/C） |
+| `docs/ui-calm` | UI 简约化方案（黑白、只留浅/深两套主题、工作台重排、品牌形象草案 → 已定仓仓）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 已合并（#47）；仓仓定稿见 `docs/ui-calm-mascot-cangcang` |
+| `docs/ui-calm-mascot-cangcang` | 品牌形象定稿「仓仓」：`docs/ui-calm/mascot-cangcang/`、UI-CALM-PLAN §0 §5.0 | 进行中 |
+| `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
