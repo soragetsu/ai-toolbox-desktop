@@ -89,7 +89,11 @@ export class DirectOfficeEngine implements OfficeEngine {
       set.delete(ac)
     }
     if (ac.signal.aborted) throw new Error('已取消')
-    if (error) throw new Error(error)
+    if (error) {
+      // 失败的提示也留在会话里（与 dsh 会话一致）：人设只在第一条提示里，重试时模型仍要看得到
+      this.histories.set(sessionId, messages)
+      throw new Error(error)
+    }
     // 只保留文本往来作为会话上下文（工具往返已体现在助手的总结里）
     this.histories.set(sessionId, [...messages, { role: 'assistant', content: cur }])
     return { text: cur }
@@ -155,7 +159,7 @@ export class ToolActivity {
 export interface FallbackOptions {
   /** 首选引擎当前是否可用（例如 dsh 进程健康、AgentCore 没降级）；返回 false 时直接走兜底 */
   usable: () => boolean
-  /** 首选引擎出错后调用（宿主据此降级，之后 usable() 应返回 false） */
+  /** 首选引擎出错且之后变得不可用（进程退出等）时调用，宿主据此记录降级 */
   onFailure?: (reason: string) => void
   log?: (...a: unknown[]) => void
   /** 首选引擎的事件经 activity.sink 包过时，出错后据此决定能否用兜底重跑 */
@@ -163,8 +167,9 @@ export interface FallbackOptions {
 }
 
 /**
- * 首选 + 兜底：首选不可用时直接用兜底；首选本轮出错且还没执行过工具时，降级后用兜底重跑一次，
- * 已经执行过工具就只报错（交给 TaskService 的自动重试），避免重复扣费 / 重复生成。
+ * 首选 + 兜底：首选不可用时直接用兜底。首选本轮出错时：
+ * - 首选仍可用（普通的模型 / 会话错误）→ 原样抛出，交给 TaskService 的自动重试；
+ * - 首选已不可用（dsh 进程退出等）→ 降级；本轮还没执行过工具就用兜底重跑，执行过就只报错，避免重复扣费 / 重复生成。
  */
 export class FallbackOfficeEngine implements OfficeEngine {
   constructor(private primary: OfficeEngine, private fallback: OfficeEngine, private opts: FallbackOptions) {}
@@ -180,8 +185,9 @@ export class FallbackOfficeEngine implements OfficeEngine {
       return await this.primary.prompt(req)
     } catch (e: any) {
       if (req.signal?.aborted) throw e
+      if (this.opts.usable()) throw e
       const reason = String(e?.message ?? e)
-      this.opts.log?.('[office] 首选引擎出错', reason)
+      this.opts.log?.('[office] 首选引擎不可用，改用兜底：', reason)
       this.opts.onFailure?.(reason)
       if (touched()) throw e
       return this.fallback.prompt(req)
