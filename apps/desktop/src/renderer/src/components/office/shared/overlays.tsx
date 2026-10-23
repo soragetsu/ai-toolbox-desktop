@@ -200,7 +200,7 @@ export function OperationWindow({ id, state, employees }: { id: string; state: O
         {!logs.length && <div className="text-[#8f8577]">还没有记录。分到活之后，这里按时间显示思考、工具调用、中间产物和花费。</div>}
         {logs.map((l, i) => (
           <div key={i} className="flex gap-2">
-            <span className="shrink-0 text-[#8f8577]">{fmtTime(l.at)}</span>
+            <span className="w-[52px] shrink-0 text-[#8f8577]">{l.at > 1e11 ? fmtTime(l.at) : ''}</span>
             <span className="shrink-0" style={{ color: l.kind === 'error' ? '#ff8a7a' : l.kind === 'approval' ? '#f5c56a' : l.kind === 'spend' ? '#9fd3ff' : l.kind === 'output' ? '#8fe0b0' : '#c8b9a2' }}>[{KIND_TXT[l.kind]}]</span>
             <span className="min-w-0 break-words">{l.text}{l.route && <span className="text-[#8f8577]"> · {ROUTE_TXT[l.route]}</span>}{l.detail && <span className="block text-[#a99d8b]">{l.detail}</span>}</span>
           </div>

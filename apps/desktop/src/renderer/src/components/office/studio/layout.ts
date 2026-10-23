@@ -87,6 +87,7 @@ const TINT = {
   rugGrey: 'grayscale(.9) brightness(1.25)',
   sofa: 'hue-rotate(160deg) saturate(.45) brightness(1.05)',
   sofa2: 'hue-rotate(195deg) saturate(.4) brightness(1.1)',
+  bench: 'hue-rotate(150deg) saturate(.35) brightness(1.1)',
 }
 type PutOpt = Partial<Pick<Item, 'h' | 'scale' | 'hit' | 'light' | 'owner' | 'shadow' | 'tint'>> & { block?: boolean; floor?: boolean }
 /** 以占地框左上角（最小 gx / gy）放一件家具 */
@@ -205,8 +206,8 @@ wp('pantry.sofa.3', 8.7, 2.6, 0, 0.3)
 
 // ───── 成果墙 ─────
 FRAMES.forEach((f, i) => wp(`gallery.slot.${i + 1}`, f.gx + f.w / 2, 1.0 + (i >= 4 ? 0.3 : 0), 3))
-put('benchCushion_SW', 12.6, 3.2)
-put('benchCushion_SW', 13.8, 3.2)
+put('benchCushion_SW', 12.6, 3.2, { tint: TINT.bench })
+put('benchCushion_SW', 13.8, 3.2, { tint: TINT.bench })
 put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant' })
 put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant' })
 put('speaker_NE', 15.6, 2.0)
@@ -218,7 +219,7 @@ wp('yard.tree', 3.0, 16.6, 0)
 wp('yard.patch', 12.4, 16.2, 1)
 wp('yard.lawn', 8.2, 17.6, 3)
 wp('yard.side', 18.2, 6.8, 2)
-put('benchCushion_SW', 5.1, 15.2)
+put('benchCushion_SW', 5.1, 15.2, { tint: TINT.bench })
 putC('tree_oak_SE', 2.4, 16.4, { hit: 'tree' })
 putC('tree_default_SE', 1.0, 14.6)
 putC('tree_fat_SE', 15.0, 17.4)

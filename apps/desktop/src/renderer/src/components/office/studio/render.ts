@@ -648,6 +648,8 @@ export class StudioRenderer {
         const step = currentStep(f.state, a.id)
         b = { tone: 'idle', name: e.name, color: e.color, text: es?.activity || step?.title || ({ idle: '摸鱼中', toDesk: '去工位', working: '工作中', waiting: '等审批', handoff: '交接', celebrate: '庆祝', offline: '' } as const)[a.state] || e.role }
       }
+      // 拖动中：气泡改成「能不能放、放下会怎样」
+      if (f.drag?.id === a.id) b = { tone: f.drag.hint ? (f.drag.hint.ok ? 'done' : 'fail') : 'idle', name: e.name, color: e.color, text: f.drag.hint ? (f.drag.hint.ok ? '放下：' : '') + f.drag.hint.label : '拖到工位 / 白板 / 会议室 / 老板门口' }
       if (!b) continue
       items.push({ p: toView(this.cam, iso(a.x, a.y, a.lift + BUDDY_TOP + (a.dragging ? 0.45 : 0.14))), b, a, hover })
     }
