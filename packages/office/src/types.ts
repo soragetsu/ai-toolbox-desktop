@@ -308,6 +308,8 @@ export type OfficeEvent =
   | (Ev<'step.failed'> & { taskId: string; stepId: string; error: string; retries: number; willRetry: boolean })
   | (Ev<'step.retry'> & { taskId: string; stepId: string; attempt: number; maxRetries: number; note?: string })
   | (Ev<'step.skipped'> & { taskId: string; stepId: string; reason: string })
+  /** 拖拽派活：pending 的步骤改派给另一位员工 */
+  | (Ev<'step.assigned'> & { taskId: string; stepId: string; from: string; to: string })
   | (Ev<'approval.requested'> & { approval: ApprovalRequest; auto?: boolean })
   | (Ev<'approval.resolved'> & { approvalId: string; decision: ApprovalDecision; auto?: boolean })
   | (Ev<'employee.status'> & { employeeId: string; status: EmployeeStatus; activity?: string; taskId?: string | null; stepId?: string | null; place?: RoomId | null })
@@ -395,6 +397,8 @@ export interface OfficeApi {
   cancelTask(taskId: string): Promise<void>
   /** failed 的任务从失败步骤继续 */
   resumeTask(taskId: string): Promise<void>
+  /** 可选：拖拽派活，把 pending 的步骤改派给另一位员工（发 step.assigned）；宿主没实现时界面提示暂不支持 */
+  assignStep?(req: { taskId: string; stepId: string; employeeId: string }): Promise<void>
   /** 订阅 office:event，返回取消订阅 */
   onEvent(cb: (ev: OfficeEvent) => void): () => void
 }

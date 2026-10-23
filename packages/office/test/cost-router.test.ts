@@ -1,0 +1,52 @@
+/** CostRouter 与拆解解析，离线运行 */
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { CostRouter, EMPLOYEES, allowedTools, buildEmployees, parsePlan, routeFromSettings, visibleEmployees } from '../src/index'
+
+test('按现有设置决定路由：生图 / 语音 / 大模型 / 联网搜索 / 本机', () => {
+  assert.equal(routeFromSettings({}, 'image.generate'), 'cloud')
+  assert.equal(routeFromSettings({ 'image.grsai': { mode: 'own' } }, 'video.generate'), 'own')
+  assert.equal(routeFromSettings({ 'editor.speech': { mode: 'own' } }, 'editor.tts'), 'own')
+  assert.equal(routeFromSettings({}, 'editor.asr'), 'cloud')
+  const llm = { llmProviders: [{ id: 'ds' }], llmDefault: { providerId: 'ds' } }
+  assert.equal(routeFromSettings(llm, 'llm.chat'), 'own')
+  assert.equal(routeFromSettings({ ...llm, llmFeatures: { editor: { providerId: 'cloud' } } }, 'editor.copywrite'), 'cloud')
+  assert.equal(routeFromSettings({ llmDefault: { providerId: 'gone' } }, 'llm.chat'), 'cloud')
+  assert.equal(routeFromSettings({}, 'web.search'), 'own')
+  assert.equal(routeFromSettings({ 'office.search': { mode: 'cloud' } }, 'web.search'), 'cloud')
+  assert.equal(routeFromSettings({}, 'editor.batchMix'), 'local')
+})
+
+test('报价积分恒为 0，只统计调用次数；record 累计次数；宿主可覆盖路由', () => {
+  const r = new CostRouter({ settings: () => ({ 'image.grsai': { mode: 'own' } }), resolve: (t) => (t === 'editor.tts' ? 'cloud' : undefined) })
+  const q = r.quote([{ id: 's1', tools: ['image.generate'], calls: 3 }, { id: 's2', tools: ['editor.tts', 'editor.batchMix'] }])
+  assert.equal(q.totalCredits, 0)
+  assert.ok(q.items.every((i) => i.credits === 0))
+  assert.equal(q.ownCalls, 3)
+  assert.equal(q.cloudCalls, 1)
+  r.record('image.generate', 2); r.record('image.generate')
+  assert.deepEqual(r.totals(), [{ tool: 'image.generate', route: 'own', calls: 3, credits: 0 }])
+  assert.equal(r.stepRoute(['editor.batchMix', 'image.generate']), 'own')
+})
+
+test('员工注册表：7 位、固定 sessionId、复用专家提示词、少儿模式隐藏 pro、restrict 过滤', () => {
+  assert.deepEqual(EMPLOYEES.map((e) => e.id), ['butler', 'director', 'writer', 'painter', 'editor', 'leads', 'service'])
+  assert.ok(EMPLOYEES.every((e) => e.sessionId === 'office-' + e.id))
+  const team = buildEmployees([{ id: 'ya', prompt: '偏好干净版式' }])
+  assert.match(team.find((e) => e.id === 'painter')!.persona, /偏好干净版式/)
+  assert.deepEqual(visibleEmployees(EMPLOYEES, true).map((e) => e.id), ['butler', 'director', 'writer', 'painter', 'editor'])
+  assert.deepEqual(allowedTools(EMPLOYEES.find((e) => e.id === 'editor')!, ['editor.tts', 'image.generate']), ['editor.tts'])
+})
+
+test('parsePlan：取最后一个 json 代码块，补 id、过滤工具；非法输入报中文错误', () => {
+  const p = parsePlan('先想想\n```json\n{"bad":1}\n```\n最终：\n```json\n{"title":"T","steps":[{"title":"写文案","expert":"writer","tools":["editor.copywrite","image.generate"]},{"id":"s9","title":"出图","expert":"painter","needs":["s1"],"calls":3}]}\n```', EMPLOYEES)
+  assert.equal(p.title, 'T')
+  assert.deepEqual(p.steps.map((s) => s.id), ['s1', 's9'])
+  assert.deepEqual(p.steps[0].tools, ['editor.copywrite'])
+  assert.equal(p.steps[1].calls, 3)
+  assert.deepEqual(parsePlan('{"steps":[{"title":"a","expert":"writer"}]}', EMPLOYEES).steps.length, 1)
+  assert.throws(() => parsePlan('没有 JSON', EMPLOYEES), /JSON/)
+  assert.throws(() => parsePlan('{"steps":[]}', EMPLOYEES), /没有步骤/)
+  assert.throws(() => parsePlan('{"steps":[{"title":"a","expert":"ghost"}]}', EMPLOYEES), /不在团队里/)
+  assert.throws(() => parsePlan('{"steps":[{"title":"a","expert":"writer","needs":["s2"]},{"title":"b","expert":"writer"}]}', EMPLOYEES), /不是前面的步骤/)
+})
