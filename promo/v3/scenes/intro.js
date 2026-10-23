@@ -16,6 +16,8 @@ const INK = [0.094, 0.094, 0.106]
 const SHUTTER = 0.75 / 60
 const WEIGHT = 350
 const VEIL = 0.5
+// 分辨率无关：贴图超采样倍数随输出 scale 增大（2K = 4/3、4K = 2），保证每个屏幕像素至少 1.5–2 个贴图像素
+let KS = 1
 
 /** 交接给 T1 翻页的最后一帧：整行墨色、居中（y=0）。T1 的纸页可直接调用 render(t, rt) 把这一帧画进纸面 */
 export const HANDOFF = { text: '如果，只用一个', size: 80, weight: WEIGHT, color: INK, y: 0 }
@@ -160,7 +162,7 @@ export function splitPieces(r, maxP = 3) {
 
 /** 一个字：整字贴图 + 可选的笔画块。枢轴 = 墨迹中心 */
 function glyph(ch, size, { weight = WEIGHT, k = 2, pieces = false } = {}) {
-  const r = rasterText(ch, { family: FONT_ZH, weight, size, k })
+  const r = rasterText(ch, { family: FONT_ZH, weight, size, k: k * KS })
   const it = { tex: r.tex, w: r.w, h: r.h, cdx: r.w / 2 - r.ox, cdy: r.oy - r.h / 2,
     px: (r.ink.x0 + r.ink.x1) / 2 - r.ox, py: r.oy - (r.ink.y0 + r.ink.y1) / 2, adv: r.advance, size, ch }
   if (pieces) it.pieces = splitPieces(r, 4)
@@ -176,6 +178,8 @@ function layout(glyphs, cy = 0, gap = 0) {
 }
 
 export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
+  KS = Math.max(1, stage.scale)
+  const MIPK = Math.log2(KS)   // mip 偏移按逻辑像素算：贴图变密后同样的逻辑模糊要多偏 log2(KS) 级
   // —— painter：一张网格，逐个换贴图 / uniform 画 ——
   const gm = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: GLYPH_FRAG, ...PREMUL, uniforms: {
     map: { value: null }, uColor: { value: new THREE.Color() }, uSelColor: { value: new THREE.Color(1, 0.985, 0.965) },
@@ -206,7 +210,8 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
     u.uGrad.value = o.grad || 0
     u.uGradScale.value = o.gscale || 600
     u.uGradPhase.value = o.phase || 0
-    u.uBlur.value = (o.blur || 0) + blurAdd
+    const bb = (o.blur || 0) + blurAdd
+    u.uBlur.value = bb > 0 ? bb + MIPK : 0
     u.uTint.value = tint; u.uTintPhase.value = o.tph || 0
     // disc：焦外半径（屏幕像素）→ 贴图 uv
     u.uDisc.value = o.disc ? o.disc / s * it.tex.image.width / it.w : 0
