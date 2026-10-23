@@ -19,6 +19,7 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
+import { initOffice, officeSessionTools, registerOfficeIpc } from './office'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
 // 老用户的 settings.json、登录状态（auth.bin）、各类 Key、素材、localStorage 都在这里。须在 ready 前、任何 getPath('userData') 之前调用
@@ -122,9 +123,11 @@ async function initCore() {
   const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
-  core = useDsh
+  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）
+  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf()) }) : undefined
+  core = dsh
     ? new AgentCore(
-        new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs }),
+        dsh,
         ctx,
         { fallback: direct, preferFallback: () => assistantCustom() },
       )
@@ -133,6 +136,17 @@ async function initCore() {
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
+  // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连
+  void initOffice({
+    win: () => win,
+    ctx: () => ctx,
+    userData: app.getPath('userData'),
+    tools: () => core.tools,
+    experts: teamOf,
+    llm: () => llmTarget(llmHost, 'assistant'),
+    dsh,
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
+  })
 }
 
 /** dsh 运行时候选目录：用户下载的组件 → 安装包内置（可选打包 dist:win:dsh）→ 开发时的 packages/agent */
@@ -202,6 +216,8 @@ const teamOf = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk)
 ipcMain.handle('agent:status', () => agentStatus())
 // 高级模式组件按需下载（清单 + sha256 校验 + 解压到 userData/components/dsh），见 docs/DSH.md「P0 摸底结论」
 registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787')
+// AI 办公室：office:* IPC 与 office:event 推送
+registerOfficeIpc()
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()

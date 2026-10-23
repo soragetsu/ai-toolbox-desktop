@@ -92,6 +92,9 @@ importers:
       '@deepseek-ai/dsh':
         specifier: 0.2.1-rc.3
         version: 0.2.1-rc.3(qa6gb3lrohsymnjugjm34qde44)
+      '@toolbox/office':
+        specifier: workspace:*
+        version: link:../office
       '@toolbox/plugin-sdk':
         specifier: workspace:*
         version: link:../plugin-sdk

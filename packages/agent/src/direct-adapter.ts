@@ -1,5 +1,5 @@
 import type { ToolDefinition, PluginContext } from '@toolbox/plugin-sdk'
-import type { AdapterChatOptions, AgentAdapter, AgentEvent, ChatMessage } from './core'
+import type { AdapterChatOptions, AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
 import { CloudLlmProvider } from './llm/cloud'
 import type { LlmProvider, LlmToolSpec } from './llm/types'
 
@@ -23,6 +23,8 @@ export class DirectAdapter implements AgentAdapter {
   readonly id = 'direct'
   readonly perTurnTools = true
   private resolve: LlmResolver
+  /** 办公室审批：tool.run 之前调用（未设置时直接执行） */
+  gate?: ToolGate
 
   constructor(private ctx: PluginContext, target: string | LlmResolver = 'deepseek-chat', private maxSteps = 8) {
     this.resolve = typeof target === 'string' ? () => ({ provider: new CloudLlmProvider(ctx), model: target }) : target
@@ -55,6 +57,14 @@ export class DirectAdapter implements AgentAdapter {
             output = { error: `工具参数不是合法 JSON：${call.function.arguments}` }
           }
           onEvent({ type: 'tool_call', id: call.id, name, input })
+          if (!failed && tool && this.gate) {
+            // 办公室 ApprovalGate：会扣费 / 对外发送的工具先等老板审批，拒绝时把原因回给模型
+            const verdict = await this.gate.check({ tool, input, sessionId: opts.sessionId, callId: call.id }, { signal: opts.signal })
+            if (!verdict.ok) {
+              failed = true
+              output = { error: verdict.error }
+            }
+          }
           if (!failed) {
             try {
               output = tool ? await tool.run(input, this.ctx) : { error: `未知工具 ${name}` }

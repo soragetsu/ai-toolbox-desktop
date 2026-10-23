@@ -165,6 +165,8 @@ export default definePlugin({
     }),
     defineTool<{ leadId: string; text: string }, { ok: boolean; lead: Lead }>({
       name: 'leads.sendReply',
+      // 对外发送：办公室里先等老板审批
+      requiresApproval: true,
       description: '通过抖音官方接口发送回复。必须先把回复内容展示给用户并得到明确确认后才能调用。',
       parameters: { type: 'object', properties: { leadId: { type: 'string' }, text: { type: 'string' } }, required: ['leadId', 'text'] },
       async run(i, ctx) {
