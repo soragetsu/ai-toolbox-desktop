@@ -49,7 +49,17 @@ export interface WindowState {
 export interface SpeechSettingsView {
   mode: 'cloud' | 'own'
   vendor: 'volc' | 'openai'
-  volc: { appId: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; hasKey: boolean; keyMasked: string }
+  volc: {
+    appId: string
+    asrResourceId?: string
+    ttsResourceId?: string
+    ttsCluster?: string
+    apiBase?: string
+    hasKey: boolean
+    keyMasked: string
+    hasApiKey: boolean
+    apiKeyMasked: string
+  }
   openai: { baseUrl: string; asrModel?: string; ttsModel?: string; hasKey: boolean; keyMasked: string }
   defaultVoice?: string
   defaultSpeed: number
@@ -58,7 +68,7 @@ export interface SpeechSettingsView {
 export interface SpeechSettingsInput {
   mode?: SpeechSettingsView['mode']
   vendor?: SpeechSettingsView['vendor']
-  volc?: { appId?: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string; accessToken?: string }
+  volc?: { appId?: string; asrResourceId?: string; ttsResourceId?: string; ttsCluster?: string; apiBase?: string; accessToken?: string; apiKey?: string }
   openai?: { baseUrl?: string; asrModel?: string; ttsModel?: string; apiKey?: string }
   defaultVoice?: string
   defaultSpeed?: number
@@ -93,6 +103,14 @@ export interface AgentStatusInfo {
   dshInstalled: boolean
   /** AI 助手当前使用的模型；custom = 用户自带 Key 的提供方（此时不走 dsh） */
   model?: { provider: string; model: string; custom: boolean }
+}
+
+/** 高级模式组件安装进度（agent:installDshProgress） */
+export interface DshInstallProgress {
+  phase: 'manifest' | 'download' | 'verify' | 'extract' | 'done'
+  received?: number
+  total?: number
+  note: string
 }
 
 export interface DouyinPanelState {
@@ -173,8 +191,14 @@ const api = {
       ipcRenderer.on('agent:status', l)
       return () => { ipcRenderer.removeListener('agent:status', l) }
     },
-    /** 下载并安装高级模式组件（预留接口，当前返回未开放） */
-    installDsh: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:installDsh'),
+    /** 下载并安装高级模式组件（清单 + sha256 校验，装到 userData/components/dsh，重启后生效）；unsupported = 当前平台暂无组件 */
+    installDsh: (): Promise<{ ok: boolean; error?: string; unsupported?: boolean; version?: string }> => ipcRenderer.invoke('agent:installDsh'),
+    /** 安装进度：phase = manifest | download | verify | extract | done */
+    onInstallProgress(cb: (p: DshInstallProgress) => void) {
+      const l = (_: unknown, p: DshInstallProgress) => cb(p)
+      ipcRenderer.on('agent:installDshProgress', l)
+      return () => { ipcRenderer.removeListener('agent:installDshProgress', l) }
+    },
   },
   update: {
     status: () => ipcRenderer.invoke('update:status'),

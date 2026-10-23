@@ -17,7 +17,21 @@ export interface Voice { id: string; name: string; gender?: 'male' | 'female'; t
 export interface SpeechSettings {
   mode: 'cloud' | 'own'
   vendor: 'volc' | 'openai'
-  volc?: { appId: string; accessToken: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string }
+  /**
+   * 火山引擎·豆包语音。两种接入方式：
+   * - apiKey（新版控制台，2.0 模型）：V3 接口，头 X-Api-Key + X-Api-Resource-Id
+   * - appId + accessToken（旧版控制台，1.0 模型）：V1 接口，头 Authorization: Bearer;{token}
+   * 填了 apiKey 就优先走新版，两者都填时以 apiKey 为准。
+   */
+  volc?: {
+    appId: string
+    accessToken: string
+    apiKey?: string
+    asrResourceId?: string
+    ttsResourceId?: string
+    ttsCluster?: string
+    apiBase?: string
+  }
   openai?: { baseUrl: string; apiKey: string; asrModel?: string; ttsModel?: string }
 }
 
@@ -48,6 +62,32 @@ export const VOLC_VOICES: Voice[] = [
   { id: 'zh_male_yangguangqingnian_moon_bigtts', name: '阳光青年', gender: 'male', tags: ['青年'] },
 ]
 export const OPENAI_VOICES: Voice[] = ['alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer'].map((id) => ({ id, name: id }))
+
+/**
+ * 豆包语音 2.0（新版控制台 / API Key 接入）可用音色，均已在 seed-tts-2.0 资源下实测出声。
+ * 注意：方言类（京腔侃爷 / 北京小爷 / 湾湾小何）与角色扮演类（satum_*_tob）属于另外的资源，
+ * 账号未单独开通时会返回 55000000 resource ID is mismatched with speaker related resource，
+ * 因此不放进默认列表。
+ */
+export const VOLC_VOICES_2: Voice[] = [
+  { id: 'zh_female_vv_uranus_bigtts', name: 'vivi 2.0', gender: 'female', tags: ['通用'] },
+  { id: 'zh_female_xiaohe_uranus_bigtts', name: '小何', gender: 'female', tags: ['通用'] },
+  { id: 'zh_female_cancan_uranus_bigtts', name: '灿灿', gender: 'female', tags: ['通用'] },
+  { id: 'zh_female_shuangkuaisisi_uranus_bigtts', name: '爽快思思', gender: 'female', tags: ['通用'] },
+  { id: 'zh_female_tianmeixiaoyuan_uranus_bigtts', name: '甜美小源', gender: 'female', tags: ['甜美'] },
+  { id: 'zh_female_qingxinnvsheng_uranus_bigtts', name: '清新女声', gender: 'female', tags: ['通用'] },
+  { id: 'zh_female_linjianvhai_uranus_bigtts', name: '邻家女孩', gender: 'female', tags: ['通用'] },
+  { id: 'zh_male_m191_uranus_bigtts', name: '云舟', gender: 'male', tags: ['通用'] },
+  { id: 'zh_male_taocheng_uranus_bigtts', name: '小天', gender: 'male', tags: ['通用'] },
+  { id: 'zh_male_wennuanahu_uranus_bigtts', name: '温暖阿虎', gender: 'male', tags: ['通用'] },
+  { id: 'zh_male_shaonianzixin_uranus_bigtts', name: '少年梓辛', gender: 'male', tags: ['少年'] },
+  { id: 'zh_male_yangguangqingnian_uranus_bigtts', name: '阳光青年', gender: 'male', tags: ['青年'] },
+  { id: 'zh_male_ruyayichen_uranus_bigtts', name: '儒雅逸尘', gender: 'male', tags: ['通用'] },
+  { id: 'zh_male_yuanboxiaoshu_uranus_bigtts', name: '渊博小叔', gender: 'male', tags: ['通用'] },
+  { id: 'zh_male_baqiqingshu_uranus_bigtts', name: '霸气青叔', gender: 'male', tags: ['通用'] },
+  { id: 'zh_female_yingyujiaoxue_uranus_bigtts', name: '英语教学', gender: 'female', tags: ['英文'] },
+  { id: 'en_male_tim_uranus_bigtts', name: 'Tim', gender: 'male', tags: ['英文'] },
+]
 
 // ---------- 文本与 MP3 工具（与 server/src/speech.ts 相同） ----------
 
@@ -237,6 +277,97 @@ function cloudClient(ctx: PluginContext): SpeechClient {
 
 const upstreamError = async (what: string, r: Response) => new Error(`${what}错误 ${r.status}: ${(await r.text()).slice(0, 300)}`)
 
+/**
+ * 豆包语音 2.0（新版控制台）·API Key 接入。与旧版 AppID + Access Token 的差异：
+ * - 认证：请求头 X-Api-Key，不再用 Authorization: Bearer;{token}
+ * - 资源：必须带 X-Api-Resource-Id；识别 volc.seedasr.sauc.duration，合成 seed-tts-2.0
+ * - 合成：POST /api/v3/tts/unidirectional/sse，返回 text/event-stream，
+ *   每行 data: {"code":0,"data":"<base64 音频分片>"}，code=20000000 表示结束；
+ *   出错时 HTTP 仍是 200，要看事件体里的 code（如 45000030 资源未授权）
+ */
+function volcApiKeyClient(apiKey: string, base: string, v: NonNullable<SpeechSettings['volc']>, fetchFn: typeof fetch): SpeechClient {
+  const asrResourceId = v.asrResourceId || 'volc.seedasr.sauc.duration'
+  const ttsResourceId = v.ttsResourceId || 'seed-tts-2.0'
+  const headers = (rid: string) => ({
+    'content-type': 'application/json',
+    'X-Api-Key': apiKey,
+    'X-Api-Resource-Id': rid,
+    'X-Api-Request-Id': randomUUID(),
+    'X-Api-Sequence': '-1',
+  })
+  const authHint = '火山引擎鉴权失败，请检查 API Key 是否有效、对应服务是否已开通'
+
+  return {
+    async transcribe(audio, format, opts = {}) {
+      const r = await fetchFn(`${base}/api/v3/auc/bigmodel/recognize/flash`, {
+        method: 'POST',
+        headers: headers(asrResourceId),
+        body: JSON.stringify({
+          user: { uid: 'toolbox' },
+          audio: { data: audio.toString('base64'), format, ...(opts.language ? { language: opts.language } : {}) },
+          request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true },
+        }),
+        signal: AbortSignal.timeout(300_000),
+      })
+      const code = r.headers.get('x-api-status-code')
+      const msg = r.headers.get('x-api-message') ?? ''
+      if (code === '20000003') return { segments: [], duration: estimateAudioSeconds(audio, format) }
+      if (r.status === 401 || r.status === 403) throw new SpeechNotConfiguredError(`${authHint}${msg ? `（${msg}）` : ''}`)
+      if (!r.ok || (code && code !== '20000000')) throw new Error(`语音识别服务错误 ${code ?? r.status}${msg ? `: ${msg}` : ''}`.slice(0, 300))
+      return parseVolcAsr(await r.json(), estimateAudioSeconds(audio, format))
+    },
+    synthesize(text, opts) {
+      const speed = checkSpeed(opts.speed)
+      // 没指定音色时用 2.0 的第一个音色：留空会让服务端挑一个 1.0 音色，报 resource ID mismatch
+      const speaker = opts.voice || VOLC_VOICES_2[0].id
+      const content = checkText(text)
+      // 英文音色（en_ 前缀，如 Tim）读不了纯中文：实测服务端返回 200 但零音频，提前给可读提示
+      if (/^en[_-]/i.test(speaker) && /[\u4e00-\u9fff]/.test(content) && !/[A-Za-z]/.test(content)) {
+        const name = VOLC_VOICES_2.find((v) => v.id === speaker)?.name ?? speaker
+        throw new Error(`「${name}」是英文音色，不能朗读纯中文文案。请换用中文音色（如 vivi 2.0、小何、云舟）`)
+      }
+      // V3 用 speech_rate（整数百分比，-50~100）；旧版 V1 用的是倍率 speed_ratio
+      const speechRate = Math.max(-50, Math.min(100, Math.round((speed - 1) * 100)))
+      return synthesizeSentences(async (t) => {
+        const r = await fetchFn(`${base}/api/v3/tts/unidirectional/sse`, {
+          method: 'POST',
+          headers: headers(ttsResourceId),
+          body: JSON.stringify({
+            user: { uid: 'toolbox' },
+            req_params: { text: t, speaker, audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: speechRate } },
+          }),
+          signal: AbortSignal.timeout(120_000),
+        })
+        if (r.status === 401 || r.status === 403) throw new SpeechNotConfiguredError(authHint)
+        if (!r.ok) throw await upstreamError('语音合成服务', r)
+        const chunks: string[] = []
+        let failure = ''
+        for (const line of (await r.text()).split(/\r?\n/)) {
+          const raw = line.trim()
+          if (!raw.startsWith('data:')) continue
+          let j: any
+          try { j = JSON.parse(raw.slice(5).trim()) } catch { continue }
+          const code = Number(j?.code ?? 0)
+          if (code === 20000000) continue // OK：结束标记
+          if (code !== 0) { failure ||= `${code}: ${String(j?.message ?? '')}`; continue }
+          if (typeof j?.data === 'string' && j.data) chunks.push(j.data)
+        }
+        if (failure) {
+          // 55000000：音色与资源不匹配（方言 / 角色扮演类音色属于其它资源，账号未开通时无法使用）
+          if (failure.includes('55000000')) {
+            throw new Error('该音色当前账号用不了：方言、角色扮演类音色属于另外的资源授权。请换用「通用」类音色，或在控制台开通对应资源后再试')
+          }
+          throw new Error(`语音合成服务错误 ${failure.slice(0, 300)}`)
+        }
+        if (!chunks.length) throw new Error(`语音合成服务未返回音频（音色 ${speaker}）：可能是该音色不支持文案的语言，请换一个音色再试`)
+        const audio = Buffer.from(chunks.join(''), 'base64')
+        return { audio, duration: mp3Duration(audio) || estimateAudioSeconds(audio, 'mp3') }
+      }, checkText(text))
+    },
+    async voices() { return VOLC_VOICES_2 },
+  }
+}
+
 /** own 模式：直连服务商（文档链接见 server/src/speech.ts） */
 function ownClient(s: SpeechSettings, fetchFn: typeof fetch): SpeechClient {
   if (s.vendor === 'openai') {
@@ -277,8 +408,11 @@ function ownClient(s: SpeechSettings, fetchFn: typeof fetch): SpeechClient {
   }
 
   const v = s.volc
-  if (!v?.appId || !v.accessToken) throw new SpeechNotConfiguredError('请在「设置 → 剪辑 · 语音」中填写火山引擎 App ID 与 Access Token')
-  const base = (v.apiBase || 'https://openspeech.bytedance.com').replace(/\/+$/, '')
+  const base = (v?.apiBase || 'https://openspeech.bytedance.com').replace(/\/+$/, '')
+  const apiKey = v?.apiKey?.trim()
+  // 新版控制台（豆包语音 2.0）：只填 API Key 即可，走 V3 接口
+  if (apiKey && v) return volcApiKeyClient(apiKey, base, v, fetchFn)
+  if (!v?.appId || !v.accessToken) throw new SpeechNotConfiguredError('请在「设置 → 剪辑 · 语音」中填写火山引擎 API Key，或旧版的 App ID 与 Access Token')
   return {
     async transcribe(audio, format, opts = {}) {
       const r = await fetchFn(`${base}/api/v3/auc/bigmodel/recognize/flash`, {

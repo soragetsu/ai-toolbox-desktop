@@ -1,6 +1,6 @@
 import { ipcRenderer } from 'electron'
 
-export interface AccountUser { id: number; phone: string | null; email: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
+export interface AccountUser { id: number; phone: string | null; email: string | null; username: string | null; credits: number; vipUntil: number; vip: boolean; maxDevices: number }
 /** localMode：离线体验模式（本地假账号）；forced：由 TOOLBOX_OFFLINE=1 / --offline 强制；offline：已登录但云端暂时连不上 */
 export interface AuthState { loggedIn: boolean; user: AccountUser | null; localMode?: boolean; forced?: boolean; offline?: boolean; error?: string }
 export interface LedgerItem { id: number; delta: number; balance: number; kind: string; sku: string | null; note: string | null; created_at: number }

@@ -75,6 +75,44 @@ test('未授权请求被拒绝', async () => {
   await app.close()
 })
 
+test('账号可以是自定义用户名（不限手机号 / 邮箱格式）', async () => {
+  const { app } = makeApp()
+
+  // 纯数字但不是 11 位手机号 → 用户名
+  const a = await register(app, '935350622', 'machine-user-01')
+  assert.equal(a.user.username, '935350622')
+  assert.equal(a.user.phone, null)
+  assert.equal(a.user.email, null)
+
+  // 大小写归一 + 点 / 短横线
+  const b = await register(app, 'Demo.User-1', 'machine-user-02')
+  assert.equal(b.user.username, 'demo.user-1')
+  const relogin = await app.inject({ method: 'POST', url: '/v1/auth/login', payload: { account: 'DEMO.USER-1', password: 'password123', machineId: 'machine-user-02' } })
+  assert.equal(relogin.statusCode, 200)
+  assert.equal(relogin.json().user.username, 'demo.user-1')
+
+  // 重复注册（大小写不同也算同一个）
+  const dup = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { account: 'demo.user-1', password: 'password123', machineId: 'machine-user-03' } })
+  assert.equal(dup.statusCode, 409)
+
+  // 11 位手机号仍然进 phone 列，不影响既有用户
+  const phoneUser = await register(app, '13800138000', 'machine-user-04')
+  assert.equal(phoneUser.user.phone, '13800138000')
+  assert.equal(phoneUser.user.username, null)
+
+  // 太短 / 非法字符 → 400
+  for (const bad of ['ab', 'has space', '斜杠/不行']) {
+    const r = await app.inject({ method: 'POST', url: '/v1/auth/register', payload: { account: bad, password: 'password123', machineId: 'machine-user-05' } })
+    assert.equal(r.statusCode, 400, bad)
+  }
+
+  // 管理员可以按用户名搜到
+  const found = await app.inject({ method: 'GET', url: '/admin/users?q=9353', headers: { 'x-admin-token': ADMIN } })
+  assert.equal(found.json().items.length, 1)
+  assert.equal(found.json().items[0].username, '935350622')
+  await app.close()
+})
+
 test('未设置 ADMIN_TOKEN 时管理接口关闭', async () => {
   const { app } = makeApp(undefined, { adminToken: '' })
   const r = await app.inject({ method: 'GET', url: '/admin/users', headers: { 'x-admin-token': '' } })

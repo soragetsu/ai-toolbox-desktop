@@ -20,7 +20,7 @@ import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, 
  *
  * dsh 仍在 developer preview，版本锁死在 DSH_VERSION；升级前先跑 `pnpm --filter @toolbox/agent test:dsh`。
  */
-export const DSH_VERSION = '0.2.1-rc.2'
+export const DSH_VERSION = '0.2.1-rc.3'
 /** dsh 运行时对 Node 的要求（package.json engines） */
 export const DSH_NODE_RANGE = '^22.19.0 || >=24.0.0'
 
