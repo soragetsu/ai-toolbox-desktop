@@ -4,15 +4,18 @@ import { createBg } from './bg.js'
 import { loadFonts } from './text.js'
 import { createParticleScene } from '../scenes/particle.js'
 import { createU1Scene } from '../scenes/u1.js'
+import { createIntroScene } from '../scenes/intro.js'
 import { PARTICLE as P } from './timing.js'
 
-export async function boot(canvas, { scale = 1, n = 6000, sub = 4 } = {}) {
+export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
   await loadFonts()
   const stage = createStage(canvas, scale)
   const bg = createBg()
   const particle = await createParticleScene(stage, { bg, n, sub })
   const u1 = await createU1Scene(stage, { bg, hela: particle.hela })
+  const intro = await createIntroScene(stage, { bg })
   const scenes = [
+    { t0: 0, t1: P.curl[0], s: intro },          // T3 开场亮场文字
     { t0: P.curl[0], t1: P.cutUI, s: particle },
     { t0: P.cutUI, t1: P.end + 0.5, s: u1 },
   ]

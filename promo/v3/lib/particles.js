@@ -39,25 +39,32 @@ vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
   vec3 W = vec3(S.xy, 0.0);
   W.xy += vec2(-1.0, 0.62) * (380.0 * u + 1500.0 * u * u) * (0.55 + R.y);
   W += (vec3(R.z, R.w, R.x) - 0.5) * vec3(90.0, 70.0, 160.0) * u * (0.6 + R.y);
-  // —— 漩涡：一条倾斜圆环上的窄带，从左下前景扫进来，差速旋转把它拉长 ——
-  float kV = smoothstep(uVortex.x + R.x * 0.10, uVortex.y + R.x * 0.10, t);
+  // —— 漩涡（第一版的饱满圆盘）：从关键词处螺旋展开成一个倾斜的大圆盘，差速旋转 + 湍流 ——
+  float kV = smoothstep(uVortex.x + R.x * 0.08, uVortex.y + R.x * 0.08, t);
+  bool wisp = R.z < 0.22;                       // 剥落那一缕：先被风吹走，再卷进漩涡；其余粒子在漩涡展开时才显现
   if (kV > 0.0) {
-    vec2 rel = S.xy - uC.xy;
-    float sb = floor(R.x * 7.0);                // 7 股细带，股与股之间留空隙 → 有疏有密，不是均匀一片
-    float Rb = mix(620.0, 1500.0, (sb + 0.5 + (fract(R.x * 7.0) - 0.5) * 0.45) / 7.0);
     float tv = max(t - uVortex.x, 0.0);
-    float om = uOmega * pow(1000.0 / Rb, 0.8) * (0.9 + 0.2 * R.y);
-    bool wisp = R.z < 0.22;                     // 剥落那一缕里的粒子：从关键词飞进环里；其余粒子直接沿环从画外扫进来
-    float ang = -2.45 + sb * 0.17 + (R.y - 0.5) * 1.5 + 0.12 * sin(R.y * 31.0) + (R.z - 0.5) * 0.4 + om * tv - (wisp ? 0.0 : (1.0 - kV) * 1.1);
-    float h = (R.w - 0.5) * 220.0 + sin(ang * 3.0 + R.z * 6.283) * 70.0;
-    vec3 lp = vec3(Rb * cos(ang), Rb * sin(ang), h);
-    float cs = cos(uTilt), sn = sin(uTilt);
-    vec3 V = vec3(lp.x, lp.y * cs - lp.z * sn, -lp.y * sn + lp.z * cs) + uC;
-    V += turb(V * 0.0025 + vec3(0.0, 0.0, t * 0.8 + R.y)) * 36.0;
-    if (bokeh) V += vec3((R.y - 0.5) * 900.0, (R.z - 0.5) * 500.0, 520.0 + R.x * 250.0);
-    W = wisp ? mix(W, V, kV) : V;
-    if (!wisp) alpha *= smoothstep(0.0, 0.5, kV);
-  } else if (R.z >= 0.22) alpha = 0.0;
+    float kr = smoothstep(0.0, 0.5, tv - R.x * 0.08);
+    vec2 rel = W.xy - uC.xy;
+    float r0 = length(rel), th0 = atan(rel.y, rel.x);
+    float Rb = mix(220.0, 1550.0, pow(R.x, 0.8));
+    float r = mix(r0, Rb, kr);
+    float om = uOmega * pow(520.0 / Rb, 0.6) * (0.85 + 0.3 * R.y);
+    float ang = th0 + (R.y - 0.5) * 3.4 * kr + om * (tv - 0.18 * (1.0 - exp(-tv / 0.18)));   // 逆时针
+    float h = ((R.w - 0.5) * 140.0 + sin(ang * 2.0 + R.y * 6.283) * 60.0) * kr;
+    vec3 lp = vec3(r * cos(ang), r * sin(ang), h);
+    float tl = uTilt * kr, cs = cos(tl), sn = sin(tl);
+    vec3 V = vec3(lp.x, lp.y * cs - lp.z * sn, -lp.y * sn + lp.z * cs);    // 圆盘下半部分朝镜头
+    V += vec3(uC.xy, uC.z * kr);
+    // 甩动：刚卷进来时整体往左上甩一下、每颗各自炸开一点
+    float kick = tv * exp(-tv / 0.2);
+    V.xy += vec2(-1.0, 0.45) * 1400.0 * kick * (0.4 + R.z);
+    V += (vec3(R.z, R.w, R.x) - 0.5) * 1100.0 * kick * (0.5 + R.y);
+    V += turb(V * 0.0023 + vec3(0.0, 0.0, t * 0.7 + R.y)) * 55.0 * kr;
+    if (bokeh) V += vec3((R.y - 0.5) * 900.0, (R.z - 0.5) * 500.0, 520.0 + R.x * 250.0) * kr;
+    W = mix(W, V, kV);
+    if (!wisp) alpha *= smoothstep(0.0, 0.4, kV) * smoothstep(0.04, 0.35, kr);   // 展开以后才显现，避免在关键词处堆成一团
+  } else if (!wisp) alpha = 0.0;
   // —— 漩涡收成一条横带（字标右侧往右漂），为拼字做准备 ——
   float cB = smoothstep(uCollapse.x, uCollapse.y, t) * (S.w > 0.5 ? 1.0 : 0.55);
   if (cB > 0.0) {
@@ -75,7 +82,7 @@ vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
     W = mix(W, vec3(T.xy, 0.0) + off, smoothstep(0.0, 1.0, min(1.0, v * 1.3)));
     alpha *= 1.0 - smoothstep(ta + uAssDur * 0.92, ta + uAssDur + 0.14, t);
   } else {
-    float v = clamp((t - ta) / 0.45, 0.0, 1.0);
+    float v = clamp((t - ta) / 0.32, 0.0, 1.0);
     W += (W - uC) * 0.3 * v * v;
     alpha *= 1.0 - smoothstep(0.0, 1.0, v);
   }
@@ -136,14 +143,13 @@ void main() {
   if (bokeh) vA = alpha * uOpacity * 0.16 * smoothstep(10.0, 40.0, coc);
   // 颜色：碎开瞬间是字的米白 → 漩涡里随机取品牌色 → 归位时变成字标渐变
   float tb = aS.z, ta = aT.z;
-  float pick = fract(floor(aR.x * 7.0) * 0.618 + aR.y * 0.42 + aR.z * 0.12);   // 同一股带子颜色相近，成片的冷 / 暖
-  // 冷暖对比（参考原片约六成冷色）：朱砂 / 珊瑚 / 琥珀 + 灰蓝 / 青；宣底时整体压深一点
-  vec3 vc = pick < 0.18 ? mix(vec3(0.90, 0.36, 0.26), C_CIN, uLight)
-          : pick < 0.36 ? mix(vec3(0.96, 0.50, 0.38), C_COR, uLight)
-          : pick < 0.47 ? mix(vec3(0.95, 0.66, 0.30), C_AMB, uLight)
-          : pick < 0.78 ? mix(vec3(0.50, 0.60, 0.80), vec3(0.32, 0.42, 0.62), uLight)
-          :               mix(vec3(0.38, 0.76, 0.82), vec3(0.15, 0.50, 0.60), uLight);
-  vc *= 0.88 + 0.24 * fract(pick * 13.7);
+  // 两种主色互相融合：朱砂/珊瑚 ↔ 灰蓝。按粒子在盘上的位置（半径、相位）缓慢过渡，成片的冷暖交融而不是五彩纸屑
+  float wv = 0.5 + 0.5 * sin(aR.x * 8.0 + aR.y * 3.4 + 1.3);
+  float cool = smoothstep(0.15, 0.85, wv + (aR.z - 0.5) * 0.7);   // 过渡带放宽、加抖动：两色在交界处互相掺杂
+  vec3 warm = mix(mix(vec3(0.90, 0.36, 0.26), C_CIN, uLight), mix(vec3(0.96, 0.52, 0.40), C_COR, uLight), fract(aR.y * 5.3));
+  vec3 blue = mix(vec3(0.52, 0.60, 0.80), vec3(0.34, 0.42, 0.62), uLight);
+  vec3 vc = mix(warm, blue, cool);
+  vc *= 0.88 + 0.24 * fract(aR.y * 13.7 + aR.x * 3.1);
   vec3 col = mix(brandGradW(aS.x / uKeyScale - uKeyPhase, 0.0), vc, smoothstep(0.02, 0.35, uT - tb));   // 先是关键词自身的渐变色
   if (aK > 0.5) col = mix(col, brandGradW(aT.x / uGradScale - uGradPhase, uLight), smoothstep(ta, ta + uAssDur * 0.8, uT));
   vCol = col;
@@ -219,9 +225,9 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false })
   const cu = {
     texS: { value: dataTex(S, TW, TH) }, texT: { value: dataTex(T, TW, TH) }, texR: { value: dataTex(R, TW, TH) },
-    uTimes: { value: new Array(9).fill(0) }, uOmega: { value: 1.45 }, uTilt: { value: 0.95 }, uAssDur: { value: 0.4 },
-    uC: { value: new THREE.Vector3(-60, 470, -560) }, uTexW: { value: TW }, uTexH: { value: TH },
-    uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uVortex: { value: new THREE.Vector2(14.02, 14.4) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1700, 420) },
+    uTimes: { value: new Array(9).fill(0) }, uOmega: { value: 3.6 }, uTilt: { value: 1.05 }, uAssDur: { value: 0.4 },
+    uC: { value: new THREE.Vector3(0, -40, -350) }, uTexW: { value: TW }, uTexH: { value: TH },
+    uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uVortex: { value: new THREE.Vector2(13.95, 14.25) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1300, 300) },
   }
   const compute = new THREE.Mesh(fsGeo, new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: COMPUTE, uniforms: cu, depthTest: false, depthWrite: false }))
   compute.frustumCulled = false
@@ -229,7 +235,7 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
   const uniforms = {
     texP: { value: posRT.texture }, uBlk: { value: 0 }, uTexH: { value: TH },
     uT: { value: 0 }, uWeight: { value: 1 }, uLight: { value: 0 }, uFocus: { value: D }, uCoc: { value: 30 }, uCocMax: { value: 22 }, uMinR: { value: 0.75 },
-    uSize: { value: 3.3 }, uAssDur: cu.uAssDur, uGradScale: { value: 900 },
+    uSize: { value: 2.6 }, uAssDur: cu.uAssDur, uGradScale: { value: 900 },
     uGradPhase: { value: 0 }, uKeyScale: { value: 300 }, uKeyPhase: { value: 0 }, uOpacity: { value: 1 }, uD: { value: D }, uHalf: { value: new THREE.Vector2(960, 540) }, uInvSub: { value: 0.25 },
     // 运动参数（与预计算共用）
     uTilt: cu.uTilt, uOmega: cu.uOmega, uC: cu.uC, uBand: cu.uBand, uCollapse: cu.uCollapse,

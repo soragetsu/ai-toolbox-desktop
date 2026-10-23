@@ -13,7 +13,7 @@ import { rng, clamp, lerp, inv, sstep, smooth, easeInOutCubic, easeInCubic, ease
 
 const SHUTTER = 1 / 60
 
-export async function createParticleScene(stage, { bg, n = 6000, seed = 11, sub = 4 } = {}) {
+export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub = 4 } = {}) {
   const scale = stage.scale
   const page = createPage(scale)
   // 前一镜的纸页文字
@@ -89,12 +89,12 @@ export async function createParticleScene(stage, { bg, n = 6000, seed = 11, sub 
     const x = keyLeft + (p % kc.width + r()) / kk, y = keyTop - (Math.floor(p / kc.width) + r()) / kk
     start[i * 3] = x; start[i * 3 + 1] = y
     start[i * 3 + 2] = s0 + (1 - (x - keyX0) / keyW) * (s1 - s0 - 0.04) + r() * 0.04
-    const kind = r() < 0.55 ? 1 : 0
+    const kind = r() < 0.5 ? 1 : 0
     const q = tc[Math.floor(r() * tc.length)]
     const qx = (q % wmR.canvas.width + r()) / wmR.k, qy = (Math.floor(q / wmR.canvas.width) + r()) / wmR.k
     const tx = wmLeft + qx, ty = wmTop - qy
     target[i * 4] = tx; target[i * 4 + 1] = ty; target[i * 4 + 3] = kind
-    target[i * 4 + 2] = kind ? a0 + clamp((tx - X0) / (X1 - X0)) * (a1 - dA - a0 - 0.05) + r() * 0.05 : lerp(14.5, 14.9, r())
+    target[i * 4 + 2] = kind ? a0 + clamp((tx - X0) / (X1 - X0)) * (a1 - dA - a0 - 0.05) + r() * 0.05 : lerp(14.3, 14.65, r())   // 无目标的粒子在拼字前散掉，拼字时周围不留太多散粒子
     rand[i * 4] = r(); rand[i * 4 + 1] = r(); rand[i * 4 + 2] = r(); rand[i * 4 + 3] = r()
   }
   target.rand = rand
@@ -128,7 +128,7 @@ export async function createParticleScene(stage, { bg, n = 6000, seed = 11, sub 
     return { x, y, angle: spin(t), size: sz, alpha }
   }
   const focus = (t) => {
-    const fv = D - 380                        // 漩涡期间对焦在带子中段，最近处的粒子化成光斑
+    const fv = D + 300                        // 漩涡期间对焦推远一点，盘的前缘化成光斑
     if (t < 14.05) return D
     if (t < 14.3) return lerp(D, fv, smooth(inv(14.05, 14.3, t)))
     return lerp(fv, D, smooth(inv(14.5, 14.95, t)))

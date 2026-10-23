@@ -18,13 +18,13 @@
 <canvas id="gl"></canvas>
 <script type="module">
 // 时间完全确定：画面只由 window.__seek(t) 决定，不用 rAF / Date.now
-// 参数：?scale=0.5（快速自查用半分辨率）&n=6000（粒子数）&t=14.3（打开即定格）
+// 参数：?scale=0.5（快速自查用半分辨率）&n=12000（粒子数）&t=14.3（打开即定格）
 import { boot } from './lib/film.js'
 const Q = new URLSearchParams(location.search)
 const scale = Number(Q.get('scale') || 1)
 const canvas = document.getElementById('gl')
 canvas.style.width = 1920 * scale + 'px'; canvas.style.height = 1080 * scale + 'px'
-window.ready = boot(canvas, { scale, n: Number(Q.get('n') || 6000), sub: Number(Q.get('sub') || 4) }).then((film) => {
+window.ready = boot(canvas, { scale, n: Number(Q.get('n') || 12000), sub: Number(Q.get('sub') || 4) }).then((film) => {
   window.__seek = (t) => { film.seek(t); return t }
   if (Q.has('t')) film.seek(Number(Q.get('t')))
   return true
