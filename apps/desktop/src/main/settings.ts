@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { DEFAULT_SELECTION, migrateLlmSettings, normalizeFeatureSelections, normalizeSelection, type LlmFeatureSelections, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
 
-export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite'] as const
+export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite', 'paper', 'ink'] as const
 export type ThemeSetting = (typeof THEMES)[number]
 
 /** 用户可编辑的设置（持久化到 userData/settings.json） */

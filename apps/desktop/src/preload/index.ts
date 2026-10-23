@@ -23,7 +23,7 @@ export interface Settings {
   /** 按板块细分；没有的键 = 跟随统一 */
   llmFeatures: LlmFeatureSelections
   /** 外观主题：system 跟随系统（浅色→晨雾，深色→夜幕） */
-  theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite'
+  theme: 'system' | 'mist' | 'dawn' | 'mint' | 'night' | 'graphite' | 'paper' | 'ink'
   /** 减少透明度（关闭毛玻璃模糊） */
   reduceTransparency: boolean
   /** 原生毛玻璃（Win11 acrylic / macOS vibrancy） */

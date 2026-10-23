@@ -4,8 +4,8 @@ import { release } from 'node:os'
 import type { UserSettings } from './settings'
 
 /** 各主题的窗口底色：创建窗口时使用，避免首屏白闪 / 黑闪（与 renderer/styles/themes.css 的 --wall 一致） */
-const WALL: Record<string, string> = { mist: '#DCE3F2', dawn: '#F6E3DA', mint: '#DDF0EA', night: '#0A0A12', graphite: '#16161A' }
-const DARK = new Set(['night', 'graphite'])
+const WALL: Record<string, string> = { mist: '#DCE3F2', dawn: '#F6E3DA', mint: '#DDF0EA', night: '#0A0A12', graphite: '#16161A', paper: '#EFE8DC', ink: '#121213' }
+const DARK = new Set(['night', 'graphite', 'ink'])
 /** 原生材质下窗口底色必须全透明，否则会盖住 acrylic */
 export const CLEAR = '#00000000'
 

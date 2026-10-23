@@ -4,13 +4,15 @@ import type { Settings, WindowMaterialInfo } from '../../../preload'
 export type ThemeSetting = Settings['theme']
 export type ThemeId = Exclude<ThemeSetting, 'system'>
 
-/** 五套主题；swatch 用于主题切换器与设置页缩略预览 */
+/** 五套主题 + 宣 / 墨；swatch 用于主题切换器与设置页缩略预览 */
 export const THEMES: { id: ThemeId; name: string; desc: string; dark: boolean; wall: string; blobs: [string, string, string, string]; card: string; side: string; ink: string }[] = [
   { id: 'mist', name: '晨雾', desc: '冷蓝 + 粉紫，默认', dark: false, wall: '#DCE3F2', blobs: ['#9EC5FF', '#FFC2D6', '#C9B8FF', '#FFE3A3'], card: 'rgba(255,255,255,.7)', side: 'rgba(255,255,255,.45)', ink: '#1D1D1F' },
   { id: 'dawn', name: '暮光', desc: '蜜桃 + 玫瑰', dark: false, wall: '#F6E3DA', blobs: ['#FFC2A1', '#FF9FB6', '#FFD98E', '#F5B5E3'], card: 'rgba(255,255,255,.7)', side: 'rgba(255,255,255,.45)', ink: '#1D1D1F' },
   { id: 'mint', name: '青苔', desc: '薄荷 + 天蓝', dark: false, wall: '#DDF0EA', blobs: ['#9FE3C8', '#A9D8FF', '#CFF3B8', '#8ED6E6'], card: 'rgba(255,255,255,.7)', side: 'rgba(255,255,255,.45)', ink: '#1D1D1F' },
   { id: 'night', name: '夜幕', desc: '深色毛玻璃', dark: true, wall: '#0A0A12', blobs: ['#2F49B8', '#7A2FA0', '#0F6B7A', '#B0476E'], card: 'rgba(30,30,44,.7)', side: 'rgba(10,10,18,.55)', ink: '#F5F5F7' },
   { id: 'graphite', name: '石墨', desc: '纯黑实色，无毛玻璃', dark: true, wall: '#16161A', blobs: ['#16161A', '#16161A', '#16161A', '#16161A'], card: '#1C1C1E', side: '#000', ink: '#F5F5F7' },
+  { id: 'paper', name: '宣', desc: '米白 + 墨，朱砂点缀', dark: false, wall: '#EFE8DC', blobs: ['#E9D3B8', '#F0C4B2', '#D9D2C2', '#F3E2C0'], card: 'rgba(253,250,244,.7)', side: 'rgba(253,250,244,.45)', ink: '#18181B' },
+  { id: 'ink', name: '墨', desc: '墨色毛玻璃，宣的反色', dark: true, wall: '#121213', blobs: ['#3A2A20', '#5A2418', '#2A2A2E', '#463A26'], card: 'rgba(34,33,36,.7)', side: 'rgba(14,14,16,.55)', ink: '#F2EDE4' },
 ]
 export const themeSwatch = (t: (typeof THEMES)[number]) => (t.id === 'graphite' ? '#1C1C1E' : `linear-gradient(135deg, ${t.blobs[0]}, ${t.blobs[1]})`)
 

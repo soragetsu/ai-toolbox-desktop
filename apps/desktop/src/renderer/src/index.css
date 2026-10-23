@@ -60,7 +60,7 @@ textarea, input { @apply select-text; }
   .pill:hover { filter: brightness(0.98); }
   .pill-dark { @apply bg-primary text-on-primary; box-shadow: none; }
   .pill-dark:hover { filter: brightness(1.12); }
-  [data-theme='night'] .pill-dark:hover, [data-theme='graphite'] .pill-dark:hover { filter: brightness(0.92); }
+  [data-theme='night'] .pill-dark:hover, [data-theme='graphite'] .pill-dark:hover, [data-theme='ink'] .pill-dark:hover { filter: brightness(0.92); }
   .pill-quiet { @apply text-sub-2 hover:bg-fg/[0.06] hover:text-ink; background: transparent; box-shadow: none; }
   .pill-danger { @apply text-danger; }
 
