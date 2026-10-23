@@ -34,7 +34,9 @@
 | `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 已合并（#31） |
 | `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；见 docs/OFFICE-PLAN.md §2 | 未开始 |
-| `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 未开始 |
+| `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
+| `docs/office-plan-v2` | 办公室场景方案 v2（房间式双风格：成人 Marvis 风 / 少儿星露谷式像素风）：`docs/OFFICE-PLAN.md` §0 §5 §8、`docs/OFFICE-DEMO-BRIEF.md` | 进行中（PR 待合并） |
+| `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
 | `feat/office-core` | 办公室 P1 核心：`packages/office`、主进程 TaskService / ApprovalGate / CostRouter、plugin-sdk 的 `requiresApproval` / `estimate` | 未开始 |
 | `feat/office-studio` | 办公室 P1 精简版场景：`components/office/`（共用组件 + StudioScene） | 未开始 |
 
