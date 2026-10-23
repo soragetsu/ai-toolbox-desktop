@@ -6,6 +6,9 @@
 ## 通用规则（每个子代理必读）
 - 每完成一个小步骤就 `git pull --rebase` → 只 `git add` 自己的文件 → commit → push。电脑随时可能重置，未 push 的等于没做。
 - 开工时把自己任务的状态改成「进行中（session 链接）」，完成改「完成（commit）」，并在下方「交接记录」追加 3–5 行：做了什么、文件在哪、已知问题。
+- **新开的子代理（T4 起）一律用独立 worktree，不要在 /data/ai-toolbox-desktop 里改文件**（那里有别的代理未提交的改动）：
+  `git -C /data/ai-toolbox-desktop fetch -q && git -C /data/ai-toolbox-desktop worktree add -B wt/<任务号> /data/wt/<任务号> origin/promo/v3 && ln -s /data/ai-toolbox-desktop/promo/v3/node_modules /data/wt/<任务号>/promo/v3/node_modules`
+  推送：`git fetch -q && git rebase origin/promo/v3 && git push origin HEAD:promo/v3`。
 - 只改自己负责的文件；需要改公共文件（`lib/film.js`、`lib/timing.js`、`index.html`）时只做最小追加，例如在 film.js 的 scenes 列表里加一行。
 - 场景模块放 `scenes/`，接口照现有 `scenes/particle.js` / `u1.js`；界面一律用 `ui/` 的组件（亮/墨主题），不用 v2 截图。
 - 质感目标：尽量贴参考片的高级克制；禁止 Gemini 星芒、Google Sans；只用真实素材；角落小字「画面经缩短与模拟」。
