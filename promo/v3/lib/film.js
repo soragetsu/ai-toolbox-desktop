@@ -5,7 +5,8 @@ import { loadFonts } from './text.js'
 import { createParticleScene } from '../scenes/particle.js'
 import { createU1Scene } from '../scenes/u1.js'
 import { createIntroScene } from '../scenes/intro.js'
-import { PARTICLE as P } from './timing.js'
+import { createEndScene } from '../scenes/end.js'
+import { PARTICLE as P, END } from './timing.js'
 
 export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
   await loadFonts()
@@ -14,10 +15,12 @@ export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
   const intro = await createIntroScene(stage, { bg })
   const particle = await createParticleScene(stage, { bg, n, sub, pageContent: intro.render })
   const u1 = await createU1Scene(stage, { bg, hela: particle.hela })
+  const end = await createEndScene(stage, { sub })
   const scenes = [
     { t0: 0, t1: P.curl[0], s: intro },          // T3 开场亮场文字
     { t0: P.curl[0], t1: P.cutUI, s: particle },
     { t0: P.cutUI, t1: P.end + 0.5, s: u1 },
+    { t0: END.t0, t1: END.end + 1, s: end },     // T7 片尾
   ]
   const gl = stage.renderer.getContext()
   function seek(t) {

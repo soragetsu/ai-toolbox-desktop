@@ -22,7 +22,7 @@ uniform sampler2D texS, texT, texR;
 uniform float uTimes[9];
 uniform float uOmega, uTilt, uAssDur;
 uniform vec3 uC;
-uniform vec2 uCollapse, uBand, uBandSize, uVortex;
+uniform vec2 uCollapse, uBand, uBandSize, uVortex, uDiskR;
 uniform int uTexW, uTexH;
 vec3 turb(vec3 p) {
   return vec3(sin(p.y * 1.7 + p.z) + sin(p.z * 2.3 + p.x * 1.3),
@@ -47,7 +47,7 @@ vec3 posAt(float t, vec4 S, vec4 T, vec4 R, out float alpha) {
     float kr = smoothstep(0.0, 0.5, tv - R.x * 0.08);
     vec2 rel = W.xy - uC.xy;
     float r0 = length(rel), th0 = atan(rel.y, rel.x);
-    float Rb = mix(220.0, 1550.0, pow(R.x, 0.8));
+    float Rb = mix(uDiskR.x, uDiskR.y, pow(R.x, 0.8));
     float r = mix(r0, Rb, kr);
     float om = uOmega * pow(520.0 / Rb, 0.6) * (0.85 + 0.3 * R.y);
     float ang = th0 + (R.y - 0.5) * 3.4 * kr + om * (tv - 0.18 * (1.0 - exp(-tv / 0.18)));   // 逆时针
@@ -228,6 +228,7 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     uTimes: { value: new Array(9).fill(0) }, uOmega: { value: 3.6 }, uTilt: { value: 1.05 }, uAssDur: { value: 0.4 },
     uC: { value: new THREE.Vector3(0, -40, -350) }, uTexW: { value: TW }, uTexH: { value: TH },
     uCollapse: { value: new THREE.Vector2(14.45, 14.85) }, uVortex: { value: new THREE.Vector2(13.95, 14.25) }, uBand: { value: new THREE.Vector2(150, 20) }, uBandSize: { value: new THREE.Vector2(1300, 300) },
+    uDiskR: { value: new THREE.Vector2(220, 1550) },   // 漩涡圆盘内外半径（T7 片尾用小圆盘）
   }
   const compute = new THREE.Mesh(fsGeo, new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: COMPUTE, uniforms: cu, depthTest: false, depthWrite: false }))
   compute.frustumCulled = false
@@ -239,6 +240,7 @@ export function createParticles({ n, start, target, scale = 1, rtScale = 1, maxS
     uGradPhase: { value: 0 }, uKeyScale: { value: 300 }, uKeyPhase: { value: 0 }, uOpacity: { value: 1 }, uD: { value: D }, uHalf: { value: new THREE.Vector2(960, 540) }, uInvSub: { value: 0.25 },
     // 运动参数（与预计算共用）
     uTilt: cu.uTilt, uOmega: cu.uOmega, uC: cu.uC, uBand: cu.uBand, uCollapse: cu.uCollapse,
+    uVortex: cu.uVortex, uBandSize: cu.uBandSize, uDiskR: cu.uDiskR,
   }
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms, ...PREMUL })
   const mesh = new THREE.Mesh(g, mat)
