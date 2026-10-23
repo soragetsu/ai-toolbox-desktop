@@ -11,3 +11,7 @@ apps/desktop/resources/bin/*
 !apps/desktop/resources/bin/.gitkeep
 apps/desktop/resources/bin/dsh/
 .claude/
+
+# dsh 摸底 / 组件打包产物
+.dsh-pack/
+packages/agent/.probe/
