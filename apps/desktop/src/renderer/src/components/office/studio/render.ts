@@ -108,9 +108,10 @@ export class StudioRenderer {
     return null
   }
 
-  hitTest(vx: number, vy: number): string | null {
+  hitTest(vx: number, vy: number, skip?: string): string | null {
     for (let i = this.hits.length - 1; i >= 0; i--) {
       const h = this.hits[i]
+      if (skip && h.id === skip) continue
       if (h.poly ? inPoly(h.poly, vx, vy) : vx >= h.x && vx <= h.x + h.w && vy >= h.y && vy <= h.y + h.h) return h.id
     }
     const g = this.ground(vx, vy)
@@ -702,6 +703,13 @@ export class StudioRenderer {
     }
   }
 
+  /** 小地图上的点 → 镜头对准 */
+  minimapTo(mx: number, my: number, W: number, H: number) {
+    const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)
+    const s = Math.min(W / (b.x - a.x), H / (d.y - c.y))
+    const ox = W / 2 - ((a.x + b.x) / 2) * s, oy = H / 2 - ((c.y + d.y) / 2) * s
+    this.target.x = (mx - ox) / s; this.target.y = (my - oy) / s; this.clamp()
+  }
   /** 小地图 */
   drawMinimap(m: CanvasRenderingContext2D, W: number, H: number, f: Frame) {
     const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)

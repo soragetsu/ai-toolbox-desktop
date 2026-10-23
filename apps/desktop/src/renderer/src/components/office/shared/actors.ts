@@ -88,6 +88,7 @@ export class Director {
 
   /** 场景挂载 / 切换：按路点 id 换算位置 */
   attach(nav: SceneNav) {
+    if (this.nav === nav) return
     this.nav = nav
     let k = 0
     for (const a of this.actors.values()) {
@@ -128,6 +129,12 @@ export class Director {
       const item = next.inbox.find((i) => i.id === ev.approvalId)
       const a = item && item.type === 'approval' ? this.actors.get(item.employeeId) : null
       if (a) a.flash = { act: 'sad', until: now + 2200 }
+    }
+    if (ev.type === 'brief.ready') {
+      // 经理拿着简报走到老板桌
+      const owner = next.tasks[ev.taskId]?.owner
+      const a = owner ? this.actors.get(owner) : null
+      if (a) a.script.push({ go: 'boss.inbox', run: true, prop: 'file', hint: '简报写好了' }, { act: 'give', dur: 1600, hint: '老板，简报放您桌上了' }, { prop: null })
     }
     if (ev.type === 'step.retry' || ev.type === 'step.failed') {
       const step = next.tasks[ev.taskId]?.steps.find((s) => s.id === ev.stepId)
