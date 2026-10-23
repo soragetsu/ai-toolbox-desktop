@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { House, Image, Video, Scissors, MessageCircle, Magnet, Settings, Zap, type LucideIcon } from 'lucide-react'
+import { House, Image, Video, Scissors, MessageCircle, Magnet, Settings, type LucideIcon } from 'lucide-react'
+import { BrandMark } from './BrandMark'
+import { BRAND } from '../../../shared/brand'
 import clsx from 'clsx'
 import { AccountBadge } from './AccountBadge'
 import { TrafficLights } from './TrafficLights'
@@ -45,10 +47,10 @@ export function Sidebar({ current, onChange, experts, working, busy, unread, hub
         <TrafficLights />
       </div>
       <div className="drag mb-3 mt-1 flex items-center gap-2.5 px-1.5">
-        <span className="logo-tile grid h-[38px] w-[38px] place-items-center rounded-[11px]"><Zap size={18} fill="currentColor" strokeWidth={0} /></span>
+        <span className="logo-tile grid h-[38px] w-[38px] place-items-center rounded-[11px]"><BrandMark size={22} /></span>
         <div className="leading-tight">
-          <div className="text-[14px] font-bold tracking-[-0.01em] text-ink">AI 工具箱</div>
-          <div className="text-[11px] text-sub">营销工作台</div>
+          <div className="text-[14px] font-bold tracking-[-0.01em] text-ink">{BRAND.short}</div>
+          <div className="text-[11px] text-sub">{BRAND.tagline}</div>
         </div>
       </div>
       {GROUPS.map((g, gi) => (

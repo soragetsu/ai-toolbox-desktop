@@ -1,4 +1,6 @@
-# AI 工具箱（桌面版）
+# Helabogen（桌面版）
+
+> 原名 AI 工具箱；简称 Hela。名字暂定，代码里集中定义在 `apps/desktop/src/shared/brand.ts`。
 
 一站式 AI 营销工具：**AI 生图 · AI 生视频 · 信息流剪辑 · AI 自动客服 · 抖音获客 · 可执行 AI 助手**。
 Electron 桌面端，最终产物为 Windows 安装包（`.exe`）。

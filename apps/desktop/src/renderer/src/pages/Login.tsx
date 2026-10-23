@@ -1,11 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Zap, Lock, User, Ticket, Loader2, ImageIcon, Scissors, MessageCircle, Magnet } from 'lucide-react'
+import { Lock, User, Ticket, Loader2, ImageIcon, Scissors, MessageCircle, Magnet } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Segmented, inputCls } from '../components/ui'
 import { EASE, popIn } from '../lib/motion'
 import { errMsg } from '../lib/account'
 import { ServerConnect } from '../components/ServerConnect'
+import { BrandMark } from '../components/BrandMark'
+import { BRAND } from '../../../shared/brand'
 
 const FEATURES = [
   { icon: ImageIcon, t: 'AI 生图 · 生视频', d: '本地显卡出图不扣积分' },
@@ -67,8 +69,8 @@ export function LoginPage() {
           <div aria-hidden className="orb pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full opacity-50 blur-sm" />
           <div className="relative">
             <motion.div initial={{ scale: 0.6, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.1 }}
-              className="logo-tile grid h-12 w-12 place-items-center rounded-[15px]"><Zap size={22} /></motion.div>
-            <h1 className="mt-6 text-[30px] font-bold tracking-[-0.03em]">AI 工具箱</h1>
+              className="logo-tile grid h-12 w-12 place-items-center rounded-[15px]"><BrandMark size={28} /></motion.div>
+            <h1 className="mt-6 text-[30px] font-bold tracking-[-0.03em]">{BRAND.name}</h1>
             <p className="mt-1.5 text-[13px] text-sub">一站式 AI 营销工作台</p>
           </div>
           <ul className="relative mt-10 space-y-3.5">

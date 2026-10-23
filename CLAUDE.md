@@ -32,6 +32,7 @@
 | `feat/llm-per-feature` | 模型统一 + 按板块细分：`packages/agent/src/llm/presets.ts`、`main/settings.ts` 的 `llmDefault` / `llmFeatures`、`main/llm.ts`、`components/ModelSettings.tsx` | 已合并（#27） |
 | `feat/editor-folder-view` | 剪辑 · 素材文件夹视图：`plugins/editor/src/thumbs.ts`、`editor.thumbs`、`components/editor-clip-grid.tsx`、`pages/Editor.tsx` 导入区 | 已合并（#30） |
 | `feat/editor-mix-m2` | 剪辑 · M2 每版本不同文案：`pages/Editor.tsx` 配音面板与导出参数区、`components/editor-speech.tsx` | 已合并（#31） |
+| `feat/brand-hela` | 品牌更换（新风车图标 + 改名 Helabogen / 简称 Hela）：`build/icon-src/`、`build/icon.*`、安装器位图、`src/shared/brand.ts`、`components/BrandMark.tsx`、侧栏 / 标题栏 / 登录页品牌区、`package.json` 的 productName、electron-builder 的名称字段、`main/index.ts` 固定 userData | 已合并（#38） |
 | `docs/theme-ink-demo` | 宣 / 墨主题（取自新图标，只换配色）：`styles/themes.css` 的 `paper` / `ink`、`lib/appearance.tsx` 的 `THEMES`、`main/settings.ts` / `main/appearance.ts` / preload 的主题 id、docs/THEME-INK.md | 已合并（#37） |
 | `feat/mac-build` | macOS 打包：`electron-builder.config.cjs` 的 mac 配置、`build/entitlements.mac.plist`、`scripts/fetch-ffmpeg-mac.sh`、`release.yml` 的 build-mac / release job、`main/index.ts` 的 ffmpeg 路径；见 docs/RELEASE.md「macOS」 | 已合并（#36） |
 | `feat/account-username` | 账号支持自定义用户名（不再限定手机号 / 邮箱）：`server/src/routes/account.ts` 的 `parseAccount`、`server/src/db.ts` 的 `username` 列与迁移、`context.ts` / `routes/admin.ts` 的 `username` 透出与搜索、桌面端 `main/auth.ts` / `preload/auth.ts` / `components/AccountBadge.tsx` / `pages/Login.tsx` / `lib/mock.ts` | 已合并（#35） |
