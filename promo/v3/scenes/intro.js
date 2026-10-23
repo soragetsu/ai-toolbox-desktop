@@ -15,9 +15,10 @@ import { rng, clamp, lerp, inv, sstep, smooth, easeOutCubic, easeInOutCubic, eas
 const INK = [0.094, 0.094, 0.106]
 const SHUTTER = 0.75 / 60
 const WEIGHT = 350
+const VEIL = 0.5
 
 /** 交接给 T1 翻页的最后一帧：整行墨色、居中（y=0）。T1 的纸页可直接调用 render(t, rt) 把这一帧画进纸面 */
-export const HANDOFF = { text: '如果，只用一个', size: 72, weight: WEIGHT, color: INK, y: 0 }
+export const HANDOFF = { text: '如果，只用一个', size: 80, weight: WEIGHT, color: INK, y: 0 }
 
 const VERT = /* glsl */ `
 varying vec2 vUv; varying vec2 vScr;
@@ -28,8 +29,20 @@ void main() {
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `
+// 开场用的渐变：朱砂 → 珊瑚 → 淡紫 → 灰蓝 → 朱砂（与 T1 漩涡的冷暖两色同源，对照参考片粉→蓝的流动渐变）
+const INTRO_GRAD = /* glsl */ `
+vec3 introGrad(float x) {
+  x = fract(x);
+  const vec3 A = vec3(0.722, 0.263, 0.169), B = vec3(0.878, 0.404, 0.294), C = vec3(0.60, 0.48, 0.70), Dd = vec3(0.34, 0.42, 0.62);
+  if (x < 0.25) return mix(A, B, smoothstep(0.0, 1.0, x / 0.25));
+  if (x < 0.5) return mix(B, C, smoothstep(0.0, 1.0, (x - 0.25) / 0.25));
+  if (x < 0.75) return mix(C, Dd, smoothstep(0.0, 1.0, (x - 0.5) / 0.25));
+  return mix(Dd, A, smoothstep(0.0, 1.0, (x - 0.75) / 0.25));
+}
+`
 const GLYPH_FRAG = /* glsl */ `
 ${GLSL_PALETTE}
+${INTRO_GRAD}
 uniform sampler2D map;
 uniform vec3 uColor, uSelColor;
 uniform float uOpacity, uGrad, uGradScale, uGradPhase, uBlur, uTint, uTintPhase, uDisc;
@@ -51,23 +64,22 @@ void main() {
     }
     a /= 12.0;
   } else a = texture2D(map, vUv, uBlur).a;
-  vec3 c = mix(uColor, brandGrad(vScr.x / uGradScale - uGradPhase, 1.0), uGrad);
+  vec3 c = mix(uColor, introGrad(vScr.x / uGradScale - uGradPhase), uGrad);
   float s = smoothstep(uSel.x - 0.6, uSel.x + 0.6, vScr.x) * (1.0 - smoothstep(uSel.y - 0.6, uSel.y + 0.6, vScr.x));
   c = mix(c, uSelColor, s);
   // 运动残影：偏向浅一点的品牌暖色（参考片的彩色拖影）
-  c = mix(c, mix(brandGradW(vScr.x / 520.0 + uTintPhase, 1.0), vec3(0.98, 0.93, 0.88), 0.25), uTint);
+  c = mix(c, mix(introGrad(vScr.x / 520.0 + uTintPhase), vec3(0.96, 0.94, 0.95), 0.2), uTint);
   a *= uOpacity;
   gl_FragColor = vec4(c * a, a);
 }
 `
 // 实心矩形：选中高亮块（品牌渐变流动）/ 光标
 const RECT_FRAG = /* glsl */ `
-${GLSL_PALETTE}
+${INTRO_GRAD}
 uniform vec3 uColor; uniform float uOpacity, uGrad, uGradScale, uGradPhase;
 varying vec2 vUv; varying vec2 vScr;
 void main() {
-  vec3 g = brandGradW(vScr.x / uGradScale - uGradPhase, 1.0);
-  g = mix(g, vec3(0.62, 0.20, 0.16), 0.18);            // 压深一点，白字更清楚
+  vec3 g = introGrad(vScr.x / uGradScale - uGradPhase) * 0.92;   // 压深一点，白字更清楚
   vec3 c = mix(uColor, g, uGrad);
   gl_FragColor = vec4(c * uOpacity, uOpacity);
 }
@@ -151,7 +163,7 @@ function glyph(ch, size, { weight = WEIGHT, k = 2, pieces = false } = {}) {
   const r = rasterText(ch, { family: FONT_ZH, weight, size, k })
   const it = { tex: r.tex, w: r.w, h: r.h, cdx: r.w / 2 - r.ox, cdy: r.oy - r.h / 2,
     px: (r.ink.x0 + r.ink.x1) / 2 - r.ox, py: r.oy - (r.ink.y0 + r.ink.y1) / 2, adv: r.advance, size, ch }
-  if (pieces) it.pieces = splitPieces(r)
+  if (pieces) it.pieces = splitPieces(r, 4)
   return it
 }
 
@@ -213,7 +225,7 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
   }
 
   // —— 文字素材 ——
-  const S1 = 66, S2 = 84, S3 = 88, SF = HANDOFF.size
+  const S1 = 74, S2 = 92, S3 = 96, SF = HANDOFF.size
   const L1 = ['做', '营', '销', '，', '你', '每', '天', '要'].map((c) => glyph(c, S1))
   const L1word = [0, 0, 0, 0, 1, 2, 2, 3]                     // 每个字属于第几个词
   const lay1 = layout(L1)
@@ -228,7 +240,7 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
   const layF = layout(LF), layF5 = layout(LF.slice(0, 5)), layF3 = layout(LF.slice(0, 3)), layF6 = layout(LF.slice(0, 6))
   const CLOUD_WORDS = ['写文案', '做海报', '剪视频', '配字幕', '回评论', '找客户', '写脚本', '投广告', '做直播', '回私信', '改标题', '做选题',
     '拍素材', '出图', '写周报', '盯数据', '追热点', '做排版', '写卖点', '搭页面', '约达人', '做复盘']
-  const cloudIt = CLOUD_WORDS.map((w) => glyph(w, 58, { weight: 400 }))
+  const cloudIt = CLOUD_WORDS.map((w) => glyph(w, 70, { weight: 400 }))
 
   // —— 散开 / 重组的路径 ——
   const R = rng(seed * 977 + 13)
@@ -252,73 +264,83 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
   }
   const homeOf = (lay, gs, i, p) => ({ x: lay.xs[i] + p.px, y: lay.base + p.py })
   const sgn = () => (R() < 0.5 ? -1 : 1)
-  // 旧字飘走：先散到画面各处慢漂，再第二跳飞出画外
-  function outPaths(lay, gs, t0, spread, tOut, far = 1400, stag = 0.34) {
-    const out = []
-    gs.forEach((g, i) => g.pieces.forEach((p, j) => {
-      const h = homeOf(lay, gs, i, p)
-      const ts = t0 + R() * stag
-      const sx = h.x + (R() - 0.5) * spread[0] + (h.x) * 0.6, sy = h.y + (R() - 0.5) * spread[1] - (R() < 0.3 ? spread[1] * 0.25 : 0)
-      const ang = Math.atan2(sy - h.y, sx - h.x + 1e-3)
-      const t2 = tOut[0] + R() * (tOut[1] - tOut[0])
-      out.push({ it: p, kf: [
-        { t: ts, x: h.x, y: h.y, r: 0 },
-        { t: ts + 0.2 + R() * 0.1, x: sx, y: sy, r: (R() - 0.5) * 0.5, vx: (R() - 0.5) * 40, vy: (R() - 0.5) * 30, hop: 0.2 + R() * 0.08 },
-        { t: t2, x: sx + Math.cos(ang) * far, y: sy + Math.sin(ang) * far * 0.6, r: (R() - 0.5) * 1.2, hop: 0.2, ease: easeInCubic },
-      ] })
-    }))
-    return out
+  // 参考片 5.2–6.5 的字母散开重组：字母始终正立、不翻滚，按八分 / 十六分音符一跳一跳地挪到附近的空位（横跳或竖跳为主），
+  // 少数块跳得「更近镜头」（放大 + 微虚）；某一刻整批换成新词的块，再一跳一跳落回各自的位置
+  const hopTo = (h, sp, big) => {
+    const horiz = R() < 0.62
+    const dx = horiz ? sgn() * (90 + R() * sp[0]) : (R() - 0.5) * 120
+    const dy = horiz ? (R() - 0.5) * 70 : sgn() * (60 + R() * sp[1])
+    return { x: h.x + dx, y: h.y + dy, s: big ? 1.3 + R() * 0.45 : 0.9 + R() * 0.2 }
   }
-  // 新字飞进：从画外飞到散点 → 慢漂 → （可能一个中间跳）→ 落位
-  function inPaths(lay, gs, tIn, spread, land, far = 1300) {
+  // 旧词：块在 [t0,t1] 间陆续离开原位，跳 1–2 下，tSwap 时消失（约三成块直到换词都不动）
+  function scatterOut(lay, gs, [t0, t1], tSwap, sp = [380, 200]) {
     const out = []
-    const n = gs.reduce((s, g) => s + g.pieces.length, 0)
-    let q = 0
     gs.forEach((g, i) => g.pieces.forEach((p) => {
       const h = homeOf(lay, gs, i, p)
-      const sx = h.x * 1.5 + (R() - 0.5) * spread[0], sy = h.y + (R() - 0.5) * spread[1]
-      const ang = Math.atan2(sy, sx) + (R() - 0.5) * 0.6
-      const ta = tIn[0] + R() * (tIn[1] - tIn[0])
-      // 落位时间：大体从左到右，带随机
-      const tl = lerp(land[0], land[1], clamp((q / Math.max(1, n - 1)) * 0.35 + R() * 0.65))
-      q++
-      const kf = [
-        { t: ta - 0.2, x: sx + Math.cos(ang) * far, y: sy + Math.sin(ang) * far * 0.6, r: (R() - 0.5) * 1.0 },
-        { t: ta, x: sx, y: sy, r: (R() - 0.5) * 0.5, vx: (R() - 0.5) * 50, vy: (R() - 0.5) * 30, hop: 0.2, ease: easeOutCubic },
-      ]
-      if (tl - ta > 0.45 && R() < 0.6) {
-        const mx = lerp(sx, h.x, 0.55) + (R() - 0.5) * 120, my = lerp(sy, h.y, 0.5) + (R() - 0.5) * 90
-        kf.push({ t: lerp(ta, tl, 0.55), x: mx, y: my, r: (R() - 0.5) * 0.3, hop: 0.16 })
+      const kf = [{ t: 0, x: h.x, y: h.y, r: 0, s: 1 }]
+      if (R() > 0.28) {
+        let ta = t0 + 0.11 + R() * (t1 - t0)
+        let q = h
+        const n = R() < 0.45 ? 2 : 1
+        for (let k = 0; k < n && ta < tSwap - 0.03; k++) {
+          q = hopTo(h, sp, k === n - 1 && R() < 0.22)
+          kf.push({ t: ta, x: q.x, y: q.y, r: 0, s: q.s, hop: 0.11 + R() * 0.04 })
+          ta += 0.16 + R() * 0.14
+        }
       }
-      kf.push({ t: tl, x: h.x, y: h.y, r: 0, hop: 0.2 })
-      out.push({ it: p, kf })
+      out.push({ it: p, kf, vis: [-1, tSwap] })
     }))
     return out
   }
-  const [sc0] = [I.scatter]
-  const outTY = outPaths(layTY, TY, sc0, [1250, 640], [5.62, 6.0])
-  const inHB = inPaths(layHB, HB, [5.38, 5.7], [1350, 640], I.land1)
+  // 新词：tSwap 时出现在散点上（更散、更多放大块），中间可能再跳一下，在 land 区间内陆续跳回原位
+  function scatterIn(lay, gs, tSwap, [l0, l1], sp = [420, 210]) {
+    const out = []
+    gs.forEach((g, i) => g.pieces.forEach((p) => {
+      const h = homeOf(lay, gs, i, p)
+      const q0 = R() < 0.25 ? { x: h.x, y: h.y, s: 1 } : hopTo(h, sp, R() < 0.3)
+      const tl = l0 + Math.pow(R(), 1.5) * (l1 - l0)
+      const kf = [{ t: tSwap, x: q0.x, y: q0.y, r: 0, s: q0.s }]
+      if (tl - tSwap > 0.36 && R() < 0.55) {
+        const q1 = hopTo(h, [sp[0] * 0.45, sp[1] * 0.45], false)
+        kf.push({ t: lerp(tSwap, tl, 0.5), x: q1.x, y: q1.y, r: 0, s: q1.s, hop: 0.12 })
+      }
+      kf.push({ t: tl, x: h.x, y: h.y, r: 0, s: 1, hop: 0.13 })
+      out.push({ it: p, kf, vis: [tSwap, 1e9], fade: tSwap })
+    }))
+    return out
+  }
+  const swap1 = I.land1[0] - 0.07
+  const outTY = scatterOut(layTY, TY, [I.scatter, swap1 - 0.12], swap1)
+  const inHB = scatterIn(layHB, HB, swap1, I.land1)
   const [m0, m1] = I.morph2
-  const outHB = outPaths(layHB, HB, m0, [1100, 520], [m0 + 0.2, m0 + 0.34], 1500, 0.1)
-  const inJS = inPaths(layJS, JS, [m0 + 0.02, m0 + 0.12], [1200, 560], [m0 + 0.2, m1], 1300)
+  const swap2 = m0 + 0.14
+  const outHB = scatterOut(layHB, HB, [m0, m0 + 0.06], swap2, [260, 140])
+  const inJS = scatterIn(layJS, JS, swap2, [m0 + 0.24, m1], [380, 200])
+  for (const p of inHB) p.vis[1] = m0
+  for (const p of outHB) p.vis[0] = m0
 
   // 词云：三维散布，镜头往里穿
   const D0 = 1480
-  const NC = 40
+  const KEY6 = [0, 1, 2, 3, 4, 5]   // 写文案 做海报 剪视频 配字幕 回评论 找客户
+  const NC = 20
   const cloud = Array.from({ length: NC }, (_, i) => {
     const z = -1100 + R() * 1450
     const d = D0 - z
-    const u = (R() - 0.5) * 1.55, v = (R() - 0.5) * 1.35
-    return { it: cloudIt[i % CLOUD_WORDS.length], x: u * 960 * d / D0, y: v * 540 * d / D0, z, ts: I.cloud[0] - 0.02 + (i / NC) * 0.52 + R() * 0.06,
-      grad: R() < 0.65 ? 1 : 0, phase: R(), gray: 0.25 + R() * 0.45 }
+    // 抖动网格 5×4：屏幕上初始位置互不重叠
+    const gx = i % 5, gy = Math.floor(i / 5) % 4
+    const u = ((gx + 0.5 + (R() - 0.5) * 0.55) / 5 - 0.5) * 1.8, v = ((gy + 0.5 + (R() - 0.5) * 0.5) / 4 - 0.5) * 1.3
+    // 参考片的词云只反复出现两三个词：这里六成用 T1 要碎掉的六个关键词，其余随机
+    const wi = R() < 0.6 ? KEY6[i % 6] : Math.floor(R() * CLOUD_WORDS.length)
+    return { it: cloudIt[wi], x: u * 960 * d / D0, y: v * 540 * d / D0, z, ts: I.cloud[0] - 0.1 + Math.pow(R(), 1.3) * 0.62,
+      grad: R() < 0.8 ? 1 : 0, phase: R(), gray: 0.25 + R() * 0.45 }
   }).sort((a, b) => a.z - b.z)
   // 「找客户」落定后留在周围的几片焦外词（参考 7.87–8.5 的 ideas 虚影）
   const halo = [[-600, 260, 1.5], [470, -250, 1.2], [-160, -320, 0.9], [680, 230, 1.1], [-780, -150, 0.85], [170, 360, 0.8]].map(([x, y, sz], i) => ({
     it: cloudIt[(i * 7 + 3) % CLOUD_WORDS.length], x, y, sz, grad: i % 3 ? 1 : 0, phase: R(), vx: (R() - 0.5) * 30, vy: (R() - 0.5) * 20 }))
   const camZ = (t) => {           // 镜头往前推的距离
     const [c0, c1] = I.cloud
-    let z = 520 * (t - c0)
-    z += 1500 * easeInCubic(inv(c1 - 0.25, c1 + 0.02, t))   // 落「找客户」前猛冲一下
+    let z = 360 * (t - c0)
+    z += 760 * easeInCubic(inv(c1 - 0.22, c1 + 0.02, t))   // 落「找客户」前猛冲一下
     if (t > c1) z += 260 * (t - c1)
     return z
   }
@@ -400,38 +422,36 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
       // 3. 散开 → 「做海报」→「剪视频」
       const [p0, p1, p2] = I.pulse
       const Zb = 1.22 + 0.03 * (t - I.step2)
-      cam.Z = Zb * (1 + 0.42 * easeOutCubic(inv(p0, p1, t)) * (1 - easeInOutCubic(inv(p1, p2, t))))
-      cam.y = 0
+      cam.Z = Zb * (1 + 0.16 * easeOutCubic(inv(p0, p1, t)) * (1 - easeInOutCubic(inv(p1, p2, t))))
       const put = (arr, tag) => arr.forEach((p, i) => {
+        if (t < p.vis[0] || t >= p.vis[1]) return
         const q = pathAt(p.kf, t)
-        const moving = Math.hypot(q.x, q.y) > 1300 ? 0 : 1
-        add(tag + i, { it: p.it, tph: i * 0.137 }, q.x, q.y, q.s, q.r, moving)
+        const big = Math.max(0, q.s - 1.1)
+        const a = p.fade !== undefined ? sstep(p.fade - 0.01, p.fade + 0.035, t) : 1
+        add(tag + i, { it: p.it, tph: i * 0.137, blur: big * 3.2 }, q.x, q.y, q.s, 0, a)
       })
-      if (t < m0 + 0.6) put(outTY, 'oty')
-      if (t < m0) put(inHB, 'ihb')
-      if (t >= m0) { put(outHB, 'ohb'); put(inJS, 'ijs') }
-      if (t >= m1) cam.y = 0
+      put(outTY, 'oty'); put(inHB, 'ihb'); put(outHB, 'ohb'); put(inJS, 'ijs')
       // 「剪视频」落定后轻轻往下沉（参考 6.8 Solve problems 下沉）
       if (t > m1) for (const o of ops) if (o.id.startsWith('ijs')) o.y -= 60 * easeInCubic(inv(m1 + 0.05, I.cloud[0], t))
     } else if (t < I.slam[1]) {
       // 4. 词云 → 「找客户」→ 猛推
       const [c0, c1] = I.cloud
       const cz = camZ(t)
-      const fade = t > c1 ? 0.55 : 1
+      const fade = 1
       cloud.forEach((w, i) => {
         if (t < w.ts) return
         const d = D0 - w.z - cz
         if (d < 120) return
         const s = D0 / d
-        const disc = clamp(Math.abs(d - D0 * 0.88) / D0 * 85, 0, 48) * s
-        const op = sstep(w.ts, w.ts + 0.12, t) * clamp((d - 120) / 380) * fade * (t > c1 ? sstep(c1 + 0.9, c1, t) * 0.8 + 0.2 : 1)
+        const disc = clamp(Math.abs(d - D0 * 0.9) / D0 * 62, 0, 40) * s
+        const op = sstep(w.ts, w.ts + 0.12, t) * clamp((d - 120) / 380) * fade * sstep(c1 + 0.1, c1 - 0.08, t)
         const o = { it: w.it, grad: w.grad, phase: w.phase + (t - c0) * 0.3, gscale: 700, color: w.grad ? INK : [lerp(INK[0], 0.95, w.gray), lerp(INK[1], 0.93, w.gray), lerp(INK[2], 0.9, w.gray)], disc }
         add('cw' + i, o, w.x * s, w.y * s, s, 0, op)
       })
       if (t >= I.land3 - 0.04) {
         halo.forEach((h, i) => {
           const dt = t - I.land3
-          const op = sstep(I.land3 - 0.04, I.land3 + 0.1, t) * 0.62
+          const op = sstep(I.land3 - 0.04, I.land3 + 0.1, t) * 0.5
           add('ha' + i, { it: h.it, grad: h.grad, phase: h.phase + dt * 0.3, gscale: 700, color: h.grad ? INK : [0.6, 0.58, 0.57], disc: 18 * h.sz + 6 },
             h.x + h.vx * dt, h.y + h.vy * dt, h.sz * (1 + 0.05 * dt), 0, op)
         })
@@ -478,6 +498,8 @@ export async function createIntroScene(stage, { bg, seed = 3 } = {}) {
     target = rt
     const R0 = stage.renderer
     bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, rt)
+    // 近白纱：参考片开场底色几乎是白的，光团更淡（只作用于开场，T1 翻页纸面也走这里，接缝一致）
+    target = rt; rect(-960, -540, 960, 540, { color: [0.992, 0.986, 0.975], op: VEIL })
     const cur = frame(t)
     const prevMap = new Map(frame(t - SHUTTER).ops.map((o) => [o.id, o]))
     for (const r of cur.rects) rect(r.x0, r.y0, r.x1, r.y1, r)
