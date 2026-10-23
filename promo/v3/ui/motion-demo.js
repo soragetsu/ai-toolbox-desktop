@@ -1,14 +1,79 @@
 // 卡片动效小样：?demo=home（错落浮入 + 倾斜视差 + 光扫 + 焦点拉近）/ ?demo=expand（卡片展开为结果 + 海报长出来）
+//              / ?demo=team（墨主题：专家卡一排，焦点沿排递过去 + 底边光 + 卡内逐字 + 翻转成结果）
 // window.__seek(t) 渲染第 t 秒（纯函数，可任意顺序 seek）；window.__dur 为时长
-import { h, preload, ASSET, Backdrop, HomeScreen, GenCard, sweepable } from './components.js'
+import { h, preload, ASSET, Backdrop, HomeScreen, GenCard, Window, ExpertMsg, ExpertAvatar, FlipCard, Fog, sweepable, glowable } from './components.js'
 import * as M from './motion.js'
+import { ICONS } from './icons.js'
 
 const q = new URLSearchParams(location.search)
 const demo = q.get('demo') || 'home'
 const stage = document.getElementById('stage')
 stage.className = 'hb-light'
 const PERSP = 1500
-const { l1 } = await preload()
+const { l1, t1 } = await preload()
+
+// ---- 墨主题专家团：一排专家卡，镜头沿排横移，焦点 小管 → 小雅 → 阿剪 递过去；阿剪的卡翻成剪好的视频 ----
+function teamDemo() {
+  stage.className = 'hb-ink'
+  const bd = Backdrop('ink'); stage.append(bd)
+  const first = (s) => { const p = s.split(/(?<=。)/); return (p[0].length <= 4 ? p[1] : p[0]).trim() }
+  const W = 290, H = 400, GAP = 26, ROW_X = (1364 - (4 * W + 3 * GAP)) / 2, ROW_Y = 220
+  const bodies = t1.map((m) => first(m.text))
+  const msgs = t1.map((m, i) => ExpertMsg({ m, body: bodies[i], imgs: i === 1 ? [ASSET.A4p, ASSET.A4l] : null,
+    style: { width: W + 'px', height: H + 'px' } }))
+  msgs[1].querySelector('.imgs').style.cssText = 'gap:10px'
+  msgs[1].querySelectorAll('.imgs img').forEach((im, k) => { im.style.height = '128px'; im.style.width = k ? '128px' : '96px' })
+  // 阿剪：翻转卡，背面是剪好的竖屏成片（中秋主视觉 + 播放条）
+  const back = h('div', { class: 'hb-msg', style: { '--c': t1[2].color, padding: '0', overflow: 'hidden' } },
+    h('img', { src: ASSET.A4p, style: { width: '100%', height: '100%', objectFit: 'cover', display: 'block', borderRadius: '22px' } }),
+    h('span', { class: 'hb-gen', style: { position: 'absolute', inset: 0, background: 'none', boxShadow: 'none', borderRadius: '22px' } },
+      h('span', { class: 'label' }, '24 条竖屏 · 已导出')),
+    h('span', { html: ICONS.play, style: { position: 'absolute', left: '18px', bottom: '18px', width: '40px', height: '40px', borderRadius: '50%',
+      background: 'rgba(255,255,255,.85)', display: 'grid', placeItems: 'center', color: '#7a5a40' } }),
+    h('span', { style: { position: 'absolute', left: '72px', right: '20px', bottom: '36px', height: '3px', borderRadius: '2px', background: 'rgba(255,255,255,.35)' } },
+      h('span', { style: { display: 'block', width: '38%', height: '100%', borderRadius: '2px', background: 'var(--c)' } })))
+  back.lastChild.previousSibling.querySelector('svg').style.cssText = 'width:15px;height:15px'
+  const jian = FlipCard({ front: msgs[2], back, style: { width: W + 'px', height: H + 'px', borderRadius: '22px', '--c': t1[2].color } })
+  msgs[2].style.width = msgs[2].style.height = ''
+  const cards = [msgs[0], msgs[1], jian, msgs[3]].map((el) => glowable(sweepable(el)))
+  cards.forEach((el, i) => Object.assign(el.style, { position: 'absolute', left: ROW_X + i * (W + GAP) + 'px', top: ROW_Y + 'px' }))
+  const head = h('div', { style: { position: 'absolute', left: ROW_X + 'px', top: '120px', display: 'flex', alignItems: 'center', gap: '14px' } },
+    h('span', { style: { fontSize: '26px', fontWeight: 350, color: 'var(--text-2)' } }, '专家团'),
+    h('span', { style: { display: 'flex', gap: '6px' } }, t1.map((m) => ExpertAvatar(m.color))))
+  const row = h('div', { style: { position: 'absolute', inset: 0, transformStyle: 'preserve-3d' } }, cards)
+  const win = Window({ active: 'team', three: true, children: [head, row] })
+  const persp = h('div', { class: 'persp', style: { perspective: PERSP + 'px', perspectiveOrigin: '960px 540px' } })
+  const rig = h('div', { class: 'rig' }, win); persp.append(rig); stage.append(persp)
+  stage.append(Fog([{ x: 600, y: 250, r: 560, a: .08 }, { x: 1550, y: 850, r: 620, a: .06 }, { x: 150, y: 950, r: 420, a: .05 }]))
+  stage.append(h('div', { class: 'hb-note ink' }, '画面经缩短与模拟'))
+  const bodyEls = cards.map((el) => el.querySelector('.body'))
+  const cx = (f) => 76 + ROW_X + W / 2 + f * (W + GAP)
+  const FOCUS = [{ t: 0, f: 0.55 }, { t: 1.0, f: 1 }, { t: 1.65, f: 1 }, { t: 2.3, f: 2 }]
+  const ARRIVE = [0.1, 0.75, 2.05, 9]                     // 焦点到达各卡、开始逐字出现的时刻
+  return (t) => {
+    const f = M.focusTrack(t, FOCUS)
+    rig.style.transform = M.cam({ at: [cx(f), ROW_Y + H / 2], to: [mixX(t), 560], z: 380, scale: 1.16, rx: 7, ry: -20, rz: -5 }, PERSP)
+    M.backdropDrift(bd, t, { amp: 40 })
+    M.applyPose(head, M.addPose(M.floatIn(t, { t0: 0, dur: 0.8, from: { y: 20, o: 0, blur: 8 } }), { z: 20, o: 0.85 }))
+    const fl = M.flip(t, { t0: 2.2, dur: 0.75 })
+    const poses = cards.map((el, i) => {
+      const tr = M.trackPose(i, f, { lift: 130, scale: 1.05, dim: 0.45, blur: 4, spread: 30, turn: 8 })
+      const p = M.addPose(M.floatIn(t, { t0: 0, i, stagger: 0.1, dur: 0.85, from: { x: 140, y: 40, z: 40, ry: -18, o: 0, blur: 10, s: 0.97 } }),
+        M.drift(t, { i, depth: 1, amp: 4, tilt: 0.8 }), { z: 40 }, tr.pose, i === 2 ? { ry: fl.ry, z: 30 * Math.sin(Math.PI * fl.k) } : null)
+      M.applyPose(el, p)
+      M.setGlow(el, tr.k * M.seg(t, 0.3, 0.5))
+      M.setSweep(el, M.sweep(t, { t0: ARRIVE[i] + 0.15, dur: 0.8 }))
+      if (i !== 2 || !fl.back) M.typeInto(bodyEls[i], t, { t0: ARRIVE[i], text: bodies[i], cps: 34 })
+      return p
+    })
+    M.applyFlip(jian, fl)
+    M.depthOfField(cards, poses, { focus: f, k: 6, max: 8 })
+  }
+}
+const mixX = (t) => M.mix(980, 900, M.seg(t, 0, 3, M.E.inOutSine))   // 镜头取景点缓慢漂移
+
+let seek
+if (demo === 'team') { seek = teamDemo(); window.__dur = 3 } else {
 
 const bd = Backdrop('light'); stage.append(bd)
 const win = HomeScreen({ l1, three: true })
@@ -20,7 +85,6 @@ const composer = win.querySelector('.hb-composer')
 const cards = [...win.querySelectorAll('.hb-card')].map(sweepable)
 const LIFT = [24, 50, 85, 130]   // 卡片离开窗口平面的高度：镜头转动时产生视差
 
-let seek
 if (demo === 'home') {
   const CAM = [
     { t: 0, at: [470, 520], to: [760, 600], z: 260, scale: 1.45, rx: 10, ry: 24, rz: -2 },
@@ -71,6 +135,7 @@ if (demo === 'home') {
     M.depthOfField(cards, poses, { focus: 0, k: 7, max: 9 })
   }
   window.__dur = 3
+}
 }
 
 await Promise.all([...document.images].map((i) => i.decode().catch(() => {})))

@@ -166,3 +166,14 @@ export const HomeScreen = ({ l1, phase = 0.2, three = false }) => Window({ three
   h('div', { class: 'hb-col', style: { top: '406px' } }, SuggestionCards(l1)),
   h('div', { class: 'hb-col', style: { bottom: '58px' } }, Composer()),
 ] })
+
+/** 给卡片加底边光层（配合 motion.setGlow 写 --gl 0–1）；color 默认用卡片的 --c（专家色）或朱砂 */
+export function glowable(el, color) {
+  el.classList.add('hb-glowable'); if (color) el.style.setProperty('--glc', color)
+  el.append(h('span', { class: 'uglow' }), h('span', { class: 'ubloom' })); return el
+}
+
+/** 可翻转卡片：front / back 为两面内容元素，整卡尺寸由 style 给定；配合 motion.flip + applyFlip */
+export function FlipCard({ front, back, style, cls = '' } = {}) {
+  return h('div', { class: 'hb-flip ' + cls, style }, h('div', { class: 'face front' }, front), h('div', { class: 'face back' }, back))
+}

@@ -150,11 +150,11 @@
 /* ---------- 描边光扫：--sw 从 0 到 1，一道亮光沿描边斜扫过去（motion.sweep 驱动） ---------- */
 .hb-sweep::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.6px; pointer-events: none; z-index: 4;
   background: linear-gradient(115deg, transparent 42%, rgba(255,214,170,.0) 44%, rgba(255,236,214,1) 50%, rgba(141,176,220,.9) 53%, transparent 58%);
-  background-size: 300% 100%; background-position: calc((1 - var(--sw, -1)) * 100%) 0;
+  background-size: 300% 100%; background-repeat: no-repeat; background-position: calc((1 - var(--sw, -1)) * 100%) 0;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
   filter: drop-shadow(0 0 6px rgba(255,200,160,.9)); }
 .hb-sweep > .sheen { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3; mix-blend-mode: screen;
-  background: linear-gradient(115deg, transparent 40%, rgba(255,245,235,.35) 50%, transparent 60%); background-size: 300% 100%;
+  background: linear-gradient(115deg, transparent 40%, rgba(255,245,235,.35) 50%, transparent 60%); background-size: 300% 100%; background-repeat: no-repeat;
   background-position: calc((1 - var(--sw, -1)) * 100%) 0; }
 
 /* 大号输入框（特写镜头） */
@@ -168,3 +168,19 @@
 /* 淡雾（墨主题前景） */
 .hb-fog { position: absolute; inset: 0; pointer-events: none; }
 .hb-fog span { position: absolute; border-radius: 50%; filter: blur(90px); }
+
+/* ---------- 底边光：--gl 0–1（motion.setGlow 驱动），参考暗场焦点卡底边的彩色亮线 + 向下辉光 ---------- */
+.hb-glowable { --gl: 0; --glc: var(--c, var(--coral)); }
+.hb-glowable > .uglow { position: absolute; left: 10%; right: 10%; bottom: -1px; height: 2px; border-radius: 2px; pointer-events: none; z-index: 5;
+  background: linear-gradient(90deg, transparent, var(--glc) 22%, color-mix(in srgb, var(--glc) 40%, #fff) 50%, var(--glc) 78%, transparent);
+  box-shadow: 0 0 10px 1px var(--glc), 0 0 26px 4px color-mix(in srgb, var(--glc) 55%, transparent);
+  opacity: var(--gl); transform: scaleX(calc(.55 + .45 * var(--gl))); }
+.hb-glowable > .ubloom { position: absolute; left: 4%; right: 4%; bottom: -46px; height: 70px; pointer-events: none; z-index: -1;
+  background: radial-gradient(ellipse 50% 50% at 50% 40%, color-mix(in srgb, var(--glc) 55%, transparent), transparent 70%);
+  filter: blur(14px); opacity: calc(var(--gl) * .8); }
+
+/* ---------- 翻转卡：两面叠放，背面预先转 180°（motion.applyFlip 切换可见面） ---------- */
+.hb-flip { position: relative; }
+.hb-flip > .face { position: absolute; inset: 0; border-radius: inherit; }
+.hb-flip > .face.back { transform: rotateY(180deg); }
+.hb-flip > .face > * { width: 100%; height: 100%; box-sizing: border-box; }

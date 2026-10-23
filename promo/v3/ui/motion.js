@@ -157,12 +157,61 @@ export function backdropDrift(bd, t, { amp = 60, speed = 0.05 } = {}) {
     b.style.transform = `translate(${amp * Math.sin(a)}px, ${amp * 0.6 * Math.cos(a * 0.8 + i)}px)`
   })
 }
-/** 一组元素的景深：先量出焦点元素的放大率，再给每个元素加上相对模糊（叠在已有姿态模糊上）。poses 与 els 一一对应 */
+/** 一组元素的景深：先量出焦点元素的放大率，再给每个元素加上相对模糊（叠在已有姿态模糊上）。poses 与 els 一一对应。
+ *  focus 可以是小数（配合 focusTrack）：焦点放大率在相邻两张之间按对数插值，焦点换卡时模糊连续不跳 */
 export function depthOfField(els, poses, { focus = 0, k = 9, max = 12, near = 0.6 } = {}) {
   const mag = (el) => el.getBoundingClientRect().width / (el.offsetWidth || 1)
-  const fm = mag(els[focus])
+  const f0 = clamp(Math.floor(focus), 0, els.length - 1), f1 = clamp(f0 + 1, 0, els.length - 1), fr = clamp(focus - f0)
+  const fm = Math.exp(mix(Math.log(mag(els[f0])), Math.log(mag(els[f1])), fr))
   els.forEach((el, i) => {
     const b = (poses[i]?.blur || 0) + depthBlur(el, { focusMag: fm, k, max, near })
     el.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : ''
   })
+}
+
+// ---------- 焦点在一排卡片间移动（参考 52–64s 暗场：镜头沿卡片排横移，焦点一张张递过去） ----------
+/** 焦点位置（可为小数）：keys = [{ t, f }, ...]，段间 ease 缓动；f=1.5 表示焦点在 1、2 号卡正中间 */
+export function focusTrack(t, keys, ease = E.inOutCubic) {
+  if (t <= keys[0].t) return keys[0].f
+  for (let i = 0; i < keys.length - 1; i++) {
+    const a = keys[i], b = keys[i + 1]
+    if (t <= b.t) return mix(a.f, b.f, ease((t - a.t) / (b.t - a.t)))
+  }
+  return keys[keys.length - 1].f
+}
+/** 第 i 张卡相对焦点 f 的姿态与亮度：焦点卡抬起、放大、正对；旁边的卡让开、退暗、变虚，并朝焦点微微转过去。
+ *  返回 { pose, k }，k 为「当焦点的程度」0–1（可直接喂给 setGlow / typeInto 的开关） */
+export function trackPose(i, f, { lift = 120, scale = 1.06, dim = 0.5, blur = 5, spread = 26, turn = 7, reach = 1 } = {}) {
+  const d = (i - f) / reach, ad = Math.abs(d), k = E.inOutSine(clamp(1 - ad))
+  return { k, pose: { x: Math.sign(d) * spread * clamp(ad), z: lift * k, s: mix(1, scale, k), o: mix(1, dim, clamp(ad)),
+    blur: blur * clamp(ad, 0, 1.6), ry: -turn * clamp(d, -1, 1) } }
+}
+
+// ---------- 底边光（参考 60–64s：焦点卡底边一道彩色亮线 + 向下的辉光） ----------
+/** 写 --gl（0–1）；元素需先用 components.js 的 glowable(el) 加光层 */
+export const setGlow = (el, v) => el.style.setProperty('--gl', clamp(v).toFixed(4))
+/** 底边光的时间包络：t0 起 dur 秒亮起，hold 秒后 out 秒熄灭（hold=Infinity 常亮） */
+export const glowEnv = (t, { t0 = 0, dur = 0.5, hold = Infinity, out = 0.6 } = {}) =>
+  seg(t, t0, dur, E.inOutSine) * (1 - seg(t, t0 + dur + hold, out, E.inOutSine))
+
+// ---------- 翻转的两面 ----------
+/** 配合 flip() 与 components.js 的 FlipCard：按 back 切换正反面（不依赖 backface-visibility，祖先被压平也不会穿帮） */
+export function applyFlip(el, fl) {
+  el.querySelector(':scope > .face.front').style.visibility = fl.back ? 'hidden' : ''
+  el.querySelector(':scope > .face.back').style.visibility = fl.back ? '' : 'hidden'
+}
+
+// ---------- 卡内文字逐字出现 ----------
+/** 把 text 按 typeOn 逐字写进 el：已打出的字正常显示，剩下的字透明占位（排版不跳）。返回已打出的字数 */
+export function typeInto(el, t, { t0 = 0, text, cps = 30, pause = 0.06 } = {}) {
+  const s = typeOn(t, { t0, text, cps, pause }), rest = [...text].slice([...s].length).join('')
+  if (el.__typed !== s) {
+    el.__typed = s; el.textContent = s
+    if (rest) { const r = document.createElement('span'); r.style.opacity = '0'; r.textContent = rest; el.append(r) }
+  }
+  return [...s].length
+}
+/** 子元素逐个浮现（卡片里的行、图片等）：els 依次晚 stagger 秒，从下方 dy、模糊 blur 浮到原位 */
+export function stepIn(t, els, { t0 = 0, stagger = 0.08, dur = 0.5, dy = 14, blur = 6 } = {}) {
+  els.forEach((el, i) => applyPose(el, floatIn(t, { t0, i, stagger, dur, ease: E.outCubic, from: { y: dy, o: 0, blur } })))
 }
