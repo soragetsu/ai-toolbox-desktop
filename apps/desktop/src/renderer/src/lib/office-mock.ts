@@ -3,12 +3,10 @@
  * 审批 / 报价确认会真的卡住脚本，等界面调 resolveApproval / confirmQuote 才继续。
  * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）。
  */
-import type { ApprovalDecision, OfficeApi, OfficeEvent, OfficeState, Task } from '@toolbox/office/src/types'
-import { DemoRunner, DEMO_TASK_ID, buildDemoScript } from '@toolbox/office/src/demo-script'
-import { EMPLOYEES } from '@toolbox/office/src/employees'
-import { initialState, reduce } from '@toolbox/office/src/state'
+// 只从包入口引入（纯 TS，无 Node 依赖）；@toolbox/office/node 只给主进程用
+import { DemoRunner, DEMO_TASK_ID, EMPLOYEES, buildDemoScript, initialState, reduce, type ApprovalDecision, type OfficeApi, type OfficeEvent, type OfficeState, type Task } from '@toolbox/office'
 
-export function createOfficeMock(): OfficeApi {
+export function createOfficeMock(): Required<OfficeApi> {
   const q = new URLSearchParams(location.search)
   const speed = Math.max(0.1, Number(q.get('officeSpeed')) || 1)
   const auto = q.get('officeAuto') === '1'
@@ -43,7 +41,7 @@ export function createOfficeMock(): OfficeApi {
   const pendingQuote = (taskId: string) =>
     state.inbox.find((i) => i.type === 'approval' && i.taskId === taskId && i.kind === 'quote' && i.state === 'pending')
 
-  const api: OfficeApi = {
+  const api: Required<OfficeApi> = {
     employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools], decor: { ...e.decor } })),
     listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
     async createTask({ goal }) {
@@ -76,6 +74,14 @@ export function createOfficeMock(): OfficeApi {
       emit({ type: 'task.status', at: Date.now(), taskId, status: 'running' })
       stopped = false
       pump()
+    },
+    /** 假脚本的步骤负责人是写死的：这里只校验并发 step.assigned，后续回放仍按原脚本 */
+    async assignStep({ taskId, stepId, employeeId }) {
+      const s = state.tasks[taskId]?.steps.find((x) => x.id === stepId)
+      if (!s) throw new Error('步骤不存在')
+      if (s.status !== 'pending') throw new Error('只能改派还没开始的步骤')
+      if (!EMPLOYEES.some((e) => e.id === employeeId) || s.expert === employeeId) return
+      emit({ type: 'step.assigned', at: Date.now(), taskId, stepId, from: s.expert, to: employeeId })
     },
     onEvent(cb) {
       subs.add(cb)

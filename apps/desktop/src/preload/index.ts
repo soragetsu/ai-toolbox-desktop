@@ -4,14 +4,14 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, Employee, OfficeApi, OfficeEvent, Task } from '@toolbox/office/src/types'
+import type { ApprovalDecision, Employee, OfficeApi, OfficeEvent, Task } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
 export type { OfficeApi, OfficeEvent }
 
 /** AI 办公室（docs/OFFICE-P1-PLAN.md §4）：界面只订阅 office:event 自己归约（@toolbox/office 的 reduce） */
-const office: OfficeApi = {
+const office: Required<OfficeApi> = {
   employees: (): Promise<Employee[]> => ipcRenderer.invoke('office:employees'),
   listTasks: (): Promise<Task[]> => ipcRenderer.invoke('office:listTasks'),
   createTask: (req: { goal: string; title?: string }): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
@@ -19,6 +19,8 @@ const office: OfficeApi = {
   resolveApproval: (approvalId: string, decision: ApprovalDecision): Promise<void> => ipcRenderer.invoke('office:resolveApproval', approvalId, decision),
   cancelTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:cancelTask', taskId),
   resumeTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:resumeTask', taskId),
+  /** 拖拽派活：把还没开始的步骤改派给另一位员工 */
+  assignStep: (req: { taskId: string; stepId: string; employeeId: string }): Promise<void> => ipcRenderer.invoke('office:assignStep', req),
   onEvent(cb: (ev: OfficeEvent) => void) {
     const l = (_: unknown, ev: OfficeEvent) => cb(ev)
     ipcRenderer.on('office:event', l)

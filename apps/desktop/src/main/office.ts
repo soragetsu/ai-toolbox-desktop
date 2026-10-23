@@ -12,7 +12,7 @@ import { ApprovalGate, CostRouter, TaskService, buildEmployees, type ApprovalDec
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
  * - TaskService（packages/office）管任务状态机与持久化，员工会话走 dsh（高级模式可用时）或 DirectAdapter；
  * - 审批：DshBridge.invokeTool / DirectAdapter 在 tool.run 之前调同一个 ApprovalGate（经 SessionGuard 包一层，取消的会话直接拒绝）；
- * - IPC：office:employees / listTasks / createTask / confirmQuote / resolveApproval / cancelTask / resumeTask，事件推送 office:event。
+ * - IPC：office:employees / listTasks / createTask / confirmQuote / resolveApproval / cancelTask / resumeTask / assignStep，事件推送 office:event。
  */
 export interface OfficeHost {
   win: () => BrowserWindow | undefined
@@ -107,6 +107,8 @@ export function registerOfficeIpc() {
     return (await svc()).resolveApproval(String(id), decision)
   })
   ipcMain.handle('office:cancelTask', async (_e, taskId: string) => (await svc()).cancelTask(String(taskId)))
+  ipcMain.handle('office:assignStep', async (_e, req: { taskId: string; stepId: string; employeeId: string }) =>
+    (await svc()).assignStep({ taskId: String(req?.taskId), stepId: String(req?.stepId), employeeId: String(req?.employeeId) }))
   ipcMain.handle('office:resumeTask', async (_e, taskId: string) => (await svc()).resumeTask(String(taskId)))
 }
 
