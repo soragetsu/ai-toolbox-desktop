@@ -92,7 +92,7 @@ export function LoginPage() {
             options={[{ value: 'login', label: '登录' }, { value: 'register', label: '注册' }]} />
 
           <div className="space-y-3">
-            {field(<User size={16} />, <input className={clsx(inputCls, 'pl-9')} placeholder="手机号或邮箱" value={account} onChange={(e) => setAccount(e.target.value)} autoFocus required />)}
+            {field(<User size={16} />, <input className={clsx(inputCls, 'pl-9')} placeholder="账号" value={account} onChange={(e) => setAccount(e.target.value)} autoFocus required />)}
             {field(<Lock size={16} />, <input className={clsx(inputCls, 'pl-9')} type="password" placeholder={mode === 'register' ? '设置密码（至少 8 位）' : '密码'} value={password} onChange={(e) => setPassword(e.target.value)} required />)}
             <AnimatePresence initial={false}>
               {mode === 'register' && (

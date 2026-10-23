@@ -268,7 +268,10 @@ export function VoiceoverPanel({ speech, vo, onChange, available, onSubtitles, c
         {speech.voices.length ? (
           <select className={clsx(inputCls, '!py-2 !text-xs')} value={voice} onChange={(e) => set({ voice: e.target.value })}>
             <option value="">默认音色</option>
-            {speech.voices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.gender ? `（${x.gender === 'female' ? '女' : '男'}）` : ''}</option>)}
+            {speech.voices.map((x) => {
+              const meta = [x.gender === 'female' ? '女' : x.gender === 'male' ? '男' : '', ...(x.tags ?? [])].filter(Boolean).join(' · ')
+              return <option key={x.id} value={x.id}>{x.name}{meta ? `（${meta}）` : ''}</option>
+            })}
           </select>
         ) : <input className={clsx(inputCls, '!py-2 !text-xs')} value={vo.voice} placeholder="默认音色" onChange={(e) => set({ voice: e.target.value })} />}
       </Field>

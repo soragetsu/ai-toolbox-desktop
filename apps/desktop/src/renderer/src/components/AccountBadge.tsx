@@ -41,7 +41,7 @@ export function AccountBadge() {
       <Portal><AnimatePresence>{open && <OfflineDialog onClose={() => setOpen(false)} onLogout={logout} />}</AnimatePresence></Portal>
     </>
   )
-  const name = user.phone ?? user.email ?? '我的账号'
+  const name = user.username ?? user.phone ?? user.email ?? '我的账号'
   return (
     <>
       <button onClick={() => setOpen(true)} className={btn} data-testid="account-badge">
@@ -97,7 +97,7 @@ function AccountDialog({ onClose, onLogout }: { onClose: () => void; onLogout: (
     <Dialog onClose={onClose}>
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="truncate text-[17px] font-bold tracking-[-0.01em]">{user?.phone ?? user?.email}</div>
+          <div className="truncate text-[17px] font-bold tracking-[-0.01em]">{user?.username ?? user?.phone ?? user?.email}</div>
           <div className="mt-1 text-xs text-sub">{user?.vip ? <>会员至 {new Date(user.vipUntil).toLocaleDateString()}</> : '普通账号'}</div>
         </div>
         <IconButton onClick={onClose} title="关闭"><X size={16} /></IconButton>

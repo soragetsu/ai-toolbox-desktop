@@ -1,13 +1,13 @@
 # DeepSeek Harness（dsh）接入说明
 
-> 调研基于 `deepseek-ai/deepseek-harness` main（`687f282`，release **0.2.1-rc.2**，npm `latest`）。
-> dsh 处于 developer preview，下列结论只对 `DSH_VERSION = 0.2.1-rc.2` 成立；升级前必须重跑 `pnpm test:dsh`。
+> 初次调研基于 `deepseek-ai/deepseek-harness` main（`687f282`，release 0.2.1-rc.2）；2026-10-23 升级到 **0.2.1-rc.3**（npm `next`，`latest` 仍是 rc.2，GitHub 尚无 rc.3 tag），升级与摸底结论见文末「P0 摸底结论」。
+> dsh 处于 developer preview，下列结论只对 `DSH_VERSION = 0.2.1-rc.3` 成立；升级前必须重跑 `pnpm test:dsh`。
 
 ## 结论速览
 
 | 问题 | 结论 | 我们的做法 |
 | --- | --- | --- |
-| (a) 能否作为库嵌入 | **不建议 / 不受支持**。官方只把 `dsh --profile <name>` 当应用入口；“direct in-process plugin mounting” 被明确列为非应用启动方式（`docs/architecture.md` › Application launch）。另外 dsh 要求 Node `^22.19 \|\| >=24`，Electron 33 内置 Node 20，主进程里根本跑不了 | 子进程 `node <dsh>/lib/bin.js --profile sdk-minimal --patch <自动生成的 patch>`，走官方 **SDK 协议**（stdio JSON-RPC） |
+| (a) 能否作为库嵌入 | **不建议 / 不受支持**。官方只把 `dsh --profile <name>` 当应用入口；“direct in-process plugin mounting” 被明确列为非应用启动方式（`docs/architecture.md` › Application launch）。另外 dsh 要求 Node `^22.19 \|\| >=24`，当初 Electron 33 内置 Node 20，主进程里跑不了（现在 Electron 43.8.1 内置 Node 24.22.0，见 P0 结论 §5） | 子进程 `node <dsh>/lib/bin.js --profile sdk-minimal --patch <自动生成的 patch>`，走官方 **SDK 协议**（stdio JSON-RPC） |
 | (b) 会话 API 与流式协议 | SDK 协议：换行分隔 JSON-RPC 2.0（`packages/sdk/protocol`）。请求 `initialize` / `session/prompt` / `session/wait` / `session/resume` / `shutdown` 等；通知 `session.event`（持久化事件）、`session.status`（running/idle）、`subagent.*` | `src/dsh/rpc.ts` 自己实现客户端（见下文“为什么不用官方 TS 客户端”） |
 | (c) 自定义插件 / 工具 | Cordis 插件：`export const name / inject / apply(ctx, config)`，在 `apply` 里 `ctx.tools.register({ name, description, parameters(JSON Schema), output: { schema, render }, execute })`。patch 的 `insert` 行可以用**绝对路径**挂载本地插件 | 自动生成 `toolbox-bridge.mjs`，把 AgentCore 的所有 `ToolPlugin.tools` 注册进去，`execute` 回调宿主本地桥 |
 | (d) 模型 / Key / baseURL | 内置 `llm-deepseek` 走 DeepSeek **Anthropic Messages 兼容**接口（`/anthropic/v1/messages`），不是 OpenAI 兼容。OpenAI 兼容网关要用 `@deepseek-ai/dsh-llm-pi-ai`：`providers.<route>.{ api: openai-completions, baseURL, apiKeyEnv, models[] }` | patch 插入 pi-ai 行，provider `toolbox` 的 baseURL 指向**宿主本地桥**，本地桥再经 `ctx.cloud('/v1/llm/chat')` 转发到云端中转 |
@@ -62,7 +62,7 @@ Electron 主进程（AgentCore）
 
 ### 为什么不用官方 `@deepseek-ai/dsh-sdk-client`
 
-npm 上它是 `0.0.1-rc.1`，与 dsh `0.2.1-rc.2` 不同步，而客户端启动时会强制校验“同版本 dsh”。线协议很小（7 个请求 + 4 个通知），自己实现约 150 行（`src/dsh/rpc.ts`），只依赖协议本身。
+npm 上它的 `latest` 是 `0.0.1-rc.1`（`next` 已有 0.2.1-rc.3），与 dsh 不同步，而客户端启动时会强制校验“同版本 dsh”。线协议很小（7 个请求 + 4 个通知），自己实现约 150 行（`src/dsh/rpc.ts`），只依赖协议本身。
 
 ## 健康检查与自动降级
 
@@ -79,14 +79,14 @@ npm 上它是 `0.0.1-rc.1`，与 dsh `0.2.1-rc.2` 不同步，而客户端启动
 
 - 设置页「高级 Agent 模式（DeepSeek Harness）」开关（`settings.advancedAgent`，默认关，重启后生效）。开启且检测到组件已安装时用 `DshAdapter`，并以 `DirectAdapter` 兜底（出错自动切换，聊天里提示“已切换到兼容模式”）；未安装组件时仍走直连，设置页提示需下载组件。
 - 组件查找目录（依次）：`<userData>/components/dsh` → 安装包内 `resources/bin/dsh`（仅 `dist:win:dsh` 打的包）→ 开发时 `apps/desktop/resources/bin/dsh`、`packages/agent`。判定条件是存在 `node_modules/@deepseek-ai/dsh/lib/bin.js`。
-- 下载接口：IPC `agent:installDsh`（preload `toolbox.agentStatus.installDsh()`）**目前只是占位**，返回“暂未开放”。TODO：把 `dsh:prepare:win` 产物打成 zip 上传 CDN，下载到 `<userData>/components/dsh` 并校验 sha256。
+- 下载接口：IPC `agent:installDsh`（preload `toolbox.agentStatus.installDsh()`，进度 `onInstallProgress`）已实现：读清单 → 下载 tar.gz（边下边算 sha256）→ 校验 → 系统 `tar` 解压到临时目录 → 检查入口与版本 → 原子替换 `<userData>/components/dsh`，重启后生效。详见 P0 结论 §5。
 - 状态：IPC `agent:status` / 推送 `agent:status`，返回 `{ adapter, mode: native|compat, reason?, message?, advancedAgent, dshInstalled }`。
 - `TOOLBOX_AGENT=direct|dsh` 环境变量可强制指定（调试用，优先于设置）。
 - 打包：`pnpm --filter @toolbox/desktop dist:win` **不含 dsh**（CI 默认）；`dist:win:dsh` 会先执行 `dsh:prepare:win` 再打包，得到内置 dsh 的大安装包（内部测试用）。
 
 ## 打包与运行时
 
-- 依赖：`packages/agent` 依赖 `@deepseek-ai/dsh@0.2.1-rc.2`（精确版本），开发与测试从这里解析。
+- 依赖：`packages/agent` 依赖 `@deepseek-ai/dsh@0.2.1-rc.3`（精确版本），开发与测试从这里解析。
 - 打包：`pnpm --filter @toolbox/agent dsh:prepare:win`（`dist:win:dsh` 会自动调用；默认 `dist:win` 不调用）把锁定版本的 dsh 用扁平 npm 布局装到 `apps/desktop/resources/bin/dsh/node_modules`，并下载 Node v24 的 `node.exe` 到 `resources/bin/dsh/`；electron-builder 现有的 `extraResources: resources/bin → bin` 会把它带进安装包（asar 外，子进程可直接读）。**不依赖用户机器上的 npx / node。**
 - 运行时解析顺序：
   - dsh 入口：`opts.dshEntry` → `TOOLBOX_DSH_ENTRY` → `runtimeDirs/*/node_modules/@deepseek-ai/dsh/lib/bin.js` → 从本包 `require.resolve('@deepseek-ai/dsh')`；读取其 `package.json` 校验版本必须等于 `DSH_VERSION`。
@@ -104,10 +104,162 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 
 ## 已知限制 / 后续
 
-- **体积**：dsh 0.2.1-rc.2 全量依赖约 850 MB（含 Anthropic/OpenAI/Google/AWS SDK、otel、sherpa-onnx、node-pty 等），加 Node 约 960 MB，安装包会显著变大。后续可做依赖裁剪（只保留 `sdk-minimal` + pi-ai 用到的包）或改为首次启动按需下载。
+- **体积**：dsh 0.2.1-rc.3 全量依赖 865–893 MB（含 libreoffice-kit-wasm、Anthropic/OpenAI/Google/AWS SDK、otel、sherpa-onnx、node-pty 等），加 Node 约 980 MB；已改为按需下载（下载包约 200–225 MB），详见 P0 结论 §5。后续可做依赖裁剪（只保留 `sdk-minimal` + pi-ai 用到的包）。
 - **原生依赖跨平台**：`node-pty`、`sherpa-onnx-*` 等按平台安装，Windows 安装包必须在 Windows 上（CI 的 windows runner）执行 `dsh:prepare:win`。
 - **无逐 token 流式**：见上文。如需要，可在 `toolbox-bridge` 插件里监听 `agent/assistant-stream` 并经本地桥推回宿主。
-- **无中途取消**：SDK 协议没有 cancel，只能关闭进程。
+- **无中途取消**：SDK 协议没有 cancel，只能关闭进程（进程内有 `agent.cancel()`，可经插件做员工级取消，未实测）。
 - **工具变化需重启 dsh**：工具在启动时经 patch 注册；`chat()` 发现工具集合变化会自动重启子进程。
 - **会话持久化**：dsh 会把会话写入 `$DSH_HOME/sessions`，应用重启后目前不 `session/resume`，而是新建会话 + 折叠历史。
 - **事件类型新增**：`AgentEvent` 新增了 `fallback`，前端如做穷尽 switch 需补一个分支。
+
+## P0 摸底结论（2026-10-23，办公室 P0-a）
+
+> 分支 `spike/dsh-latest`。复现：`pnpm test:dsh`（冒烟）、`pnpm --filter @toolbox/agent dsh:probe`（本节 §2–§3 的实测探针，本地假模型，不需要 Key）、`pnpm --filter @toolbox/agent test`（含组件下载单测）。
+
+### 结论速览
+
+| # | 问题 | 结论 |
+| --- | --- | --- |
+| 1 | 升级 | 升到 **0.2.1-rc.3**（npm `next`，2026-10-23 07:54 UTC 发布；`latest` 仍是 rc.2）。**SDK 协议零变化**，`pnpm test:dsh` 全部通过。唯一失败点在依赖解析：pnpm 复用旧锁文件，把 rc.3 的 peer 依赖解析成 rc.2，启动即崩，已修 |
+| 2 | 并行 / 工具子集 / 子代理 | 一个进程里多个会话**真并行**（两路请求起止相差 ≤2 ms）；每个会话可以有**不同工具子集**（插件里 `agent.ctx.tools.restrict`，实测生效）；`subagent.started/finished` 样例见 §2。**结论：员工 = 会话（同一 dsh 进程），经理派活可用 spawn 子代理** |
+| 3 | 内置工具权限钩子 | **有**：`tools/pre-execute` 瀑布钩子（allow / deny / ask / cancel）和 `ctx.tools.guard`，对内置 bash 同样生效（实测拦截成功）。SDK 协议本身没有审批通道（`ask` 在 sdk-minimal 里退化为拒绝）。内置 bash / 文件工具**继续禁用**；ApprovalGate 放在本地桥 `/tools/invoke` 可行，插入点见 §3 |
+| 4 | 联网搜索 | 推荐 DeepSeek **Search / Fetch API**（`POST https://api.deepseek.com/v1/tools/search`、`/fetch`），dsh 已自带插件 `dsh-web-deepseek-api`；`chat/completions` 不支持搜索。**官方文档站在本沙箱连不上**，单价只能引第三方转述：$0.75 / 1000 次成功请求，2026-11-01 00:00（北京时间）起计费，待用户确认，见 §4 |
+| 5 | 安装体积 / 按需下载 | 解压后 Windows x64 ≈ 980 MB（node_modules 893 MB + node.exe 87 MB），下载包（tar.gz）≈ 212 MB；Linux / macOS 数字见 §5。`agent:installDsh` 已实现（清单 + sha256 + 进度 + 原子替换）；没有对应平台的组件时返回 `unsupported`，界面显示中文提示，仍走直连 |
+
+### 1. 升级 0.2.1-rc.2 → 0.2.1-rc.3
+
+- 版本：npm `@deepseek-ai/dsh` 的 dist-tags 为 `latest: 0.2.1-rc.2`、`next: 0.2.1-rc.3`、`alpha: 0.2.1-alpha.5`。GitHub `deepseek-ai/deepseek-harness` 最新 tag 仍是 `dsh-v0.2.1-rc.2`（main 停在 `687f282`），rc.3 只在 npm 上发布。
+- **协议变化：无**。`dsh-sdk-protocol`、`dsh-sdk-jsonrpc-server`、`dsh-sdk-app`、`dsh-sdk-minimal` 的 `lib/` 与 rc.2 逐字节相同（只有 package.json 的版本号变了）。7 个请求 + 4 个通知不变，`rpc.ts` / `dsh-adapter.ts` 无需改动。
+- 有内容变化的包（共 22 个，和我们相关的只有前两项）：
+  - `dsh-llm-deepseek` / `dsh-llm-deepseek-api-key`：官方 API Key 路由改为跟随 `GET /models` 列表（按 `client_requirements.<product>.min_version` 隐藏模型），官方模型上下文窗口改为 1,048,576；默认模型目录仍是 `deepseek-flash`（DeepSeek-V4.1-Flash）和 `deepseek-v4-pro`。我们走 pi-ai + 本地桥，不受影响。
+  - 其余是 Web 客户端界面、产品埋点（`AnalyticsPreset`、`more_menu_item_click` 等）和新增的 `dsh-client-ui-entry-customization`。
+- **失败点与修复**：直接改版本号后 `pnpm install`，pnpm 复用锁文件里的旧条目，把 rc.3 包的 peer 依赖 `@deepseek-ai/dsh-llm-deepseek` 解析成 rc.2（共 204 条 unmet peer 警告），dsh 启动报 `The requested module '@deepseek-ai/dsh-llm-deepseek' does not provide an export named 'ModelListingCache'`，冒烟测试第一步失败、自动降级到 direct。`pnpm update` / `--fix-lockfile` 都不能修复。修法：先从 `packages/agent/package.json` 去掉 dsh 依赖并 `pnpm install`（锁文件里 `@deepseek-ai/*` 条目清零），再加回 `0.2.1-rc.3` 重新安装，unmet peer 变为 0。**以后升级 dsh 都按这个顺序做。**打包用的 `prepare-dsh-runtime.mjs` 走 npm 全新安装，不受这个问题影响。
+- 结果：`pnpm test:dsh` 全部通过（启动 1866 ms，工具往返、第二轮复用会话、启动失败降级、会话出错降级重跑）。
+
+### 2. 并行会话、工具子集、子代理
+
+探针（`scripts/dsh-probe.ts`）在 `sdk-minimal` + 我们的 patch 之上再插入 `dsh-subagent`、`dsh-subagent-spawn-in-process`、`dsh-tool-subagent`（`provider: spawn`）和一个探针插件；假模型每次请求固定 sleep 1.5 s。实测（rc.3，本机）：
+
+- **并行：可以。**同时对 `probe-par-a` / `probe-par-b` 发 `session/prompt`，两路模型请求分别在 676 / 677 ms 开始、2177 / 2179 ms 结束，总耗时 2346 ms（串行应为 3 s 以上）。每个 `sessionId` 第一次出现时服务端 `agents.create` 一个独立 agent，各自有 inbox 和循环；`session/wait` 按会话等待，互不阻塞。`initialize` 约 1.2–1.9 s。
+- **进程级、不能按会话改的**：`initialize` 的 `provider` / `model` / `maxTokens`（整个进程共用）；系统提示词（`sdk-minimal` 从 `DSH_SYSTEM_PROMPT` 环境变量读，进程级）；工具注册（patch 在启动时决定）。员工人设只能放到会话第一条提示里，或做成 agent preset（每个 preset 有自己的插件列表，但 SDK 根会话不能选 preset，只有 spawn 子代理能选）。
+- **工具子集：可以，靠插件。**SDK 协议没有“按会话指定工具”的参数，但 dsh-tools 有作用域过滤 `restrict({ allow, deny })`。探针插件监听 `agent/created`，按会话 id 调 `agent.ctx.tools.restrict({ allow })`：
+  - `probe-toola`（allow `image__generate`）→ 模型请求里的 tools 只有 `["image__generate"]`
+  - `probe-toolb`（allow `copy__write`）→ 只有 `["copy__write"]`
+  - 不限制的会话 → `["bash","copy__write","image__generate","read_image","subagent","working_directory"]`
+  - 模型硬调子集外的工具：`tool/result` 为 `isError: true`，内容 `Error: unknown tool "copy__write"`，`error.code = UNKNOWN_TOOL`，宿主工具不会被执行。
+  - 注意：`allow` 里的名字必须是已注册的全局工具，未知名字会让 `restrict` 抛错；子集变化不用重启进程。
+- **子代理事件（真实样例）**：经理会话调 `subagent({ description, prompt })`，工具立即返回 `started subagent <childId>`，子代理在同进程的新会话里跑完后，经理会话收到一条 `source.kind = "subagent-settled"` 的 user 消息并自动开始下一轮。
+
+  ```jsonc
+  // 通知
+  {"method":"subagent.started","params":{"parentSessionId":"probe-sub","childSessionId":"35b01997-2254-4b08-bd28-b05ee2b5ca6e"}}
+  {"method":"subagent.finished","params":{"provider":"spawn","agentId":"35b01997-2254-4b08-bd28-b05ee2b5ca6e","parentSessionId":"probe-sub","childSessionId":"35b01997-2254-4b08-bd28-b05ee2b5ca6e","status":"ok","stopReason":"completed","lastAssistantMessage":[{"type":"text","text":"CHILD-ANSWER：夏日冰饮，一口清凉"}]}}
+  {"method":"session.status","params":{"sessionId":"probe-par-a","status":"running"}}
+  // 经理会话里的 session.event
+  {"type":"tool/call","seq":11,"data":{"turn":1,"step":1,"callId":"call_1","name":"copy__write","arguments":"{\"prompt\":\"x\"}"}}
+  {"type":"subagent/catalog","seq":12,"data":{"version":0,"childId":"b32f7b21-…","childCreatedAt":1792765229445,"mode":"continuable","label":"写一句口号"}}
+  {"type":"tool/result","data":{"turn":1,"step":1,"message":{"role":"tool","toolCallId":"call_4","content":[{"type":"text","text":"started subagent b32f7b21-…"}],"isError":false}}}
+  {"type":"user/message","data":{"role":"user","source":{"kind":"subagent-settled","form":"notice","senderSessionId":"b32f7b21-…"},"content":[{"type":"text","text":"Background subagent b32f7b21-… finished and will do no further work unless you send it more."},{"type":"text","text":"Its closing message:"},{"type":"text","text":"CHILD-ANSWER：夏日冰饮，一口清凉"}]}}
+  {"type":"turn/end","seq":12,"data":{"turn":1,"reason":{"kind":"completed"}}}
+  ```
+
+  - 子会话的 `session.event` 也会推送（`session.event` 覆盖进程内所有会话，不只 SDK 创建的），按 `childSessionId` 过滤就是员工操作窗口的事件流。
+  - 一次子代理任务的事件类型序列（经理）：`agent/inbox/spliced → turn/start → step/start → system/message → user/message ×2 → request/header → request/context → session/title → assistant/message → tool/call → subagent/catalog → tool/result → step/end → … → turn/end`，随后第二个 turn 处理 `subagent-settled`。`session/wait(经理)` 会等子代理也结束才返回。
+  - 子代理默认继承父会话的工具（`agent/created` 同样会对子 agent 触发，可以同样 `restrict`），`maxDepth` 默认 1。
+- **员工映射结论：员工 = 会话，同一个 dsh 进程。**
+  - 员工直接对话：每个员工一个固定 `sessionId`（如 `office-<expertId>`），`agent/created` 里按员工 restrict 工具，人设放第一条提示。
+  - 经理派活：经理会话用 spawn 子代理，`subagent.started/finished` + 子会话事件流驱动“交接 / 交付”动画；也可以由宿主 TaskService 直接对员工会话 `session/prompt`（更可控，推荐 P1 先用这条）。
+  - 只有要“不同模型 / 不同 maxTokens / 强隔离（一个员工崩了不影响别人）”时才需要员工 = 进程；子代理可以通过 `dsh-tool-subagent` 的 `agentOptions` / `modelSelectionSettings` 按子代理换模型，所以这一条也不是必须。
+  - 取消：协议仍没有 cancel，但进程内 `agent.cancel()` 存在，可以在 `toolbox-bridge` 插件里加一条宿主 → 插件的控制通道实现“取消某个员工”，不用杀整个进程（**未实测**，留给 P1）。
+
+### 3. 内置工具的权限钩子与 ApprovalGate
+
+- dsh-tools 的执行管线：`tools/pre-execute`（瀑布，返回 `allow` / `deny` / `cancel` / `ask`）→ `ctx.tools.guard()`（单调守卫，只能拒绝）→ `tools/execute` → 工具体 → `tools/post-execute`（可替换 / 拦截结果）→ `tools/result`。钩子对**所有**工具生效，包括内置 bash、文件工具和我们的桥接工具。
+- 实测：探针插件注册 `tools/pre-execute`，回调宿主 HTTP 决定放行与否；保留内置 bash 并让模型调 `bash({ command: "echo probe-bash-ran" })`，钩子收到 `{ name: "bash", callId: "call_3", agent: "probe-bash", args: {…} }`，返回 deny 后 `tool/result` 为 `isError: true`、内容 `Error: 宿主审批拒绝：内置 bash 未开放`，命令没有执行。
+- `ask` 需要组合里有 approval 服务（`dsh-user-approval`，审批界面在 dsh 自己的 Web 客户端）；`sdk-minimal` 没有，且 SDK 协议的 server→client 请求是“预留未用”，所以 `ask` 会直接变成拒绝，不能用它弹我们的审批卡。
+- 钩子在“工具是否可见”之前触发：子集外的工具调用也会先经过 `pre-execute`，再以 `UNKNOWN_TOOL` 失败。所以审批卡**不要**挂在 `pre-execute` 上，否则会为一个注定失败的调用弹审批。
+- **决定**：内置 bash / pwsh / 文件 / 工作目录工具继续在 patch 里禁用（`sdk-minimal` 的 sandbox 是 `danger-full-access`）；只开放我们的插件和联网搜索。`pre-execute` 钩子留作兜底（例如以后打开某个内置工具时一律 deny 或记审计）。
+- **ApprovalGate 放在本地桥 `/tools/invoke`：可行。**调用链：模型返回 tool_call → dsh agent loop → dsh-tools 管线（pre-execute / guard / 可见性）→ `toolbox-bridge.mjs` 的 `execute(args, exec)` → `fetch(POST <bridge>/tools/invoke)` → `DshBridge.handle` → **`DshBridge.invokeTool`（`packages/agent/src/dsh/bridge.ts`，在 `tool.def.run(...)` 之前）** → `ToolDefinition.run`。
+  - 本分支已让插件在 body 里带上 `sessionId`（`exec.agent.id`，即 SDK 会话 id）和 `callId`，ApprovalGate 可据此找到员工和任务。
+  - 拒绝时回 `{ ok: false, error }`，dsh 记为 `isError` 的 `tool/result`，模型能读到原因。
+  - 等待审批的时间计入工具超时（`toolTimeoutMs`，默认 30 分钟）；老板长时间不批要么调大超时，要么超时后按“未批准”处理。dsh 侧取消（`exec.signal`）会中断 fetch，Gate 要监听请求 `close` 撤掉待审批项。
+  - Direct 路径对应的入口是 `direct-adapter.ts` 里的 `tool.run(input, this.ctx)`（第 60 行）和 `core.ts` 的 `invoke()`（第 112 行，`tools:invoke` IPC 用）。三处调同一个 `ApprovalGate.check()`。
+
+### 4. 联网搜索
+
+**官方文档站 `api-docs.deepseek.com` 在本沙箱无法访问**（直连超时、抓取代理 ECONNREFUSED 43.169.32.32:443），下面区分“已核实”和“待核实”：
+
+已核实（来源：dsh 0.2.1-rc.3 源码 / README，以及 deepseek.com 首页公告“新增 API 支持网页搜索与抓取”，链接到 <https://api-docs.deepseek.com/zh-cn/guides/search/>）：
+
+| 方式 | 接口 | 请求 | dsh 插件 | 说明 |
+| --- | --- | --- | --- | --- |
+| Search API（推荐） | `POST https://api.deepseek.com/v1/tools/search`，`Authorization: Bearer <DeepSeek Key>` | `{ query, count(1–50), need_content: false, ori_question? }` → `{ results: [{ url, title, snippet, date }] }` | `@deepseek-ai/dsh-web-deepseek-api`（`searchProvider: deepseek-search-api`） | 一次搜索一次请求，不耗模型 token |
+| Fetch API | `POST https://api.deepseek.com/v1/tools/fetch` | `{ url }` → Markdown 正文 | 同上（`fetchProvider: deepseek-fetch-api`） | 网页转 Markdown |
+| Anthropic 兼容接口的服务端工具 | `POST https://api.deepseek.com/anthropic/v1/messages` | `tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 5 }]`，模型 `deepseek-v4-flash`，`thinking: disabled` | `@deepseek-ai/dsh-web-search-deepseek` | 每次搜索都是一整轮模型调用，多付 token，延迟更高 |
+
+- `chat/completions`（OpenAI 兼容，云端 `/v1/llm/chat` 现在用的接口）在 dsh 里没有任何搜索用法，**不能**靠它开搜索。
+- 模型要求：Search / Fetch API 是独立接口，与模型无关；Anthropic 服务端工具在 dsh 里固定用 `deepseek-v4-flash`。官方文档提到的 Responses API 用法、以及 `deepseek-v4-pro` 是否支持 `web_search`，**待核实**。
+
+待核实（第三方转述，官方页打不开）：
+
+- 单价：Search、Fetch 各 **$0.75 / 1000 次成功请求**（约 ¥0.0054 / 次，按 7.2 汇率估算）；只对 HTTP 200 且有结果的请求计费，失败、空结果、超时不计费；每账号 Search / Fetch 各 5 QPS。
+- 起算时间：**2026-11-01 00:00 北京时间**（= 2026-10-31 16:00 UTC）；Claude Code / Codex / dsh 的服务端搜索调用此前免费。
+- 来源：[ppc.land](https://ppc.land/deepseek-prices-web-search-for-ai-agents-at-0-75-per-1-000-calls/)（转引官方 X 帖与 `api-docs.deepseek.com/guides/search`）、[eesel.ai](https://www.eesel.ai/blog/deepseek-search-api-pricing)、[apiyi 转售公告](https://docs.apiyi.com/en/live/2026-10/deepseek-search-fetch-launch)（转售价 $0.0009 / 次，充值赠送后等于官方 $0.75 / 1000）。**定价前请用户在浏览器打开 <https://api-docs.deepseek.com/zh-cn/guides/search/> 和定价页确认。**
+
+积分定价建议：`web_search` 一次工具调用最多 `searchMaxQueries`（默认 4）个查询，按**查询次数**计费（新 SKU `web.search: { perCall: N }`，每个查询一次），空结果退还，和 DeepSeek 的计费规则对齐；N 取决于 1 积分对应多少钱（仓库里没有积分兑人民币的约定，需要用户定）。
+
+怎么接（P1 实现，本分支未改代码）：
+
+- dsh 侧（两条路共用）：patch 插入 `@deepseek-ai/dsh-web` + `@deepseek-ai/dsh-web-deepseek-api`（`baseURL: <本地桥>/v1/tools`，`apiKeyEnv: TOOLBOX_BRIDGE_KEY`，`count: 8`）+ `@deepseek-ai/dsh-tool-web`（`fetch` 视需要开）。Key 不进 dsh 子进程，和模型请求一样经本地桥。
+  - 改 `packages/agent/src/dsh/bridge.ts`：`buildPatch()` 加上面三行（`PatchOptions.webSearch`），`DshBridge.handle()` 增加 `POST /v1/tools/search`、`/v1/tools/fetch` 两条路由；`DshOptions` 增加 `webSearch` 开关。
+- 自用 Key 直连：本地桥用主进程保存的 DeepSeek Key（safeStorage）转发到 `https://api.deepseek.com/v1/tools/*`，不扣积分。需要新增 Key 设置（可复用 `llmProviders` 里 DeepSeek 提供方的 Key）。
+- 云端中转：本地桥 `ctx.cloud('/v1/tools/search', body)` →
+  - `server/src/routes/search.ts`（新文件）：`POST /v1/tools/search` / `/v1/tools/fetch`，用 `billing.hold(uid, 'web.search', …)` 预扣，转发 `${cfg.deepseekUrl}/v1/tools/search`（注意 `deepseekUrl` 现在是 chat 的 base，可能要单独的 `DEEPSEEK_TOOLS_URL`），空结果 / 失败 `billing.refund`；
+  - `server/src/app.ts` 只加一行注册；`server/src/billing.ts` 的 `DEFAULT_PRICING` 加 `web.search`、`web.fetch`；`docs/DEPLOY.md` 计价表加两行；server 测试用本地 mock 上游。
+  - 现有 `/v1/llm/chat`（`server/src/routes/proxy.ts`）**不需要改**：搜索不走 chat/completions。
+- Direct 路径：另做一个 `web.search` ToolPlugin（调用同一个本地桥 / 云端路由），DirectAdapter 也能用。
+
+### 5. 安装体积与按需下载
+
+实测（rc.3，`prepare-dsh-runtime.mjs` 的 npm 扁平安装，616 个包）：
+
+| 平台（单位 MiB） | node_modules | Node 运行时 | 合计（解压后） | 下载包 tar.gz（gzip -6） |
+| --- | --- | --- | --- | --- |
+| win32-x64 | 893 MB，63,622 个文件 | node.exe 87.2 MB（gzip 后 32.6 MB） | ≈ 980 MB | ≈ 212 MB（node_modules 179.5 MB + node.exe 32.6 MB） |
+| linux-x64 | 865 MB，62,947 个文件 | node 117 MB | 981 MB | 202.7 MB（`--pack` 实际产物 212,528,993 字节，含 node） |
+| darwin-arm64 | 865 MB | 官方 tar.gz 48.8 MB | ≈ 980 MB | ≈ 225 MB（node_modules 176.2 MB + Node） |
+
+- 最大的包：`@deepseek-ai/libreoffice-kit-wasm` 146 MB、`sherpa-onnx-*` 32 MB、`@opentelemetry` 29 MB、`openai` 28 MB、`@img`（sharp）28 MB、`node-pty` 26 MB。`sdk-minimal` 实际用不到 libreoffice / sherpa / otel，裁剪后有望降到 600 MB 以下（P1 之后再做，裁剪要保证 `initialize` 时插件树能加载）。
+- **mac**：dsh 本身支持 macOS（有 `node-addon-system-darwin-*`、`sherpa-onnx-darwin-arm64`、`libreoffice-kit-darwin-arm64` 等原生包，npm 交叉安装成功），缺的是**我们没有 mac 版组件产物**（要在 macOS runner 上执行 `prepare-dsh-runtime.mjs --platform darwin --arch arm64|x64 --node --pack`，node-pty 等原生模块未在真机验证）。清单里没有当前平台时，`agent:installDsh` 返回 `{ ok: false, unsupported: true, error: '暂未提供 macOS（darwin-arm64）版高级模式组件，仍可使用默认的直连模式' }`。
+- **Electron 内置 Node 已满足要求**：`apps/desktop` 现在用 Electron 43.8.1，内置 Node 24.22.0（满足 `>=24`）。理论上可以用 `process.execPath` + `ELECTRON_RUN_AS_NODE=1` 跑 dsh，省掉单独的 Node（下载少 33–49 MB、解压少 87–117 MB）。目前 `resolveNode()` 故意跳过 Electron，改之前要在真机验证原生模块（node-pty 等）的 ABI 兼容，**未实测**。
+
+`agent:installDsh` 实现（`packages/agent/src/dsh/install.ts` 的 `installDshRuntime()`，主进程 `apps/desktop/src/main/dsh-install.ts`）：
+
+1. 清单地址：`TOOLBOX_DSH_MANIFEST_URL`，默认 `<云端地址>/downloads/dsh/manifest.json`；清单 `version` 必须等于 `DSH_VERSION`。
+2. 用 Electron `net.fetch`（走系统代理）流式下载到 `<userData>/components/dsh.download.tar.gz`，边下边算 sha256；每 200 ms 推一次 `agent:installDshProgress`：`{ phase: 'manifest' | 'download' | 'verify' | 'extract' | 'done', received, total, note }`。
+3. 校验 size 和 sha256 → 用系统 `tar -xzf` 解压到 `dsh.staging`（Windows 10 1803+ 自带 tar.exe，不加解压依赖）→ 检查 `node_modules/@deepseek-ai/dsh/lib/bin.js` 存在、包内版本等于 `DSH_VERSION` → 旧目录改名 `.old`、新目录就位、删旧目录。任何一步失败都清理临时文件，不动已有组件；同时只允许一个安装任务。
+4. 产物：`pnpm --filter @toolbox/agent dsh:pack:win`（Windows runner 上执行）生成 `.dsh-pack/dist/dsh-<版本>-win32-x64.tar.gz` 和 `manifest.json`；`--pack` 会把每个平台的 `{ url, sha256, size }` 合并进同一个清单。上传到 `<云端>/downloads/dsh/` 或 CDN 即可，**还没有上传，也没有 CI 任务**。
+5. preload：`toolbox.agentStatus.installDsh()` 返回值加了 `unsupported` / `version`，新增 `onInstallProgress(cb)`；`lib/mock.ts` 已同步；设置页按钮显示进度文案。
+6. 测试：`packages/agent/test/dsh-install.test.ts`（本地 HTTP 服务 + 假运行时 tar.gz）覆盖正常安装与替换、sha256 不符、无当前平台组件（macOS）、清单 / 包内版本不符、清单 404。另用真实产物在 Linux 上跑通了端到端：`prepare-dsh-runtime.mjs --node --pack` 生成 linux-x64 包（npm 安装约 7 分钟）→ 本地 HTTP 提供清单 → `installDshRuntime()` 下载 4.9 s、解压 11.2 s、共 16.2 s，装好后 981 MiB → 设 `TOOLBOX_DSH_ENTRY` / `TOOLBOX_DSH_NODE` 指向装好的目录跑 `pnpm test:dsh`，全部通过（冷启动 4446 ms）。注意：本机内存 967 MB，`npm install` 和 typecheck 同时跑时被 OOM 杀掉过一次，CI 打包要单独跑。
+
+### 本次测试结果（2026-10-24，worktree `spike/dsh-latest`）
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm -r --no-bail typecheck` | 通过（8 个包） |
+| `pnpm build` | 通过 |
+| `pnpm --filter @toolbox/agent test` | 45 / 45 通过（含新增 `dsh-install.test.ts` 4 项） |
+| `pnpm test:dsh`（rc.2 基线） | 通过 |
+| `pnpm test:dsh`（rc.3，pnpm 复用旧锁文件） | **失败**：启动报 `ModelListingCache` 导出缺失，降级到 direct；清锁文件重装后修复 |
+| `pnpm test:dsh`（rc.3，修复后） | 通过，启动 1866–2520 ms |
+| `pnpm test:dsh`（rc.3，用 `installDshRuntime` 装好的真实产物） | 通过，冷启动 4446 ms |
+| `pnpm --filter @toolbox/agent dsh:probe` | 通过：并行重叠、工具子集生效、bash 被钩子拒绝、收到 `subagent.started/finished` |
+
+未跑：server / plugin-image / plugin-editor / plugin-service 测试（本分支没改这些包）。
+
+### 未解决 / 待用户提供
+
+- 搜索单价与起算时间需在官方页确认（本沙箱打不开 `api-docs.deepseek.com`）；积分兑人民币的比例需要用户定，才能给出 `web.search` 的积分数。
+- 没有 DeepSeek Key，未用真实 Search API / 真实模型跑过；本节所有 dsh 行为均基于本地假模型。
+- 组件产物未上传 CDN、未接 CI（Windows 产物必须在 Windows runner 上打）；mac 产物未做、未真机验证。
+- 进程内 `agent.cancel()` 做员工级取消、用 Electron 内置 Node 跑 dsh，均未实测。

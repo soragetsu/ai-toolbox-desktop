@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { DEFAULT_SELECTION, migrateLlmSettings, normalizeFeatureSelections, normalizeSelection, type LlmFeatureSelections, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
 
-export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite'] as const
+export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite', 'paper', 'ink'] as const
 export type ThemeSetting = (typeof THEMES)[number]
 
 /** 用户可编辑的设置（持久化到 userData/settings.json） */
@@ -113,7 +113,7 @@ export interface SpeechPrefs {
   /** cloud=经云端中转扣积分；own=使用自己的 Key 直连服务商 */
   mode: 'cloud' | 'own'
   vendor: 'volc' | 'openai'
-  volc: { appId: string; asrResourceId?: string; ttsCluster?: string; apiBase?: string }
+  volc: { appId: string; asrResourceId?: string; ttsResourceId?: string; ttsCluster?: string; apiBase?: string }
   openai: { baseUrl: string; asrModel?: string; ttsModel?: string }
   defaultVoice?: string
   defaultSpeed: number
@@ -143,7 +143,7 @@ export function sanitizeSpeech(patch: unknown, current: Record<string, unknown>)
   if (p.vendor === 'volc' || p.vendor === 'openai') out.vendor = p.vendor
   if (p.volc && typeof p.volc === 'object') {
     if (typeof p.volc.appId === 'string') out.volc.appId = str(p.volc.appId) ?? ''
-    for (const k of ['asrResourceId', 'ttsCluster'] as const) if (typeof p.volc[k] === 'string') out.volc[k] = str(p.volc[k]) || undefined
+    for (const k of ['asrResourceId', 'ttsResourceId', 'ttsCluster'] as const) if (typeof p.volc[k] === 'string') out.volc[k] = str(p.volc[k]) || undefined
     if (typeof p.volc.apiBase === 'string') out.volc.apiBase = trimUrl(p.volc.apiBase) || undefined
   }
   if (p.openai && typeof p.openai === 'object') {

@@ -10,7 +10,11 @@ export const SPEECH_SECTION_HASH = '#/settings?section=speech'
 
 /** 自有 Key 模式下是否缺少必填项（云端模式要调用后才知道 server 是否开通） */
 export const speechMissing = (v: SpeechSettingsView) =>
-  v.mode === 'own' && (v.vendor === 'volc' ? !v.volc.appId || !v.volc.hasKey : !v.openai.baseUrl || !v.openai.hasKey)
+  v.mode === 'own' &&
+  (v.vendor === 'volc'
+    ? // 新版：一个 API Key 就够；旧版：App ID + Access Token
+      !v.volc.hasApiKey && (!v.volc.appId || !v.volc.hasKey)
+    : !v.openai.baseUrl || !v.openai.hasKey)
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 interface Voice { id: string; name: string; gender?: 'male' | 'female'; tags?: string[] }
@@ -28,7 +32,7 @@ const MODES = [
 export function SpeechSettingsCard() {
   const [v, setV] = useState<SpeechSettingsView | null>(null)
   const [encryption, setEncryption] = useState(true)
-  const [draft, setDraft] = useState({ volc: '', openai: '' })
+  const [draft, setDraft] = useState({ volc: '', volcApi: '', openai: '' })
   const [test, setTest] = useState<TestState>({ state: 'idle' })
   const [voices, setVoices] = useState<Voice[]>([])
   const [flash, setFlash] = useState(false)
@@ -65,9 +69,12 @@ export function SpeechSettingsCard() {
     else void flush()
   }
   /** Key 不写入本地状态，保存后用主进程返回的掩码回填；空串 = 清除 */
-  const saveKey = (k: 'volc' | 'openai', value: string, clear = false) => {
+  const saveKey = (k: 'volc' | 'volcApi' | 'openai', value: string, clear = false) => {
     if (!value && !clear) return
-    pending.current = merge(pending.current, k === 'volc' ? { volc: { accessToken: value } } : { openai: { apiKey: value } })
+    pending.current = merge(
+      pending.current,
+      k === 'volc' ? { volc: { accessToken: value } } : k === 'volcApi' ? { volc: { apiKey: value } } : { openai: { apiKey: value } },
+    )
     setTest({ state: 'idle' })
     setDraft((d) => ({ ...d, [k]: '' }))
     void flush()
@@ -99,8 +106,8 @@ export function SpeechSettingsCard() {
       <input className={inputCls} value={value ?? ''} placeholder={ph} spellCheck={false} onChange={(e) => on(e.target.value)} onBlur={() => void flush()} />
     </div>
   )
-  const keyField = (k: 'volc' | 'openai', label: string) => {
-    const info = k === 'volc' ? v.volc : v.openai
+  const keyField = (k: 'volc' | 'volcApi' | 'openai', label: string) => {
+    const info = k === 'volc' ? v.volc : k === 'volcApi' ? { hasKey: v.volc.hasApiKey, keyMasked: v.volc.apiKeyMasked } : v.openai
     return (
       <div>
         <Label hint={<span className={clsx('inline-flex items-center gap-1', !info.hasKey && 'text-warning')}><KeyRound size={11} />{info.hasKey ? <span className="font-mono">{info.keyMasked}</span> : '未填写 Key'}</span>}>{label}</Label>
@@ -140,12 +147,17 @@ export function SpeechSettingsCard() {
             </div>
             {v.vendor === 'volc' ? (
               <>
-                <p className="px-1 text-[11px] leading-5 text-sub">在火山引擎控制台 → 豆包语音 → 创建应用，开通「录音文件识别大模型（极速版）」和「语音合成」，获取 App ID 与 Access Token。</p>
+                <p className="px-1 text-[11px] leading-5 text-sub">
+                  新版控制台（豆包语音 2.0）：控制台 → API Key → 创建，填到下面「API Key」即可，只需一个 Key。
+                  旧版控制台的 App ID + Access Token 仍然可用；两者都填时以 API Key 为准。
+                </p>
+                {keyField('volcApi', 'API Key（新版控制台）')}
                 <div className="grid grid-cols-2 gap-3">
-                  {field('App ID', v.volc.appId, (x) => patch({ volc: { appId: x } }, true))}
-                  {keyField('volc', 'Access Token')}
-                  {field('识别资源 ID', v.volc.asrResourceId, (x) => patch({ volc: { asrResourceId: x } }, true), 'volc.bigasr.auc_turbo', '可选')}
-                  {field('合成集群', v.volc.ttsCluster, (x) => patch({ volc: { ttsCluster: x } }, true), 'volcano_tts', '可选')}
+                  {field('App ID（旧版）', v.volc.appId, (x) => patch({ volc: { appId: x } }, true), '选填')}
+                  {keyField('volc', 'Access Token（旧版）')}
+                  {field('识别资源 ID', v.volc.asrResourceId, (x) => patch({ volc: { asrResourceId: x } }, true), 'volc.seedasr.sauc.duration', '可选')}
+                  {field('合成资源 ID', v.volc.ttsResourceId, (x) => patch({ volc: { ttsResourceId: x } }, true), 'seed-tts-2.0', '可选')}
+                  {field('合成集群（旧版）', v.volc.ttsCluster, (x) => patch({ volc: { ttsCluster: x } }, true), 'volcano_tts', '可选')}
                 </div>
                 {field('接口地址', v.volc.apiBase, (x) => patch({ volc: { apiBase: x } }, true), 'https://openspeech.bytedance.com', '可选，本地联调填 http://127.0.0.1:9704')}
               </>
@@ -166,7 +178,10 @@ export function SpeechSettingsCard() {
             {voices.length ? (
               <select className={inputCls} value={v.defaultVoice ?? ''} onChange={(e) => patch({ defaultVoice: e.target.value })}>
                 <option value="">服务商默认</option>
-                {voices.map((x) => <option key={x.id} value={x.id}>{x.name}{x.gender ? `（${x.gender === 'female' ? '女' : '男'}）` : ''}</option>)}
+                {voices.map((x) => {
+                  const meta = [x.gender === 'female' ? '女' : x.gender === 'male' ? '男' : '', ...(x.tags ?? [])].filter(Boolean).join(' · ')
+                  return <option key={x.id} value={x.id}>{x.name}{meta ? `（${meta}）` : ''}</option>
+                })}
               </select>
             ) : (
               <input className={inputCls} value={v.defaultVoice ?? ''} placeholder="测试连接后可选择，或直接填写音色 ID" spellCheck={false} onChange={(e) => patch({ defaultVoice: e.target.value }, true)} onBlur={() => void flush()} />
@@ -181,7 +196,7 @@ export function SpeechSettingsCard() {
         <div className="flex items-center justify-between gap-3 border-t border-line pt-4">
           <div className="flex min-w-0 items-center gap-2 text-xs text-sub">
             <StatusDot tone={missing ? 'warn' : 'ok'} />
-            {missing ? `未配置：请填写${v.vendor === 'volc' ? ' App ID 与 Access Token' : '接口地址与 API Key'}` : v.mode === 'cloud' ? '使用云端中转（需登录，按用量扣积分）' : `使用自己的 Key · ${v.vendor === 'volc' ? '火山引擎' : 'OpenAI 兼容'}`}
+            {missing ? `未配置：请填写${v.vendor === 'volc' ? ' API Key（或旧版 App ID + Access Token）' : '接口地址与 API Key'}` : v.mode === 'cloud' ? '使用云端中转（需登录，按用量扣积分）' : `使用自己的 Key · ${v.vendor === 'volc' ? '火山引擎' : 'OpenAI 兼容'}`}
           </div>
           <Button variant="ghost" className="w-32 shrink-0" disabled={test.state === 'busy' || missing} onClick={runTest}>
             {test.state === 'busy' ? <Loader2 size={15} className="animate-spin" /> : <PlugZap size={15} />}测试连接

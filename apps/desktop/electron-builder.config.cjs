@@ -23,6 +23,10 @@ function publishConfig() {
   }
 }
 
+// macOS 签名 / 公证可选：配置了证书（CSC_LINK 或钥匙串里的 CSC_NAME）才签名，并在提供 APPLE_ID 等变量时公证；
+// 否则跳过正式签名，只做 ad-hoc 签名（Apple Silicon 要求可执行文件至少带 ad-hoc 签名），见 docs/RELEASE.md「macOS」
+const signMac = Boolean(process.env.CSC_LINK || process.env.CSC_NAME)
+
 // hoisted 布局下 electron 装在仓库根 node_modules，electron-builder 不一定能自动推断版本，这里显式读取
 const electronVersion = require(require.resolve('electron/package.json', { paths: [__dirname] })).version
 
@@ -40,10 +44,10 @@ module.exports = {
   // 工作区 TS 插件已被打进 out/main/index.js，运行时只需 dependencies 里的 electron-updater
   files: ['out/**', 'package.json', '!**/*.map'],
   asar: true,
-  // 随安装包内置 FFmpeg（CI 中由 scripts/fetch-ffmpeg.ps1 下载到 resources/bin/）
-  extraResources: [{ from: 'resources/bin', to: 'bin', filter: ['**/*', '!.gitkeep'] }],
   npmRebuild: false, // 无原生模块
   win: {
+    // 随安装包内置 FFmpeg（CI 中由 scripts/fetch-ffmpeg.ps1 下载到 resources/bin/）；mac 版按架构取 resources/bin/darwin-*，见 mac.extraResources
+    extraResources: [{ from: 'resources/bin', to: 'bin', filter: ['**/*', '!.gitkeep', '!darwin-*{,/**/*}'] }],
     target: [
       { target: 'nsis', arch: ['x64'] },
       { target: 'portable', arch: ['x64'] },
@@ -73,6 +77,34 @@ module.exports = {
   },
   portable: {
     artifactName: 'AI-Toolbox-Portable-${version}.${ext}',
+  },
+  mac: {
+    // zip 供 electron-updater 使用；arm64 / x64 一次打出，latest-mac.yml 同时包含两个架构
+    target: [
+      { target: 'dmg', arch: ['arm64', 'x64'] },
+      { target: 'zip', arch: ['arm64', 'x64'] },
+    ],
+    icon: 'build/icon.png', // 512×512 png，由 electron-builder 转 icns
+    category: 'public.app-category.productivity',
+    artifactName: 'AI-Toolbox-${version}-${arch}.${ext}',
+    // 内置对应架构的 FFmpeg（scripts/fetch-ffmpeg-mac.sh 下载到 resources/bin/darwin-arm64 / darwin-x64）
+    extraResources: [{ from: 'resources/bin/darwin-${arch}', to: 'bin', filter: ['**/*'] }],
+    identity: signMac ? undefined : null,
+    hardenedRuntime: signMac,
+    gatekeeperAssess: false,
+    entitlements: 'build/entitlements.mac.plist',
+    entitlementsInherit: 'build/entitlements.mac.plist',
+    // 公证：签名时由 APPLE_ID / APPLE_APP_SPECIFIC_PASSWORD / APPLE_TEAM_ID（或 APPLE_API_KEY*）触发，未配置则跳过
+    notarize: signMac,
+  },
+  dmg: {
+    artifactName: 'AI-Toolbox-${version}-${arch}.${ext}',
+  },
+  // 未签名的 mac 包做 ad-hoc 签名：electron-builder 改写 Info.plist 后原签名失效，Apple Silicon 上会提示「已损坏」
+  afterPack: async (context) => {
+    if (context.electronPlatformName !== 'darwin' || signMac || process.platform !== 'darwin') return
+    const app = require('node:path').join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`)
+    require('node:child_process').execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' })
   },
   publish: publishConfig(),
 }

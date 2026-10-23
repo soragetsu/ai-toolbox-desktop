@@ -87,9 +87,9 @@ export function installMock() {
   // 账号（#3）：默认已登录；URL 带 ?login 时显示登录页，带 ?offline 时直接进入离线体验模式
   const authSubs = new Set<(s: { loggedIn: boolean; user: any; localMode?: boolean }) => void>()
   const creditSubs = new Set<(c: number) => void>()
-  const mockUser = { id: 1, phone: '13800138000', email: null, credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
+  const mockUser = { id: 1, phone: null, email: null, username: 'demo', credits: 1000, vipUntil: 0, vip: false, maxDevices: 2 }
   let user: typeof mockUser | null = new URLSearchParams(location.search).has('login') ? null : { ...mockUser }
-  const offlineUser = { id: 0, phone: null, email: '离线体验账号', credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
+  const offlineUser = { id: 0, phone: null, email: '离线体验账号', username: null, credits: 0, vipUntil: 0, vip: false, maxDevices: 1 }
   let localMode = new URLSearchParams(location.search).has('offline')
   const authState = () => (localMode ? { loggedIn: true, user: offlineUser, localMode: true } : { loggedIn: !!user, user, localMode: false })
   const setUser = (u: typeof mockUser | null) => { user = u; authSubs.forEach((f) => f(authState())) }
@@ -114,8 +114,8 @@ export function installMock() {
     auth: {
       state: async () => authState(),
       enterOffline: async () => { localMode = true; setUser(null); return authState() },
-      login: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
-      register: async (account: string) => (await sleep(300), setUser({ ...mockUser, phone: account }), user!),
+      login: async (account: string) => (await sleep(300), setUser({ ...mockUser, username: account }), user!),
+      register: async (account: string) => (await sleep(300), setUser({ ...mockUser, username: account }), user!),
       logout: async () => { localMode = false; setUser(null) },
       redeem: async () => { await sleep(300); throw new Error('浏览器预览模式不支持兑换卡密') },
       me: async () => (localMode ? offlineUser : user),
@@ -308,7 +308,8 @@ export function installMock() {
         return { adapter: 'direct', mode: 'native' as const, advancedAgent: settings.advancedAgent, dshInstalled: false, model }
       },
       onChange: () => () => {},
-      installDsh: async () => ({ ok: false, error: '高级模式组件下载暂未开放' }),
+      installDsh: async () => ({ ok: false, error: '浏览器预览不支持下载高级模式组件' }),
+      onInstallProgress: () => () => {},
     },
     onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
       progressSubs.add(cb)
@@ -467,7 +468,13 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   let speech: any = {
     mode: own ? 'own' : 'cloud',
     vendor: 'volc',
-    volc: { appId: flag === 'own' ? '8273641' : '', hasKey: flag === 'own', keyMasked: flag === 'own' ? 'ak-****9f3c' : '' },
+    volc: {
+      appId: flag === 'own' ? '8273641' : '',
+      hasKey: flag === 'own',
+      keyMasked: flag === 'own' ? 'ak-****9f3c' : '',
+      hasApiKey: flag === 'own',
+      apiKeyMasked: flag === 'own' ? '394e****e4d7' : '',
+    },
     openai: { baseUrl: 'https://api.openai.com/v1', hasKey: false, keyMasked: '' },
     defaultVoice: 'zh_female_vv_uranus_bigtts',
     defaultSpeed: 1,
@@ -477,17 +484,26 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
   api.speech = {
     get: async () => ({ settings: speech, encryption: true }),
     save: async (p: any) => {
-      const { accessToken, ...volc } = p?.volc ?? {}
+      const { accessToken, apiKey: volcApiKey, ...volc } = p?.volc ?? {}
       const { apiKey, ...openai } = p?.openai ?? {}
       speech = {
         ...speech, ...p,
-        volc: { ...speech.volc, ...volc, ...keyView(accessToken, speech.volc) },
+        volc: {
+          ...speech.volc, ...volc,
+          ...(accessToken !== undefined ? { hasKey: Boolean(accessToken), keyMasked: keyView(accessToken, speech.volc).keyMasked } : {}),
+          ...(volcApiKey !== undefined ? { hasApiKey: Boolean(volcApiKey), apiKeyMasked: keyView(volcApiKey, speech.volc).keyMasked } : {}),
+        },
         openai: { ...speech.openai, ...openai, ...keyView(apiKey, speech.openai) },
       }
       return speech
     },
   }
-  const configured = () => speech.mode === 'cloud' ? !off : speech.vendor === 'volc' ? speech.volc.appId && speech.volc.hasKey : speech.openai.hasKey
+  const configured = () =>
+    speech.mode === 'cloud'
+      ? !off
+      : speech.vendor === 'volc'
+        ? Boolean(speech.volc.hasApiKey || (speech.volc.appId && speech.volc.hasKey))
+        : speech.openai.hasKey
   const guard = () => {
     if (!configured()) throw new Error('未配置语音服务：请到「设置 · 剪辑 · 语音」中配置')
   }
