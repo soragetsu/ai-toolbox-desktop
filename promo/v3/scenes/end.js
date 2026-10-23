@@ -90,6 +90,10 @@ void main() {
 
 export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {}) {
   const scale = stage.scale
+  // 分辨率无关：布局全按逻辑 1920×1080；贴图栅格密度随 scale 提高（1080p 保持 2x，2K 2.67x，4K 4x），
+  // 这样 mip 偏置做的模糊 / 辉光在逻辑像素里大小不变
+  const RK = 2 * Math.max(1, scale)
+  const MP = Math.round(512 * Math.max(1, scale) / 64) * 64   // 风车遮罩边长
   const bgF = field(false), glow = field(true)
   const ringU = { uC: { value: new THREE.Vector2(0, 0) }, uR: { value: 470 }, uW: { value: 2.2 }, uK: { value: 1 }, uSquash: { value: 1 }, uRot: { value: 0 },
     uHead: { value: 0 }, uLen: { value: 1 }, uPhase: { value: 0 }, uHot: { value: 1 },
@@ -99,7 +103,7 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
 
   // —— 文字 ——
   const dark = (sp) => { sp.u.uLight.value = 0; sp.u.uColor.value.setRGB(...WHITE); return sp }
-  const T = (text, family, weight, size, spacing = 0) => dark(textSprite(rasterText(text, { family, weight, size, spacing, k: 2 })))
+  const T = (text, family, weight, size, spacing = 0) => dark(textSprite(rasterText(text, { family, weight, size, spacing, k: RK })))
   const inkW = (sp) => sp.r.ink.x1 - sp.r.ink.x0
   // 1. 一支 AI 团队
   const L1a = T('一支', FONT_ZH, 400, 80), L1b = T('AI 团队', FONT_ZH, 400, 80)
@@ -123,7 +127,11 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
 
   // —— 两块悬浮屏 ——
   const [texL, texK] = await Promise.all([loadTexture('./scenes/end/screen-light.jpg'), loadTexture('./scenes/end/screen-ink.jpg')])
-  const scrL = uiPlane(texL), scrK = uiPlane(texK)
+  // 贴图分辨率随 tools/end-screens.js --res 变化，平面尺寸固定按 2880×1800 逻辑单位（窗口 1440×900 @2x）
+  const scrL = uiPlane({ ...texL, w: 2880, h: 1800 }), scrK = uiPlane({ ...texK, w: 2880, h: 1800 })
+  // 景深模糊是 mip 偏置（按屏幕像素算），高分辨率下补一点，保持逻辑像素里的虚化量
+  const dofK = 1 + 0.6 * Math.log2(Math.max(1, scale))
+  for (const s of [scrL, scrK]) { s.u.uDof.value *= dofK; s.u.uMaxBlur.value *= dofK }
   for (const s of [scrL, scrK]) { s.u.uRadius.value = 44; s.shadow.material.uniforms.uOpacity.value = 0.5 }
   scrL.group.scale.setScalar(0.31); scrK.group.scale.setScalar(0.47)
   scrK.u.uRim.value = 0.75
@@ -131,10 +139,10 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
   const FOC = 540 / Math.tan(15 * Math.PI / 180)    // 30° 视角下 1 单位 = 1px 的距离
 
   // —— 风车 + 字标 ——
-  const mask = await loadSvgMask('../v2/assets/mark.svg', 512)
+  const mask = await loadSvgMask('../v2/assets/mark.svg', MP)
   const mill = motionSprite(mask)
   const WM = 104
-  const wmR = rasterText('Helabogen', { family: FONT_EN, weight: 500, size: WM, spacing: -2.5 * WM / 150, k: 2 })
+  const wmR = rasterText('Helabogen', { family: FONT_EN, weight: 500, size: WM, spacing: -2.5 * WM / 150, k: RK })
   const wm = dark(textSprite(wmR))
   const cap = wmR.asc, markInk = cap * 1.32, gapM = cap * 0.46
   const textW = wmR.ink.x1 - wmR.ink.x0, total = markInk + gapM + textW
@@ -151,7 +159,7 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
 
   // —— 粒子：光点 → 小漩涡 → 风车 ——
   const r = rng(seed * 17 + 3)
-  const md = mask.canvas.getContext('2d').getImageData(0, 0, 512, 512).data
+  const md = mask.canvas.getContext('2d').getImageData(0, 0, MP, MP).data
   const mc = []
   for (let i = 0, q = 0; i < md.length; i += 4, q++) if (md[i + 3] > 140) mc.push(q)
   const start = new Float32Array(n * 3), target = new Float32Array(n * 4), rand = new Float32Array(n * 4)
@@ -162,7 +170,7 @@ export async function createEndScene(stage, { n = 10000, sub = 4, seed = 7 } = {
     start[i * 3 + 2] = E.burst - 0.02 + r() * 0.05
     const kind = r() < 0.7 ? 1 : 0
     const q = mc[Math.floor(r() * mc.length)]
-    const tx = formC.x + ((q % 512 + r()) / 512 - 0.5) * fs, ty = formC.y - ((Math.floor(q / 512) + r()) / 512 - 0.5) * fs
+    const tx = formC.x + ((q % MP + r()) / MP - 0.5) * fs, ty = formC.y - ((Math.floor(q / MP) + r()) / MP - 0.5) * fs
     const ang = (Math.atan2(ty - formC.y, tx - formC.x) / 6.2832 + 1.25) % 1        // 按角度顺序归位：像被卷进风车
     target[i * 4] = tx; target[i * 4 + 1] = ty; target[i * 4 + 3] = kind
     target[i * 4 + 2] = kind ? a0 + ang * (a1 - a0) + r() * 0.06 : lerp(70.45, 70.85, r())
