@@ -13,7 +13,7 @@ import { rng, clamp, lerp, inv, sstep, smooth, easeInOutCubic, easeInCubic, ease
 
 const SHUTTER = 1 / 60
 
-export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub = 4 } = {}) {
+export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub = 4, pageContent = null } = {}) {
   const scale = stage.scale
   const page = createPage(scale)
   // 前一镜的纸页文字
@@ -142,8 +142,9 @@ export async function createParticleScene(stage, { bg, n = 12000, seed = 11, sub
     const L = light(t)
     // 1. 整页纸翻飞离场
     if (t < P.curl[1]) {
-      bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, page.rt)
-      draw(stage, prevText.mesh, stage.ortho, page.rt)
+      // 纸面内容 = T3 开场最后一帧（pageContent 由 film.js 传入 intro.render），没有时退回 prevText
+      if (pageContent) pageContent(t, page.rt)
+      else { bg.set(t, 1); draw(stage, bg.mesh, stage.ortho, page.rt); draw(stage, prevText.mesh, stage.ortho, page.rt) }
       bg.set(t, 0); draw(stage, bg.mesh)
       // 翻页必须在 P.curl[1] 之前完整离开画面（不能翻到一半就切）：k=0.93 时纸已完全出画，最后几帧是纯黑场
       page.render(stage, (tt) => {

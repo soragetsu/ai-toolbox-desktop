@@ -11,9 +11,9 @@ export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
   await loadFonts()
   const stage = createStage(canvas, scale)
   const bg = createBg()
-  const particle = await createParticleScene(stage, { bg, n, sub })
-  const u1 = await createU1Scene(stage, { bg, hela: particle.hela })
   const intro = await createIntroScene(stage, { bg })
+  const particle = await createParticleScene(stage, { bg, n, sub, pageContent: intro.render })
+  const u1 = await createU1Scene(stage, { bg, hela: particle.hela })
   const scenes = [
     { t0: 0, t1: P.curl[0], s: intro },          // T3 开场亮场文字
     { t0: P.curl[0], t1: P.cutUI, s: particle },
