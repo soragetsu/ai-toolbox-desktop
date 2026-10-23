@@ -78,11 +78,11 @@ export class DshBridge {
     const body = JSON.parse((await readBody(req)) || '{}')
     const path = (req.url ?? '').split('?')[0]
     if (path === '/v1/chat/completions') return this.chatCompletions(body, res)
-    if (path === '/tools/invoke') return this.invokeTool(body, res, req)
+    if (path === '/tools/invoke') return this.invokeTool(body, res)
     sendJson(res, 404, { error: { message: `unknown route ${path}` } })
   }
 
-  private async invokeTool(body: { name: string; input: unknown; sessionId?: string; callId?: string }, res: ServerResponse, req?: IncomingMessage) {
+  private async invokeTool(body: { name: string; input: unknown; sessionId?: string; callId?: string }, res: ServerResponse) {
     const tool = this.tools.get(body.name)
     if (!tool) return sendJson(res, 200, { ok: false, error: `未知工具：${body.name}` })
     // 办公室 ApprovalGate：拒绝时回 { ok: false, error }（dsh 记为 isError 的 tool/result）。等待审批的时间计入 toolTimeoutMs；
@@ -99,7 +99,7 @@ export class DshBridge {
       } finally {
         res.off('close', onClose)
       }
-      if (ac.signal.aborted || req?.destroyed) return
+      if (ac.signal.aborted) return
     }
     try {
       const output = await tool.def.run(body.input ?? {}, this.ctx)

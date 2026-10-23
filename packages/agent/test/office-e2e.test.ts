@@ -11,7 +11,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { mkdtempSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { defineTool, type PluginContext, type ToolDefinition } from '@toolbox/plugin-sdk'
@@ -26,7 +26,7 @@ const textOf = (c: any): string => (typeof c === 'string' ? c : Array.isArray(c)
 
 // ───────── 假模型 ─────────
 type Req = { who: string; t0: number; t1: number; tools: string[] }
-export function fakeModel() {
+function fakeModel() {
   const log: Req[] = []
   let failedEditor = false
   let seq = 0
@@ -44,8 +44,8 @@ export function fakeModel() {
     const users = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content))
     const all = users.join('\n')
     const last = msgs[msgs.length - 1]
-    const lastUser = users[users.length - 1] ?? ''
-    if (/老板下达了一个任务，请拆成步骤/.test(lastUser) && last?.role === 'user') return { content: '好的，拆解如下：\n```json\n' + JSON.stringify(PLAN) + '\n```' }
+    // 经理拆解（dsh 还会额外请求一次会话标题，同样回拆解结果，无害）
+    if (/老板下达了一个任务，请拆成步骤/.test(all) && !msgs.some((m) => m.role === 'assistant' && /```json/.test(textOf(m.content)))) return { content: '好的，拆解如下：\n```json\n' + JSON.stringify(PLAN) + '\n```' }
     const who = /你是「文案」/.test(all) ? 'writer' : /你是「画师」/.test(all) ? 'painter' : /你是「剪辑师」/.test(all) ? 'editor' : 'butler'
     if (last?.role === 'tool') return { content: `${who} 完成：${textOf(last.content).slice(0, 80)}` }
     if (who === 'writer') return { tool: { name: 'editor__copywrite', args: { topic: '护手霜' } } }
@@ -111,6 +111,15 @@ function fakeTools(ran: string[]): ToolDefinition[] {
   ]
 }
 
+/** 版本不符的假 dsh 入口：DshAdapter.start 必然失败（模拟没装 / 装坏了） */
+function brokenDsh() {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-broken-'))
+  mkdirSync(join(dir, 'lib'))
+  writeFileSync(join(dir, 'lib', 'bin.js'), '')
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh', version: '0.0.0-broken' }))
+  return join(dir, 'lib', 'bin.js')
+}
+
 const ctx: PluginContext = { dataDir: mkdtempSync(join(tmpdir(), 'office-e2e-')), settings: {}, log: () => {}, progress: () => {}, cloud: async () => { throw new Error('不应调用云端') } }
 
 class MemoryStore implements TaskStore {
@@ -121,7 +130,7 @@ class MemoryStore implements TaskStore {
 }
 
 /** 组装宿主（与 apps/desktop/src/main/office.ts 相同的接法），跑一条任务直到 brief.ready */
-export async function runOffice(kind: 'direct' | 'dsh' | 'dsh-broken', baseURL: string) {
+async function runOffice(kind: 'direct' | 'dsh' | 'dsh-broken', baseURL: string) {
   const ran: string[] = []
   const tools = fakeTools(ran)
   const employees = buildEmployees()
@@ -136,6 +145,7 @@ export async function runOffice(kind: 'direct' | 'dsh' | 'dsh-broken', baseURL: 
   direct.gate = hostGate
   const directEngine = new DirectOfficeEngine(direct, () => tools, { onEvent: sink, guard })
   let dsh: DshAdapter | undefined
+  let dshHealthy: boolean | undefined
   let engine: any = directEngine
   if (kind !== 'direct') {
     dsh = new DshAdapter(ctx, {
@@ -143,11 +153,12 @@ export async function runOffice(kind: 'direct' | 'dsh' | 'dsh-broken', baseURL: 
       llm: { kind: 'openai', baseURL },
       model: 'fake',
       sessionTools: Object.fromEntries(employees.map((e) => [e.sessionId, e.tools])),
-      ...(kind === 'dsh-broken' ? { dshEntry: '/nonexistent/dsh/lib/bin.js', nodePath: '/nonexistent/node' } : {}),
+      ...(kind === 'dsh-broken' ? { dshEntry: brokenDsh() } : {}),
       startTimeoutMs: 60_000,
     })
     dsh.gate = hostGate
     await dsh.start(tools).catch(() => {})
+    dshHealthy = dsh.healthy
     const d = dsh
     engine = new FallbackOfficeEngine(new DshOfficeEngine(d, { onEvent: sink, guard }), directEngine, { usable: () => d.healthy, activity })
   }
@@ -166,10 +177,16 @@ export async function runOffice(kind: 'direct' | 'dsh' | 'dsh-broken', baseURL: 
   })
   await svc.init()
   const task = await svc.createTask({ goal: '山茶花护手霜上新：做一条 30 秒种草视频' })
-  await Promise.race([finished, sleep(90_000).then(() => { throw new Error('超时：' + JSON.stringify(events.map((e) => e.type))) })])
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => (timer = setTimeout(() => reject(new Error('超时：' + JSON.stringify(events.map((e) => e.type)))), 90_000)))
+  try {
+    await Promise.race([finished, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
   const final = (await svc.listTasks()).find((t) => t.id === task.id)!
   await dsh?.stop()
-  return { events, final, ran, dshHealthyAtStart: kind !== 'direct' }
+  return { events, final, ran, dshHealthy: dshHealthy }
 }
 
 function assertFlow(r: Awaited<ReturnType<typeof runOffice>>, log: Req[]) {
@@ -249,6 +266,7 @@ test('办公室 · dsh 不可用时 Direct 跑通同一条流程', async () => {
   try {
     const r = await runOffice('dsh-broken', url)
     assertFlow(r, m.log)
+    assert.equal(r.dshHealthy, false, 'dsh 应启动失败，由 Direct 跑完')
   } finally {
     await m.stop()
   }
