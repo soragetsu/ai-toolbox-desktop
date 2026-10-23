@@ -9,13 +9,17 @@
   * { margin: 0; padding: 0; }
   html, body { background: #000; overflow: hidden; }
   #gl { display: block; width: 1920px; height: 1080px; }
+  /* 界面 DOM 层（ui/ 组件）：叠在 WebGL 画布上，按逻辑 1920×1080 排版；分辨率由 deviceScaleFactor = scale 决定（矢量重绘） */
+  #ui { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; }
 </style>
+<link rel="stylesheet" href="./ui/theme.css">
 <script type="importmap">
 { "imports": { "three": "./node_modules/three/build/three.module.js" } }
 </script>
 </head>
 <body>
 <canvas id="gl"></canvas>
+<div id="ui"></div>
 <script type="module">
 // 时间完全确定：画面只由 window.__seek(t) 决定，不用 rAF / Date.now
 // 参数：?scale=0.5（快速自查用半分辨率）&n=12000（粒子数）&t=14.3（打开即定格）
@@ -23,7 +27,7 @@ import { boot } from './lib/film.js'
 const Q = new URLSearchParams(location.search)
 const scale = Number(Q.get('scale') || 1)
 const canvas = document.getElementById('gl')
-canvas.style.width = 1920 * scale + 'px'; canvas.style.height = 1080 * scale + 'px'
+// 画布 CSS 尺寸固定 1920×1080，像素缓冲 = 1920·scale；渲染时页面 deviceScaleFactor = scale（见 render.js），DOM 界面层随之矢量重绘
 window.ready = boot(canvas, { scale, n: Number(Q.get('n') || 12000), sub: Number(Q.get('sub') || 4) }).then((film) => {
   window.__seek = (t) => { film.seek(t); return t }
   if (Q.has('t')) film.seek(Number(Q.get('t')))

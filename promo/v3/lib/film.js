@@ -29,6 +29,7 @@ export async function boot(canvas, { scale = 1, n = 12000, sub = 4 } = {}) {
     r.setClearColor(0x000000, 1)
     r.clear()
     const sc = scenes.find((x) => t >= x.t0 && t < x.t1)
+    for (const x of scenes) if (x !== sc) x.s.hide?.()   // 有 DOM 层的场景（ui/ 界面）不在本帧时隐藏
     if (sc) sc.s.render(t)
     gl.finish()
   }

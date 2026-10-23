@@ -36,7 +36,7 @@ async function launch() {
 }
 
 async function openPage(browser, url) {
-  const page = await browser.newPage({ viewport: { width: Math.round(1920 * args.scale), height: Math.round(1080 * args.scale) }, deviceScaleFactor: 1 })
+  const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: args.scale })
   page.setDefaultTimeout(0)
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') console.log('  页面：' + m.text()) })
   page.on('pageerror', (e) => console.log('  页面错误：' + e.message))
@@ -46,7 +46,7 @@ async function openPage(browser, url) {
 }
 
 const shot = (page) => page.screenshot({ type: args.format, ...(args.format === 'jpeg' ? { quality: 95 } : {}), timeout: 0,
-  clip: { x: 0, y: 0, width: Math.round(1920 * args.scale), height: Math.round(1080 * args.scale) } })
+  clip: { x: 0, y: 0, width: 1920, height: 1080 } })   // CSS px；输出像素 = 1920·scale（DPR）
 
 ;(async () => {
   const { server, page: url } = await startServer()
