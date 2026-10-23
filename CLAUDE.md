@@ -45,6 +45,8 @@
 | `docs/office-p1-plan` | 办公室 P1 实施路线：`docs/OFFICE-P1-PLAN.md` | 已合并（#43） |
 | `docs/office-plan-v2` | 办公室场景方案 v2（房间式双风格：成人 Marvis 风 / 少儿星露谷式像素风）：`docs/OFFICE-PLAN.md` §0 §5 §8、`docs/OFFICE-DEMO-BRIEF.md` | 已合并（#41） |
 | `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
+| `docs/ui-calm` | UI 简约化方案（黑白、两套主题、品牌形象草案）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 进行中（PR 待合并） |
+| `feat/ui-calm` | UI 简约化实施：按 docs/UI-CALM-PLAN.md §6 分 4 步 | 未开始 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
