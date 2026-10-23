@@ -165,7 +165,7 @@ type Cue =
 
 ## 7. 简报与周报
 
-- 今日简报（精简版顶栏 / 像素版"早会"）：昨天和今天的产出、花费、待办。
+- 今日简报（场景里的墙上小黑板 + 早会，两个场景相同）：昨天和今天的产出、花费、待办。
 - 周报：按任务汇总，少儿模式下标题改成"家长周报"。数据来源都是 TaskService，不额外埋点。
 
 ## 8. 分期
@@ -174,8 +174,8 @@ type Cue =
 | --- | --- | --- | --- |
 | P0-a | dsh 摸底（§2），结论写回 DSH.md | — | `spike/dsh-latest` |
 | P0-b | `demos/office/`：两个房间式办公室场景（成人 Marvis 风等距 2.5D / 少儿星露谷式像素风）可切换，共用 OfficeState 和假事件脚本；素材用免费可商用包，附 `assets/LICENSES.md`；交接文档 [OFFICE-DEMO-BRIEF.md](OFFICE-DEMO-BRIEF.md)。第一版 `docs/office-demo`（#40）方向不对，已作废 | — | `docs/office-demo-v2` |
-| P1 | `packages/office` + TaskService + ApprovalGate + CostRouter（含本地桥直连自用模型）+ 精简版场景 | P0 | `feat/office-core`、`feat/office-studio` |
-| P2 | 像素场景：小生物 + 装饰系统 + 5 个房间 + 状态机 | P1 | `feat/office-pixel` |
+| P1 | `packages/office` + TaskService + ApprovalGate + CostRouter（含本地桥直连自用模型）+ 成人版场景（Marvis 风等距 2.5D） | P0 | `feat/office-core`、`feat/office-studio` |
+| P2 | 像素场景（星露谷式）：小屏仔像素精灵 + 配饰系统 + 6 个房间 + 状态机 | P1 | `feat/office-pixel` |
 | P3 | 少儿模式 + 家长周报 | P1 | `feat/office-kid` |
 | 独立 | 云端低成本 API 途径；云端中转联网搜索并计费 | — | 服务端 |
 | 之后 | 员工"爆款导演"：`plugins/analyze`（L0+L1）→ `plugins/clone`（L2+L3，FFmpeg 出片，ASS 逐字字幕）→ 视需要再做 HTML 动画层；详见 CLONE-PIPELINE.md（暂在仓库外） | P1 | `feat/analyze`、`feat/clone` |

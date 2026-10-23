@@ -38,7 +38,7 @@
 | `docs/office-plan-v2` | 办公室场景方案 v2（房间式双风格：成人 Marvis 风 / 少儿星露谷式像素风）：`docs/OFFICE-PLAN.md` §0 §5 §8、`docs/OFFICE-DEMO-BRIEF.md` | 进行中（PR 待合并） |
 | `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
 | `feat/office-core` | 办公室 P1 核心：`packages/office`、主进程 TaskService / ApprovalGate / CostRouter、plugin-sdk 的 `requiresApproval` / `estimate` | 未开始 |
-| `feat/office-studio` | 办公室 P1 精简版场景：`components/office/`（共用组件 + StudioScene） | 未开始 |
+| `feat/office-studio` | 办公室 P1 成人版场景（Marvis 风等距 2.5D）：`components/office/`（共用组件 + StudioScene） | 未开始 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
