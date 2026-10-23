@@ -66,11 +66,11 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
   const CAM_A = [
     CUT,
     { ...CUT, t: UI.tilt[0], scale: S0 * 0.94 },
-    { t: UI.tilt[1], at: [400, 200], to: [960, 430], z: 160, scale: 1.55, rx: 9, ry: 28, rz: -4 },
+    { t: UI.tilt[1], at: [420, 230], to: [1000, 470], z: 200, scale: 1.8, rx: 10, ry: 32, rz: -5 },
     { t: 18.6, at: [520, 420], to: [900, 540], z: 240, scale: 1.6, rx: 13, ry: 25, rz: -4 },
-    { t: 19.45, at: [700, 440], to: [1060, 560], z: 40, scale: 0.92, rx: 6, ry: 12, rz: -1.5 },
-    { t: UI.pullBack[1], at: [720, 450], to: [1150, 545], z: 0, scale: 0.64, rx: 3, ry: 5, rz: -0.5 },
-    { t: UI.cut1, at: [720, 450], to: [820, 560], z: 0, scale: 0.56, rx: 5, ry: 11, rz: -1.2 },
+    { t: 19.45, at: [700, 440], to: [1020, 560], z: 40, scale: 1.05, rx: 6, ry: 12, rz: -1.5 },
+    { t: UI.pullBack[1], at: [720, 450], to: [1130, 545], z: 0, scale: 0.78, rx: 3, ry: 5, rz: -0.5 },
+    { t: UI.cut1, at: [720, 450], to: [860, 560], z: 0, scale: 0.80, rx: 5, ry: 11, rz: -1.2 },
   ]
   // 段内缓动：拉开用 inOutCubic，其余 inOutSine
   const camA = (t) => (t < UI.tilt[1] ? M.camAt(t, CAM_A.slice(0, 3), E.inOutCubic) : M.camAt(t, CAM_A.slice(2), E.inOutSine))
@@ -80,7 +80,7 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
     win.style.setProperty('--phase', M.flowPhase(t, { base: 0.05, speed: 0.08 }))
     // 窗口淡显：只淡表面/描边/侧栏，字标始终清晰
     const a = seg(t, UI.winIn[0], UI.winIn[1] - UI.winIn[0], E.inOutSine)
-    win.style.setProperty('--surface', `rgba(255,253,249,${(0.25 + 0.75 * a).toFixed(3)})`)
+    win.style.setProperty('--surface', `rgba(255,253,249,${(0.12 + 0.88 * a).toFixed(3)})`)
     win.style.setProperty('--edge-a', (a * a).toFixed(3))
     win.style.boxShadow = a < 1 ? `0 30px 90px rgba(120,80,45,${(0.09 * a).toFixed(3)})` : ''
     rail.style.opacity = seg(t, 17.05, 0.4).toFixed(3)
@@ -115,8 +115,8 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
       const base = 960 - unitW * 2 - (unitW - unitW * 0.0) / 2 + (Math.abs(k) % 2) * unitW * 0.5 + 40
       el.style.transform = `translateX(${(base + dir * (110 + Math.abs(k) * 25) * u).toFixed(1)}px)`
       const d = Math.abs(k)
-      el.style.filter = d ? `blur(${Math.min(9, 2.2 + d * 1.6).toFixed(1)}px)` : ''
-      el.style.opacity = d ? Math.max(0.35, 0.92 - d * 0.08).toFixed(2) : '1'
+      el.style.filter = d ? `blur(${Math.min(9, 0.8 + d * 1.5).toFixed(1)}px)` : ''
+      el.style.opacity = d ? Math.max(0.5, 1 - d * 0.07).toFixed(2) : '1'
       if (d) el.style.backgroundPosition = `${((t * 260 + k * 170) % 1200).toFixed(1)}px 0`
     }
   }
@@ -132,16 +132,16 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
     const u = t - UI.cut2
     const ring = seg(t, UI.ring[0], UI.ring[1] - UI.ring[0], E.outCubic)
     const fly = seg(t, UI.fly[0], UI.fly[1] - UI.fly[0], (k) => k * k * k)
-    const R = mix(1700, 720, ring) + 1600 * fly
+    const R = mix(1700, 720, ring) + 900 * fly
     posters.forEach((el, i) => {
       const th = (i / 8) * Math.PI * 2 + 0.35 + 1.05 * u + 0.25 * (1 - ring)
       const x = R * Math.cos(th), zr = R * 0.72 * Math.sin(th)
       const y = R * 0.30 * Math.sin(th) + JIT[i] * 130
-      const z = zr + 700 * fly - 160
+      const z = zr + 1150 * fly - 160
       const near = Math.max(0, z) / 600, far = Math.max(0, -z) / 900
       const s = 0.95 + 0.15 * (i % 3)
       el.style.transform = `translate3d(${(960 + x - 75).toFixed(1)}px, ${(540 + y - 100).toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${(-Math.cos(th) * 14).toFixed(2)}deg) rotateZ(${(JIT[i] * 18).toFixed(2)}deg) scale(${s})`
-      el.style.filter = `blur(${Math.min(14, near * 9 + far * 5).toFixed(2)}px)`
+      el.style.filter = `blur(${Math.min(12, near * 5 + far * 4).toFixed(2)}px)`
       el.style.opacity = clamp(u / 0.12).toFixed(3)
     })
     // 字：三段从不同方向收进来
@@ -210,12 +210,12 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
   const lineF1 = h('div', { class: 'center' }, f1, h('span', { class: 'w' }, f2, f3)); sF.append(lineF1)
   const g = ['就能', '动', '起', '来'].map((s) => h('span', { class: 'w' }, s))
   const gFlow = g.map((el) => { const c = h('span', { class: 'flowtxt', style: { position: 'absolute', left: 0, top: 0 } }, el.textContent); el.style.position = 'relative'; el.append(c); return c })
-  const lineF2 = h('div', { class: 'center', style: { fontSize: '62px' } }, g); sF.append(lineF2)
+  const lineF2 = h('div', { class: 'center', style: { fontSize: '66px' } }, g); sF.append(lineF2)
   let gw = null
   function renderF(t) {
     // 第一句：大字 → 缩小 → 拖影甩出
     const sh = seg(t, UI.shrink, 0.1, E.inOutCubic)
-    const big = 150, small = 60
+    const big = 150, small = 66
     const fs = mix(big, small, sh) * (1 + 0.05 * seg(t, UI.cut5, 0.4, E.outCubic) * (1 - sh))
     lineF1.style.fontSize = fs.toFixed(2) + 'px'
     f2.parentNode.style.opacity = seg(t, UI.word2, 0.08, E.linear).toFixed(3)
@@ -228,7 +228,7 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
     f2.style.backgroundPosition = `${(-(t - UI.cut5) * 500 / st).toFixed(1)}px 0`
     f3.style.backgroundPosition = bp
     f3.style.transform = `translateX(${((st - 1) * fs).toFixed(1)}px)`
-    const exit = (sm ** 3) * 1500 + (st - 1) * fs * 0.5 + 60 * sm
+    const exit = (st - 1) * fs * 0.5 + 60 * sm + 1700 * seg(t, UI.smear[1] - 0.3, 0.32, (k) => k * k * k)
     lineF1.style.transform = `translate(calc(-50% - ${exit.toFixed(1)}px), -50%)`
     lineF1.style.visibility = t < UI.smear[1] ? '' : 'hidden'
     const ink = clamp(sm * 2.5)
