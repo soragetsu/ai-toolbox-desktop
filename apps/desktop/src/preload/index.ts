@@ -95,6 +95,14 @@ export interface AgentStatusInfo {
   model?: { provider: string; model: string; custom: boolean }
 }
 
+/** 高级模式组件安装进度（agent:installDshProgress） */
+export interface DshInstallProgress {
+  phase: 'manifest' | 'download' | 'verify' | 'extract' | 'done'
+  received?: number
+  total?: number
+  note: string
+}
+
 export interface DouyinPanelState {
   /** 抖音工作台是否打开 */
   open: boolean
@@ -173,8 +181,14 @@ const api = {
       ipcRenderer.on('agent:status', l)
       return () => { ipcRenderer.removeListener('agent:status', l) }
     },
-    /** 下载并安装高级模式组件（预留接口，当前返回未开放） */
-    installDsh: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('agent:installDsh'),
+    /** 下载并安装高级模式组件（清单 + sha256 校验，装到 userData/components/dsh，重启后生效）；unsupported = 当前平台暂无组件 */
+    installDsh: (): Promise<{ ok: boolean; error?: string; unsupported?: boolean; version?: string }> => ipcRenderer.invoke('agent:installDsh'),
+    /** 安装进度：phase = manifest | download | verify | extract | done */
+    onInstallProgress(cb: (p: DshInstallProgress) => void) {
+      const l = (_: unknown, p: DshInstallProgress) => cb(p)
+      ipcRenderer.on('agent:installDshProgress', l)
+      return () => { ipcRenderer.removeListener('agent:installDshProgress', l) }
+    },
   },
   update: {
     status: () => ipcRenderer.invoke('update:status'),

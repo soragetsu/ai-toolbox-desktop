@@ -17,6 +17,7 @@ import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
+import { registerDshInstallIpc } from './dsh-install'
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
@@ -192,8 +193,8 @@ const avatarOk = (p: string) => Boolean(dataDir) && isInside(dataDir, p)
 const customExperts = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk).filter((e) => !e.builtin)
 const teamOf = () => mergeExperts(userSettings?.['assistant.experts'], avatarOk)
 ipcMain.handle('agent:status', () => agentStatus())
-// TODO: 从 CDN 下载 prepare-dsh-runtime 产物（含 node.exe，目前约 1 GB，待裁剪）解压到 userData/components/dsh，校验 sha256 后提示重启
-ipcMain.handle('agent:installDsh', () => ({ ok: false, error: '高级模式组件下载暂未开放，请使用含组件的安装包或手动放置到 ' + join(app.getPath('userData'), 'components', 'dsh') }))
+// 高级模式组件按需下载（清单 + sha256 校验 + 解压到 userData/components/dsh），见 docs/DSH.md「P0 摸底结论」
+registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787')
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()

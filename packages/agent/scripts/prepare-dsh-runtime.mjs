@@ -2,7 +2,9 @@
 /**
  * 准备随安装包内置的 DeepSeek Harness 运行时（不依赖用户机器上的 npx / node）。
  *
- *   node scripts/prepare-dsh-runtime.mjs [--out <dir>] [--platform win32] [--arch x64] [--node] [--node-version 24.14.1]
+ *   node scripts/prepare-dsh-runtime.mjs [--out <dir>] [--platform win32] [--arch x64] [--node] [--node-version 24.14.1] [--pack [--pack-dir <dir>]]
+ *
+ * --pack：再打成 dsh-<版本>-<平台>-<架构>.tar.gz，并更新同目录 manifest.json（agent:installDsh 按需下载用）。
  *
  * 产物（默认 apps/desktop/resources/bin/dsh/，electron-builder 的 extraResources 会把
  * resources/bin 整体拷到 安装目录/resources/bin）：
@@ -66,5 +68,27 @@ if (flag('node')) {
     rmSync(tgz)
     chmodSync(target, 0o755)
   }
+}
+if (flag('pack')) {
+  // 打成按需下载用的 tar.gz，并把 sha256 / size 合并进同目录的 manifest.json（上传 CDN 时一起传）
+  const packDir = resolve(opt('pack-dir', join(out, '..', 'dsh-dist')))
+  mkdirSync(packDir, { recursive: true })
+  const file = `dsh-${DSH_VERSION}-${platform}-${arch}.tar.gz`
+  const tgz = join(packDir, file)
+  console.log(`[dsh] 打包 → ${tgz}`)
+  execFileSync('tar', ['-czf', tgz, '-C', out, '.'], { stdio: 'inherit' })
+  const { createHash } = await import('node:crypto')
+  const { createReadStream, statSync } = await import('node:fs')
+  const hash = createHash('sha256')
+  for await (const c of createReadStream(tgz)) hash.update(c)
+  const manifestPath = join(packDir, 'manifest.json')
+  let manifest = { version: DSH_VERSION, assets: {} }
+  if (existsSync(manifestPath)) {
+    const prev = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    if (prev.version === DSH_VERSION) manifest = prev
+  }
+  manifest.assets[`${platform}-${arch}`] = { url: file, sha256: hash.digest('hex'), size: statSync(tgz).size }
+  writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n')
+  console.log(`[dsh] manifest：${manifestPath}`, manifest.assets[`${platform}-${arch}`])
 }
 console.log('[dsh] 完成')

@@ -134,8 +134,12 @@ export function SettingsPage() {
         {s.advancedAgent && agent && !agent.dshInstalled && (
           <Notice tone="warn">
             <div className="flex items-center justify-between gap-3">
-              <span>需要下载高级模式组件（目前体积较大，约 1 GB）。未安装前将自动使用直连模式。{installMsg && <span className="ml-1 opacity-80">{installMsg}</span>}</span>
-              <Button variant="ghost" size="sm" className="shrink-0" onClick={async () => { const r = await window.toolbox.agentStatus.installDsh(); setInstallMsg(r.ok ? '安装完成，重启后生效' : r.error) }}>
+              <span>需要下载高级模式组件（下载约 200–230 MB，解压后约 1 GB）。未安装前将自动使用直连模式。{installMsg && <span className="ml-1 opacity-80">{installMsg}</span>}</span>
+              <Button variant="ghost" size="sm" className="shrink-0" onClick={async () => {
+                const off = window.toolbox.agentStatus.onInstallProgress((p) => setInstallMsg(p.note))
+                const r = await window.toolbox.agentStatus.installDsh().finally(off)
+                setInstallMsg(r.ok ? '安装完成，重启后生效' : r.error)
+              }}>
                 <Download size={14} />下载组件
               </Button>
             </div>
