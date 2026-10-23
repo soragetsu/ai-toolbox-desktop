@@ -66,7 +66,7 @@ export async function createWorkbenchScene(stage, { bg, lockup }) {
   const CAM_A = [
     CUT,
     { ...CUT, t: UI.tilt[0], scale: S0 * 0.94 },
-    { t: UI.tilt[1], at: [420, 230], to: [1000, 470], z: 200, scale: 1.8, rx: 10, ry: 32, rz: -5 },
+    { t: UI.tilt[1], at: [380, 200], to: [960, 420], z: 180, scale: 1.7, rx: 10, ry: 32, rz: -5 },
     { t: 18.6, at: [520, 420], to: [900, 540], z: 240, scale: 1.6, rx: 13, ry: 25, rz: -4 },
     { t: 19.45, at: [700, 440], to: [1020, 560], z: 40, scale: 1.05, rx: 6, ry: 12, rz: -1.5 },
     { t: UI.pullBack[1], at: [720, 450], to: [1130, 545], z: 0, scale: 0.78, rx: 3, ry: 5, rz: -0.5 },
