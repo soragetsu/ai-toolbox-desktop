@@ -48,6 +48,8 @@
 | `docs/ui-calm` | UI 简约化方案（黑白、只留浅/深两套主题、工作台重排、品牌形象草案 → 已定仓仓）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 已合并（#47）；仓仓定稿见 `docs/ui-calm-mascot-cangcang` |
 | `docs/ui-calm-mascot-cangcang` | 品牌形象定稿「仓仓」：`docs/ui-calm/mascot-cangcang/`、UI-CALM-PLAN §0 §5.0 | 已合并 |
 | `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
+| `docs/office-calm` | 办公室黑白白色工作室方案（员工改仓仓）：`docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/OFFICE-DEMO-BRIEF.md` §12 | 进行中 |
+| `feat/office-studio-calm` | 办公室成人版按 docs/OFFICE-CALM-PLAN.md 改黑白 + 仓仓：`components/office/`、`packages/office/src/employees.ts`（基于 feat/ui-calm） | 未开始 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
