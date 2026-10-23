@@ -11,6 +11,7 @@ pair() { # still 参考秒 名称
   magick "$O/compare_$3.jpg" -quality 90 "$O/compare_$3.jpg"
 }
 pair still1_home 18.5 1_home
-pair still2_image 25.5 2_image
+pair still2a_prompt 24.2 2a_prompt
+pair still2b_result 25.5 2b_result
 pair still3_team 62.5 3_team
 rm -rf "$T"

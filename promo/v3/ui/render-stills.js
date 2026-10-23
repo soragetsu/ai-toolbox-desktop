@@ -6,7 +6,7 @@ const { startServer } = require('../server.js')
 const { chromium } = require('playwright')
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i > 0 ? process.argv[i + 1] : d }
-const only = arg('only', '1,2,3').split(',').map(Number)
+const only = arg('only', '1,2a,2b,3').split(',')
 const scales = arg('scales', '1,2').split(',').map(Number)
 const outdir = path.resolve(__dirname, '..', arg('outdir', 'out/stills'))
 const tmp = path.join(outdir, '_raw'); fs.mkdirSync(tmp, { recursive: true })

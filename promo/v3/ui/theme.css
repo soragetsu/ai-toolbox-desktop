@@ -7,8 +7,8 @@
 .hb-light, .hb-ink {
   /* 品牌渐变色（与 lib/palette.js 同值） */
   --cin: #B8432B; --coral: #E0674B; --amber: #D98E2F; --slate: #7F95AD; --teal: #5E9EA0;
-  --grad-flow: linear-gradient(100deg, var(--cin) 0%, var(--coral) 18%, var(--amber) 34%, var(--coral) 48%, var(--slate) 60%, var(--teal) 66%, var(--coral) 80%, var(--cin) 100%);
-  --grad-edge: linear-gradient(115deg, rgba(224,103,75,.55), rgba(217,142,47,.35) 30%, rgba(127,149,173,.30) 60%, rgba(224,103,75,.45));
+  --grad-flow: linear-gradient(100deg, #CF4E33 0%, #EE7656 15%, #F2A443 30%, #EE7656 43%, #8DB0DC 56%, #5DB8B4 64%, #EE7656 80%, #CF4E33 100%);
+  --grad-edge: linear-gradient(115deg, rgba(238,118,86,.85), rgba(240,164,67,.55) 30%, rgba(141,176,220,.6) 60%, rgba(238,118,86,.75));
   --phase: 0;                      /* 渐变流动相位 0–1，场景按时间驱动 */
   --font-en: 'Inter', sans-serif;
   --font-zh: 'Noto Sans SC', 'Inter', sans-serif;
@@ -22,7 +22,7 @@
   --text: #45423E; --text-2: #8E8981; --text-3: #B9B3AA; --icon: #9A948B; --icon-on: #B8432B;
   --line: rgba(80,60,40,.07);
   --shadow-win: 0 2px 6px rgba(90,60,30,.035), 0 30px 90px rgba(120,80,45,.09);
-  --shadow-card: 0 1px 2px rgba(90,60,30,.035), 0 10px 30px rgba(120,80,45,.06);
+  --shadow-card: 0 1px 2px rgba(90,60,30,.035), 0 10px 30px rgba(120,80,45,.06), 0 0 22px rgba(238,118,86,.07);
   --glow: rgba(224,103,75,.22);
   --wm-color: #6E6A64;
 }
@@ -72,13 +72,13 @@
 .hb-greet .flow { background: var(--grad-flow); background-size: 160% 100%; background-position: calc(var(--phase) * 100%) 0;
   -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 300; }
 .hb-greet .l1, .hb-greet .l2 { display: block; width: fit-content; }
-.hb-greet .l1 { color: var(--text-3); }
+.hb-greet .l1 { color: var(--text-2); }
 
 /* ---------- 建议卡片 ---------- */
 .hb-cards { display: flex; gap: 16px; }
 .hb-card { position: relative; width: 223px; height: 252px; border-radius: 20px; background: var(--card); box-shadow: var(--shadow-card);
   padding: 20px 20px; box-sizing: border-box; overflow: hidden; }
-.hb-card::before { content: ''; position: absolute; inset: 0; border-radius: 20px; padding: 1px; background: var(--grad-edge); opacity: .55;
+.hb-card::before { content: ''; position: absolute; inset: 0; border-radius: 20px; padding: 1.2px; background: var(--grad-edge); opacity: .9;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude; pointer-events: none; z-index: 3; }
 .hb-card .t { position: relative; z-index: 2; font-size: 18px; font-weight: 350; line-height: 1.5; color: var(--text); letter-spacing: .02em; }
 .hb-card .thumb { position: absolute; left: 20px; right: 20px; bottom: 20px; height: 128px; }
@@ -141,3 +141,30 @@
 /* 角落说明 */
 .hb-note { position: absolute; left: 40px; bottom: 30px; font-size: 14px; font-weight: 350; color: rgba(110,104,96,.8); letter-spacing: .04em; }
 .hb-ink .hb-note, .hb-note.ink { color: rgba(170,162,150,.6); }
+
+/* ---------- 3D 模式：窗口内的卡片可以离开窗口平面（真实视差） ---------- */
+.hb-3d, .hb-3d > .clip, .hb-3d .hb-main, .hb-3d .hb-col, .hb-3d .hb-cards { transform-style: preserve-3d; }
+.hb-3d > .clip { overflow: visible; }
+.hb-3d > .clip::before { content: ''; position: absolute; inset: 0; border-radius: 22px; background: var(--surface); }
+
+/* ---------- 描边光扫：--sw 从 0 到 1，一道亮光沿描边斜扫过去（motion.sweep 驱动） ---------- */
+.hb-sweep::after { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1.6px; pointer-events: none; z-index: 4;
+  background: linear-gradient(115deg, transparent 42%, rgba(255,214,170,.0) 44%, rgba(255,236,214,1) 50%, rgba(141,176,220,.9) 53%, transparent 58%);
+  background-size: 300% 100%; background-position: calc((1 - var(--sw, -1)) * 100%) 0;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+  filter: drop-shadow(0 0 6px rgba(255,200,160,.9)); }
+.hb-sweep > .sheen { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 3; mix-blend-mode: screen;
+  background: linear-gradient(115deg, transparent 40%, rgba(255,245,235,.35) 50%, transparent 60%); background-size: 300% 100%;
+  background-position: calc((1 - var(--sw, -1)) * 100%) 0; }
+
+/* 大号输入框（特写镜头） */
+.hb-composer.xl { border-radius: 52px; font-size: 40px; line-height: 1.55; padding: 34px 170px 34px 56px; font-weight: 330; }
+.hb-composer.xl::before { border-radius: 52px; }
+.hb-composer.xl .caret { width: 2.5px; }
+.hb-composer.xl .tools { right: 30px; bottom: 26px; gap: 14px; }
+.hb-composer.xl .tools span { width: 64px; height: 64px; }
+.hb-composer.xl .tools svg { width: 30px; height: 30px; }
+
+/* 淡雾（墨主题前景） */
+.hb-fog { position: absolute; inset: 0; pointer-events: none; }
+.hb-fog span { position: absolute; border-radius: 50%; filter: blur(90px); }

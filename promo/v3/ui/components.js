@@ -78,14 +78,39 @@ export function SuggestionCards(l1) {
 }
 
 /** 输入框：text 为空时显示占位；caret=true 显示光标 */
-export const Composer = ({ text = '', placeholder = '说说你想做什么…', caret = false, style } = {}) =>
-  h('div', { class: 'hb-composer', style },
-    text ? h('span', null, text) : h('span', { class: 'ph' }, placeholder), caret ? h('span', { class: 'caret' }) : null,
+export function Composer({ text = '', placeholder = '说说你想做什么…', caret = false, xl = false, style } = {}) {
+  const txt = h('span'), ph = h('span', { class: 'ph' }, placeholder), cr = h('span', { class: 'caret' })
+  const el = h('div', { class: 'hb-composer' + (xl ? ' xl' : ''), style }, txt, ph, cr,
     h('div', { class: 'tools' }, h('span', { html: ICONS.attach }), h('span', { class: 'send', html: ICONS.send })))
+  /** 逐帧更新：setText(已打出的字, 是否显示光标) */
+  el.setText = (s, showCaret = caret) => { txt.textContent = s; ph.style.display = s ? 'none' : ''; cr.style.display = showCaret ? '' : 'none' }
+  el.setText(text, caret)
+  return el
+}
 
 /** 生成结果卡：progress 0–1（1 = 刚生成完）。未完成部分做虚化 + 扫描光带 */
-export function GenCard({ src = ASSET.A0, progress = 1, label, style } = {}) {
+export function GenCard({ src = ASSET.A0, progress = 1, grow, label, style } = {}) {
   const el = h('div', { class: 'hb-gen', style })
+  if (grow != null) {   // 「长出来」模式：整图由虚到实、由中心向外清晰起来；el.setGrow(g) 逐帧更新（g 0–1）
+    const base = h('img', { src, style: { position: 'absolute', inset: 0 } })
+    const sharp = h('img', { src, style: { position: 'absolute', inset: 0 } })
+    const glow = h('div', { class: 'veil' })
+    el.append(base, sharp, glow)
+    el.setGrow = (g) => {
+      g = Math.max(0, Math.min(1, g))
+      const e = 1 - (1 - g) ** 2
+      base.style.filter = `blur(${(1 - e) * 34}px) saturate(${0.35 + 0.65 * e}) brightness(${1.25 - 0.25 * e})`
+      base.style.transform = `scale(${1.12 - 0.12 * e})`
+      const r = e * 95, f = 18 + (1 - e) * 20
+      sharp.style.webkitMaskImage = sharp.style.maskImage = `radial-gradient(ellipse 72% 80% at 52% 48%, #000 ${Math.max(0, r - f)}%, transparent ${r + 2}%)`
+      sharp.style.transform = `scale(${1.04 - 0.04 * e})`
+      sharp.style.opacity = g <= 0 ? 0 : 1
+      glow.style.background = `radial-gradient(ellipse 80% 85% at 52% 48%, transparent ${Math.max(0, r - 6)}%, rgba(255,226,190,${0.35 * (1 - e)}) ${r + 4}%, rgba(253,250,244,${0.5 * (1 - e)}) 100%)`
+    }
+    el.setGrow(grow)
+    if (label) el.append(h('span', { class: 'label' }, label))
+    return el
+  }
   el.append(h('img', { src }))
   if (progress < 1) {
     const y = (progress * 100).toFixed(1)
@@ -124,11 +149,19 @@ export function Backdrop(theme = 'light', blobs) {
 }
 
 /** 整个应用窗口：wordmark + rail + main（children 放进 main） */
-export const Window = ({ active, children = [], style } = {}) =>
-  h('div', { class: 'hb-win', style }, h('div', { class: 'clip' }, Wordmark(), Rail({ active }), h('div', { class: 'hb-main' }, children)))
+export const Window = ({ active, children = [], style, three = false } = {}) =>
+  h('div', { class: 'hb-win' + (three ? ' hb-3d' : ''), style }, h('div', { class: 'clip' }, Wordmark(), Rail({ active }), h('div', { class: 'hb-main' }, children)))
+
+/** 墨主题淡雾 */
+export const Fog = (spots = [{ x: 700, y: 300, r: 520, a: .07 }, { x: 1500, y: 800, r: 600, a: .06 }, { x: 200, y: 900, r: 400, a: .05 }]) =>
+  h('div', { class: 'hb-fog' }, spots.map((s) => h('span', { style: { left: s.x - s.r + 'px', top: s.y - s.r + 'px', width: 2 * s.r + 'px', height: 2 * s.r + 'px',
+    background: `rgba(${s.c || '230,215,200'},${s.a})` } })))
+
+/** 给卡片加描边光扫层（配合 motion.sweep 写 --sw） */
+export function sweepable(el) { el.classList.add('hb-sweep'); el.append(h('span', { class: 'sheen' })); return el }
 
 /** 工作台主页 */
-export const HomeScreen = ({ l1, phase = 0.15 }) => Window({ style: { '--phase': phase }, children: [
+export const HomeScreen = ({ l1, phase = 0.2, three = false }) => Window({ three, style: { '--phase': phase }, children: [
   h('div', { class: 'hb-col', style: { top: '210px' } }, Greeting()),
   h('div', { class: 'hb-col', style: { top: '406px' } }, SuggestionCards(l1)),
   h('div', { class: 'hb-col', style: { bottom: '58px' } }, Composer()),

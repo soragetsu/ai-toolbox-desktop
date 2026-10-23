@@ -24,5 +24,5 @@ a = n[..., 3:4] / 255.0
 out = out * (1 - a) + n[..., :3] * a
 out += (np.random.default_rng(1).random(out.shape[:2], dtype=np.float32)[..., None] - 0.5) * 1.2   # 抖动，防色带
 tag = '3840x2160' if k >= 2 else '1920x1080'
-names = {'1': 'still1_home', '2': 'still2_image', '3': 'still3_team'}
+names = {'1': 'still1_home', '2a': 'still2a_prompt', '2b': 'still2b_result', '3': 'still3_team'}
 cv2.imwrite(f"{outdir}/{names[s]}_{tag}.jpg", np.clip(out, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 90])
