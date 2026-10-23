@@ -48,6 +48,7 @@
 | `docs/ui-calm` | UI 简约化方案（黑白、只留浅/深两套主题、工作台重排、品牌形象草案 → 已定仓仓）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 已合并（#47）；仓仓定稿见 `docs/ui-calm-mascot-cangcang` |
 | `docs/ui-calm-mascot-cangcang` | 品牌形象定稿「仓仓」：`docs/ui-calm/mascot-cangcang/`、UI-CALM-PLAN §0 §5.0 | 已合并 |
 | `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
+| `docs/ui-revamp` | UI 整体重做方案（参考 Marvis：对话优先首页 + 营销任务模板、新侧栏信息架构、五个工具页统一骨架、办公室右侧轻数据栏、仓仓状态贯穿、积分 / 审批可见）：`docs/UI-REVAMP-PLAN.md` | 进行中（待用户过目） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
