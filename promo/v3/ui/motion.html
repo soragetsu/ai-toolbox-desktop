@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Helabogen v3 · 卡片动效小样</title>
+<link rel="stylesheet" href="./theme.css">
+<style>
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+  .persp { position: absolute; inset: 0; transform-style: preserve-3d; }
+  .persp > .rig { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform-style: preserve-3d; }
+</style>
+</head>
+<body>
+<div id="stage"></div>
+<script type="module" src="./motion-demo.js"></script>
+</body>
+</html>

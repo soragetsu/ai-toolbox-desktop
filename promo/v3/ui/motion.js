@@ -1,4 +1,5 @@
 // Helabogen 界面动效：全部是 t（秒）的纯函数，不读时钟、不用 CSS transition/animation，逐帧 seek 结果完全确定。
+// 注意：在 .hb-3d 窗口里，卡片的 z 要保持在窗口平面之上（≥ 约 20px，且大于倾斜时半边下沉的量），否则会和窗口底面相交被切掉。
 // 约定「姿态」pose = { x, y, z, rx, ry, rz, s, o, blur }（px / 度 / 倍数 / 0–1 / px），用 addPose 叠加，applyPose 写到元素上。
 // API 说明见 ui/README.md「动效 API」。
 
@@ -64,7 +65,7 @@ export function camAt(t, keys, ease = E.inOutSine) {
 // ---------- 卡片动效 ----------
 /** 错落浮入：第 i 张在 t0 + i*stagger 开始，从 from 姿态（偏下、偏后、前倾、透明、虚）飞到原位 */
 export function floatIn(t, { t0 = 0, i = 0, stagger = 0.09, dur = 0.9, ease = E.outSoft,
-  from = { y: 70, z: -160, rx: 22, ry: -6, o: 0, blur: 12, s: 0.96 } } = {}) {
+  from = { y: 90, z: 50, rx: 16, ry: -5, o: 0, blur: 12, s: 0.96 } } = {}) {
   const k = seg(t, t0 + i * stagger, dur, ease)
   const ko = seg(t, t0 + i * stagger, dur * 0.55, E.outCubic)   // 透明度和模糊比位移先到位
   const p = mixPose({ ...POSE0, ...from }, POSE0, k)
@@ -72,7 +73,7 @@ export function floatIn(t, { t0 = 0, i = 0, stagger = 0.09, dur = 0.9, ease = E.
   return p
 }
 /** 悬浮微动（视差层）：按深度 depth 做缓慢、确定的漂移和轻微倾斜；depth 越大动得越多 */
-export function drift(t, { i = 0, depth = 1, amp = 8, tilt = 1.6, speed = 0.32 } = {}) {
+export function drift(t, { i = 0, depth = 1, amp = 8, tilt = 1.1, speed = 0.32 } = {}) {
   const ph = i * 1.7
   return { x: amp * depth * Math.sin(t * speed * 2 * Math.PI * 0.5 + ph), y: amp * 0.6 * depth * Math.sin(t * speed * 2 * Math.PI * 0.37 + ph * 1.3),
     rx: tilt * depth * Math.sin(t * speed * 2 * Math.PI * 0.41 + ph), ry: tilt * depth * Math.cos(t * speed * 2 * Math.PI * 0.33 + ph) }
@@ -89,7 +90,7 @@ export const setSweep = (el, v) => el.style.setProperty('--sw', v.toFixed(4))
 
 /** 近处卡片放大成焦点：focus 号卡片抬起、放大、移向 toward（相对自身的位移），其余卡片后退、变淡、变虚 */
 export function focusPull(t, { t0 = 0, dur = 0.9, i = 0, focus = 0, lift = 160, scale = 1.14, toward = [0, 0],
-  recede = -140, dim = 0.55, blur = 7, spread = 40, ease = E.inOutCubic } = {}) {
+  recede = -40, dim = 0.55, blur = 7, spread = 40, ease = E.inOutCubic } = {}) {
   const k = seg(t, t0, dur, ease)
   if (i === focus) return { x: toward[0] * k, y: toward[1] * k, z: lift * k, s: mix(1, scale, k), o: 1, blur: 0 }
   const side = Math.sign(i - focus)
@@ -146,5 +147,22 @@ export function animateCards(t, cards, opt = {}) {
     applyPose(el, p)
     if (sweepAt != null) setSweep(el, sweep(t, { t0: sweepAt, i }))
     return p
+  })
+}
+
+/** 背景光团缓慢漂移（Backdrop 返回的元素） */
+export function backdropDrift(bd, t, { amp = 60, speed = 0.05 } = {}) {
+  ;[...bd.children].forEach((b, i) => {
+    const a = t * speed * 2 * Math.PI + i * 2.1
+    b.style.transform = `translate(${amp * Math.sin(a)}px, ${amp * 0.6 * Math.cos(a * 0.8 + i)}px)`
+  })
+}
+/** 一组元素的景深：先量出焦点元素的放大率，再给每个元素加上相对模糊（叠在已有姿态模糊上）。poses 与 els 一一对应 */
+export function depthOfField(els, poses, { focus = 0, k = 9, max = 12, near = 0.6 } = {}) {
+  const mag = (el) => el.getBoundingClientRect().width / (el.offsetWidth || 1)
+  const fm = mag(els[focus])
+  els.forEach((el, i) => {
+    const b = (poses[i]?.blur || 0) + depthBlur(el, { focusMag: fm, k, max, near })
+    el.style.filter = b > 0.05 ? `blur(${b.toFixed(2)}px)` : ''
   })
 }
