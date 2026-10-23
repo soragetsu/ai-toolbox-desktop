@@ -31,6 +31,23 @@ export type AgentEvent =
 export interface AdapterChatOptions {
   /** 中止后适配器在当前工具批次执行完后结束本轮（不再请求模型） */
   signal?: AbortSignal
+  /** 会话 id（办公室员工会话 office-<id>），传给 ToolGate 找到员工和任务 */
+  sessionId?: string
+}
+
+/**
+ * 工具执行前的宿主审批（办公室 ApprovalGate 的结构化接口；本包不依赖 @toolbox/office）。
+ * DshBridge.invokeTool 与 DirectAdapter 在 tool.run 之前调用；拒绝时把 error 作为工具错误回给模型。
+ */
+export interface ToolGateRequest {
+  tool: ToolDefinition
+  input: unknown
+  sessionId?: string
+  callId?: string
+}
+export type ToolGateResult = { ok: true } | { ok: false; error: string }
+export interface ToolGate {
+  check(req: ToolGateRequest, opts?: { signal?: AbortSignal }): Promise<ToolGateResult>
 }
 export interface CoreChatOptions extends AdapterChatOptions {
   /** 本轮可用的工具（默认全部插件工具） */

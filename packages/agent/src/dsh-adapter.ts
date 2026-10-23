@@ -3,7 +3,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
-import type { AgentAdapter, AgentEvent, ChatMessage } from './core'
+import type { AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
 import { DshRpcProcess } from './dsh/rpc'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, type LlmUpstream } from './dsh/bridge'
 
@@ -48,6 +48,10 @@ export interface DshOptions {
   toolTimeoutMs?: number
   /** 首次启动 + initialize 握手超时，默认 90s */
   startTimeoutMs?: number
+  /** 办公室：固定会话 id → 允许的工具名（ToolPlugin 原名），在 toolbox-bridge 的 agent/created 里 restrict */
+  sessionTools?: Record<string, string[]>
+  /** 以此前缀开头但不在 sessionTools 里的会话不给任何工具（默认 office-） */
+  sessionToolsPrefix?: string
   env?: Record<string, string>
 }
 
@@ -73,6 +77,14 @@ export class DshAdapter implements AgentAdapter {
 
   get model() {
     return this.opts.model ?? 'deepseek-chat'
+  }
+
+  /** 办公室审批：本地桥 /tools/invoke 在 tool.run 之前调用 */
+  set gate(g: ToolGate | undefined) {
+    this.bridge.gate = g
+  }
+  get gate() {
+    return this.bridge.gate
   }
 
   /** 进程意外退出时通知（AgentCore 据此降级） */
@@ -119,6 +131,12 @@ export class DshAdapter implements AgentAdapter {
       maxTokens: this.opts.maxTokens ?? 8192,
       toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
       builtinTools: this.opts.builtinTools ?? false,
+      ...(this.opts.sessionTools
+        ? {
+            restrict: Object.fromEntries(Object.entries(this.opts.sessionTools).map(([sid, names]) => [sid, names.map(toWireName)])),
+            restrictPrefix: this.opts.sessionToolsPrefix ?? 'office-',
+          }
+        : {}),
     })
     writeFileSync(patchPath, '# 由 @toolbox/agent 自动生成，每次启动覆盖\n' + JSON.stringify(patch, null, 2) + '\n')
 
@@ -207,7 +225,6 @@ export class DshAdapter implements AgentAdapter {
   }
 
   private async runTurn(messages: ChatMessage[], onEvent: (e: AgentEvent) => void) {
-    const rpc = this.rpc!
     const users = messages.filter((m) => m.role === 'user').map((m) => m.content)
     if (!users.length) throw new Error('没有用户消息')
     const prevKey = JSON.stringify(users.slice(0, -1))
@@ -219,21 +236,48 @@ export class DshAdapter implements AgentAdapter {
     }
     this.sessions.delete(prevKey)
     this.sessions.set(JSON.stringify(users), sessionId)
+    try {
+      await this.turn(sessionId, text, onEvent)
+    } catch (e) {
+      this.sessions.delete(JSON.stringify(users))
+      throw e
+    }
+  }
 
+  /**
+   * 办公室：对固定会话（office-<员工>）发一条提示，等会话空闲后返回本轮最后一条助手文本。
+   * 工具子集由 sessionTools 决定；dsh 没有 cancel，signal 中止只是不再等待（工具调用由 ToolGate 拒绝）。
+   */
+  async promptSession(sessionId: string, text: string, onEvent: (e: AgentEvent) => void = () => {}, signal?: AbortSignal) {
+    await this.starting?.catch(() => {})
+    if (!this.rpc?.alive) {
+      await this.teardown()
+      await this.start(this.tools)
+    }
+    return this.turn(sessionId, text, onEvent, signal)
+  }
+
+  private async turn(sessionId: string, text: string, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {
+    const rpc = this.rpc!
     const callNames = new Map<string, string>()
     let failure: string | undefined
+    let last = ''
     const off = rpc.onNotification((method, params) => {
       if (method !== 'session.event' || params?.sessionId !== sessionId) return
       const ev = params.event
       switch (ev?.type) {
         case 'assistant/message': {
-          for (const b of ev.data?.message?.content ?? []) if (b.type === 'text' && b.text) onEvent({ type: 'text', delta: b.text })
+          const t = (ev.data?.message?.content ?? []).filter((b: any) => b.type === 'text' && b.text).map((b: any) => b.text).join('')
+          if (t) {
+            last = t
+            onEvent({ type: 'text', delta: t })
+          }
           break
         }
         case 'tool/call': {
           const name = this.bridge.originalName(ev.data.name)
           callNames.set(ev.data.callId, name)
-          onEvent({ type: 'tool_call', name, input: safeParse(ev.data.arguments) })
+          onEvent({ type: 'tool_call', id: ev.data.callId, name, input: safeParse(ev.data.arguments) })
           break
         }
         case 'tool/result': {
@@ -241,7 +285,7 @@ export class DshAdapter implements AgentAdapter {
           const name = callNames.get(m.toolCallId) ?? 'unknown'
           const raw = (m.content ?? []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('')
           const output = safeParse(raw)
-          onEvent({ type: 'tool_result', name, output: m.isError ? { error: raw } : output })
+          onEvent({ type: 'tool_result', id: m.toolCallId, name, output: m.isError ? { error: raw } : output, error: Boolean(m.isError) })
           break
         }
         case 'turn/end': {
@@ -254,14 +298,16 @@ export class DshAdapter implements AgentAdapter {
     try {
       await rpc.request('session/prompt', { sessionId, contentBlocks: [{ type: 'text', text }] }, 30_000)
       // session/wait 在会话空闲后返回；协议保证之前的通知先于响应到达
-      await rpc.request('session/wait', { sessionId })
+      const wait = rpc.request('session/wait', { sessionId })
+      if (signal) {
+        if (signal.aborted) throw new Error('已取消')
+        await Promise.race([wait, new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('已取消')), { once: true }))])
+      } else await wait
     } finally {
       off()
     }
-    if (failure) {
-      this.sessions.delete(JSON.stringify(users))
-      throw new Error(failure)
-    }
+    if (failure) throw new Error(failure)
+    return { text: last }
   }
 }
 

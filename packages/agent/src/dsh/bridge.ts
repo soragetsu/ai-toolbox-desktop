@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
+import type { ToolGate } from '../core'
 
 /**
  * 宿主侧本地桥（只监听 127.0.0.1、随机端口、随机口令）：
@@ -31,6 +32,8 @@ export class DshBridge {
   private server?: Server
   private tools = new Map<string, BridgeTool>()
   port = 0
+  /** 办公室审批：tool.def.run 之前调用（未设置时直接执行） */
+  gate?: ToolGate
 
   constructor(private ctx: PluginContext, private upstream: LlmUpstream) {}
 
@@ -82,8 +85,22 @@ export class DshBridge {
   private async invokeTool(body: { name: string; input: unknown; sessionId?: string; callId?: string }, res: ServerResponse) {
     const tool = this.tools.get(body.name)
     if (!tool) return sendJson(res, 200, { ok: false, error: `未知工具：${body.name}` })
-    // 办公室 ApprovalGate 的 dsh 侧插入点：在这里 await gate.check({ tool: tool.def, input, sessionId, callId })，
-    // 拒绝时回 { ok: false, error }（dsh 记为 isError 的 tool/result）。等待审批的时间计入 toolTimeoutMs。
+    // 办公室 ApprovalGate：拒绝时回 { ok: false, error }（dsh 记为 isError 的 tool/result）。等待审批的时间计入 toolTimeoutMs；
+    // dsh 侧取消（exec.signal 中断 fetch）→ 连接关闭 → 撤掉待批项
+    if (this.gate) {
+      const ac = new AbortController()
+      const onClose = () => !res.writableEnded && ac.abort()
+      res.on('close', onClose)
+      try {
+        const verdict = await this.gate.check({ tool: tool.def, input: body.input ?? {}, sessionId: body.sessionId, callId: body.callId }, { signal: ac.signal })
+        if (!verdict.ok) return sendJson(res, 200, { ok: false, error: verdict.error })
+      } catch (e: any) {
+        return sendJson(res, 200, { ok: false, error: String(e?.message ?? e) })
+      } finally {
+        res.off('close', onClose)
+      }
+      if (ac.signal.aborted) return
+    }
     try {
       const output = await tool.def.run(body.input ?? {}, this.ctx)
       sendJson(res, 200, { ok: true, output: toJson(output) })
@@ -181,6 +198,21 @@ export const name = 'toolbox-bridge'
 export const inject = ['tools']
 const MAX_TEXT = 20000
 export function apply(ctx, config) {
+  // 办公室：按员工会话限制工具子集（restrict 的名字必须是已注册的工具，未知名字会抛错，先过滤）
+  if (config.restrict) {
+    const known = new Set(config.tools.map((t) => t.name))
+    ctx.on('agent/created', ({ agent }) => {
+      const sid = String(agent.session?.id ?? agent.id)
+      let allow = config.restrict[sid]
+      if (!allow && config.restrictPrefix && sid.startsWith(config.restrictPrefix)) allow = []
+      if (!allow) return
+      try {
+        agent.ctx.tools.restrict({ allow: allow.filter((n) => known.has(n)) })
+      } catch (e) {
+        console.error('[toolbox-bridge] restrict 失败', sid, e && e.message)
+      }
+    })
+  }
   for (const t of config.tools) {
     ctx.tools.register({
       name: t.name,
@@ -223,6 +255,10 @@ export interface PatchOptions {
   toolTimeoutMs: number
   /** 保留 dsh 自带的 bash / 文件 / 工作目录工具（默认关闭：桌面营销工具不需要让模型操作 shell） */
   builtinTools: boolean
+  /** 按会话限制工具：sessionId → 允许的线上名（办公室员工） */
+  restrict?: Record<string, string[]>
+  /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
+  restrictPrefix?: string
 }
 
 export const DSH_PROVIDER = 'toolbox'
@@ -257,6 +293,7 @@ export function buildPatch(o: PatchOptions) {
             url: o.bridgeUrl,
             timeoutMs: o.toolTimeoutMs,
             tools: o.tools.map((t) => ({ name: t.wireName, description: t.def.description, parameters: t.def.parameters })),
+            ...(o.restrict ? { restrict: o.restrict, restrictPrefix: o.restrictPrefix } : {}),
           },
         },
       ],

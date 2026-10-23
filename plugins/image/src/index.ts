@@ -1,4 +1,4 @@
-import { definePlugin, defineTool, type PluginContext } from '@toolbox/plugin-sdk'
+import { definePlugin, defineTool, quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import { ComfyClient } from './comfy'
 import { WORKFLOWS, randomSeed, type WorkflowId } from './workflows'
 import { listAssets } from './assets'
@@ -45,6 +45,8 @@ export default definePlugin({
   tools: [
     defineTool<GenInput, { images: string[]; seed: number }>({
       name: 'image.generate',
+      requiresApproval: true,
+      estimate: (i, route) => quoteCalls('image.generate', route, Math.max(1, Math.min(8, Math.round(i?.count ?? 1))), '按张'),
       description: '根据提示词生成图片（默认 grsai 云端模型，按张扣积分），返回本地图片路径列表。提示词建议包含主体、场景、风格、光线、构图；可传参考图做图生图 / 改图。',
       parameters: {
         type: 'object',

@@ -1,0 +1,200 @@
+import type { ToolDefinition } from '@toolbox/plugin-sdk'
+import type { Employee, OfficeEngine } from '@toolbox/office'
+import type { AgentEvent, ChatMessage, ToolGate, ToolGateRequest } from '../core'
+import type { DirectAdapter } from '../direct-adapter'
+import type { DshAdapter } from '../dsh-adapter'
+
+/**
+ * 办公室员工会话的引擎（packages/office 的 OfficeEngine）：
+ * - DshOfficeEngine：同一个 dsh 进程里每个员工一个固定会话 office-<id>，工具子集由 toolbox-bridge 在 agent/created 里 restrict；
+ * - DirectOfficeEngine：DirectAdapter + 每个会话自己的历史，工具按员工注册表过滤；
+ * - FallbackOfficeEngine：首选 dsh，不可用时 Direct 兜底（dsh 没装 / 下载失败 / mac）。
+ * 人设由 TaskService 拼在员工第一次被派活的提示最前面，这里不再加。
+ */
+
+/** 引擎事件回调：原样转给 TaskService.onAgentEvent（映射成操作窗口日志、成功的工具调用记一次 spend） */
+export type SessionEventSink = (sessionId: string, ev: AgentEvent) => void
+
+/**
+ * 已结束（取消）的会话：dsh 没有 cancel，旧回合可能还会继续调工具，统一在审批前拒掉。
+ * 下一次 prompt 同一会话时解除。
+ */
+export class SessionGuard {
+  private ended = new Set<string>()
+  end(sessionId: string) {
+    this.ended.add(sessionId)
+  }
+  open(sessionId: string) {
+    this.ended.delete(sessionId)
+  }
+  isEnded(sessionId?: string) {
+    return !!sessionId && this.ended.has(sessionId)
+  }
+  /** 包一层宿主 gate：已结束会话的工具调用直接拒绝，其余交给 inner（没有 inner 时放行） */
+  wrap(inner?: ToolGate): ToolGate {
+    return {
+      check: async (req: ToolGateRequest, opts) => {
+        if (this.isEnded(req.sessionId)) return { ok: false, error: '任务已取消，不再执行工具' }
+        return inner ? inner.check(req, opts) : { ok: true }
+      },
+    }
+  }
+}
+
+/** 员工允许的工具（过滤成已注册的） */
+export const toolsFor = (employee: Pick<Employee, 'tools'>, registered: ToolDefinition[]) => {
+  const allow = new Set(employee.tools)
+  return registered.filter((t) => allow.has(t.name))
+}
+
+type PromptReq = Parameters<OfficeEngine['prompt']>[0]
+
+export class DirectOfficeEngine implements OfficeEngine {
+  readonly id = 'direct'
+  private histories = new Map<string, ChatMessage[]>()
+  private running = new Map<string, Set<AbortController>>()
+
+  constructor(
+    private adapter: DirectAdapter,
+    private tools: () => ToolDefinition[],
+    private opts: { onEvent?: SessionEventSink; guard?: SessionGuard } = {},
+  ) {}
+
+  async prompt({ sessionId, employee, text, signal }: PromptReq) {
+    this.opts.guard?.open(sessionId)
+    const ac = new AbortController()
+    const onAbort = () => ac.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const set = this.running.get(sessionId) ?? new Set()
+    set.add(ac)
+    this.running.set(sessionId, set)
+    const history = this.histories.get(sessionId) ?? []
+    const messages: ChatMessage[] = [...history, { role: 'user', content: text }]
+    let cur = ''
+    let error: string | undefined
+    try {
+      await this.adapter.chat(
+        messages,
+        toolsFor(employee, this.tools()),
+        (ev) => {
+          if (ev.type === 'text') cur += ev.delta
+          else if (ev.type === 'tool_call') cur = ''
+          else if (ev.type === 'error') error = ev.message
+          if (ev.type !== 'done') this.opts.onEvent?.(sessionId, ev)
+        },
+        { signal: ac.signal, sessionId },
+      )
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      set.delete(ac)
+    }
+    if (ac.signal.aborted) throw new Error('已取消')
+    if (error) {
+      // 失败的提示也留在会话里（与 dsh 会话一致）：人设只在第一条提示里，重试时模型仍要看得到
+      this.histories.set(sessionId, messages)
+      throw new Error(error)
+    }
+    // 只保留文本往来作为会话上下文（工具往返已体现在助手的总结里）
+    this.histories.set(sessionId, [...messages, { role: 'assistant', content: cur }])
+    return { text: cur }
+  }
+
+  async endSession(sessionId: string) {
+    this.opts.guard?.end(sessionId)
+    for (const ac of this.running.get(sessionId) ?? []) ac.abort()
+    this.running.delete(sessionId)
+    this.histories.delete(sessionId)
+  }
+}
+
+export class DshOfficeEngine implements OfficeEngine {
+  readonly id = 'dsh'
+  private running = new Map<string, Set<AbortController>>()
+
+  constructor(private dsh: Pick<DshAdapter, 'promptSession'>, private opts: { onEvent?: SessionEventSink; guard?: SessionGuard } = {}) {}
+
+  async prompt({ sessionId, text, signal }: PromptReq) {
+    this.opts.guard?.open(sessionId)
+    const ac = new AbortController()
+    const onAbort = () => ac.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    const set = this.running.get(sessionId) ?? new Set()
+    set.add(ac)
+    this.running.set(sessionId, set)
+    try {
+      return await this.dsh.promptSession(sessionId, text, (ev) => ev.type !== 'done' && this.opts.onEvent?.(sessionId, ev), ac.signal)
+    } finally {
+      signal?.removeEventListener('abort', onAbort)
+      set.delete(ac)
+    }
+  }
+
+  /** dsh 没有 cancel：不再等待本回合，之后该会话的工具调用由 SessionGuard 拒绝 */
+  async endSession(sessionId: string) {
+    this.opts.guard?.end(sessionId)
+    for (const ac of this.running.get(sessionId) ?? []) ac.abort()
+    this.running.delete(sessionId)
+  }
+}
+
+/**
+ * 记录各会话的工具调用次数，供 FallbackOfficeEngine 判断“本轮是否已经执行过工具”。
+ * 用 sink 包住给引擎的事件回调即可。
+ */
+export class ToolActivity {
+  private counts = new Map<string, number>()
+  sink(inner?: SessionEventSink): SessionEventSink {
+    return (sessionId, ev) => {
+      if (ev.type === 'tool_result') this.counts.set(sessionId, (this.counts.get(sessionId) ?? 0) + 1)
+      inner?.(sessionId, ev)
+    }
+  }
+  /** 返回一个函数：从现在起该会话是否执行过工具 */
+  since(sessionId: string) {
+    const n0 = this.counts.get(sessionId) ?? 0
+    return () => (this.counts.get(sessionId) ?? 0) > n0
+  }
+}
+
+export interface FallbackOptions {
+  /** 首选引擎当前是否可用（例如 dsh 进程健康、AgentCore 没降级）；返回 false 时直接走兜底 */
+  usable: () => boolean
+  /** 首选引擎出错且之后变得不可用（进程退出等）时调用，宿主据此记录降级 */
+  onFailure?: (reason: string) => void
+  log?: (...a: unknown[]) => void
+  /** 首选引擎的事件经 activity.sink 包过时，出错后据此决定能否用兜底重跑 */
+  activity?: ToolActivity
+}
+
+/**
+ * 首选 + 兜底：首选不可用时直接用兜底。首选本轮出错时：
+ * - 首选仍可用（普通的模型 / 会话错误）→ 原样抛出，交给 TaskService 的自动重试；
+ * - 首选已不可用（dsh 进程退出等）→ 降级；本轮还没执行过工具就用兜底重跑，执行过就只报错，避免重复扣费 / 重复生成。
+ */
+export class FallbackOfficeEngine implements OfficeEngine {
+  constructor(private primary: OfficeEngine, private fallback: OfficeEngine, private opts: FallbackOptions) {}
+
+  get active() {
+    return this.opts.usable() ? 'primary' : 'fallback'
+  }
+
+  async prompt(req: PromptReq) {
+    if (!this.opts.usable()) return this.fallback.prompt(req)
+    const touched = this.opts.activity?.since(req.sessionId) ?? (() => false)
+    try {
+      return await this.primary.prompt(req)
+    } catch (e: any) {
+      if (req.signal?.aborted) throw e
+      if (this.opts.usable()) throw e
+      const reason = String(e?.message ?? e)
+      this.opts.log?.('[office] 首选引擎不可用，改用兜底：', reason)
+      this.opts.onFailure?.(reason)
+      if (touched()) throw e
+      return this.fallback.prompt(req)
+    }
+  }
+
+  async endSession(sessionId: string) {
+    await Promise.all([this.primary.endSession(sessionId).catch(() => {}), this.fallback.endSession(sessionId).catch(() => {})])
+  }
+}

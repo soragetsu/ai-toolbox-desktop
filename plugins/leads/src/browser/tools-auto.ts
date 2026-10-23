@@ -220,6 +220,8 @@ export const autoTools: ToolDefinition[] = [
   }),
   defineTool<{ ids?: string[]; all?: boolean }, { confirmed: string[]; skipped: { id: string; reason: string }[] }>({
     name: 'leads.auto.confirm',
+    // 对外发送：办公室里先等老板审批
+    requiresApproval: true,
     description: '确认发送待发队列中的条目（单条或全选），确认后按固定间隔逐条在内置浏览器里填入并发送。必须先把这些内容逐条展示给用户并得到用户明确确认后才能调用。',
     parameters: { type: 'object', properties: { ids: { type: 'array', items: { type: 'string' } }, all: { type: 'boolean' } } },
     async run(i, ctx) {
