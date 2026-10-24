@@ -94,6 +94,14 @@ export const EXPERTS = [
   { id:'tuo', name:'阿拓', role:'获客顾问', prop:'放大镜', svg:(c,t)=> body(c,t,{paws:'none', look:[4,-1]})
      + `<path d="M148 146L158 129" stroke="${c.p2}" stroke-width="8" stroke-linecap="round"/><circle cx="166" cy="116" r="14" fill="${c.p3}" stroke="${c.p1}" stroke-width="6"/>`
      + `<ellipse cx="89" cy="125" rx="8.5" ry="7.5" fill="${c.ink}"/><ellipse cx="150" cy="144" rx="8.5" ry="7.5" fill="${c.ink}"/>` },
+  { id:'dao', name:'阿导', role:'爆款导演', prop:'扩音器', svg:(c,t)=> body(c,t,{paws:'none', look:[4,-2]})
+     + `<path d="M150 88Q158 104 150 122M160 80Q172 104 160 130" fill="none" stroke="${c.p1}" stroke-width="4" stroke-linecap="round" transform="translate(16 -6)"/>`
+     + `<path d="M118 116L156 98Q163 112 157 128L118 124Z" fill="${c.p1}"/><ellipse cx="157" cy="113" rx="5.5" ry="15.5" fill="${c.p2}" transform="rotate(-8 157 113)"/><rect x="110" y="114" width="10" height="12" rx="3" fill="${c.p2}"/><path d="M126 124l-2 14" stroke="${c.p2}" stroke-width="6" stroke-linecap="round"/>`
+     + `<ellipse cx="89" cy="125" rx="8.5" ry="7.5" fill="${c.ink}"/><ellipse cx="124" cy="138" rx="8.5" ry="7.5" fill="${c.ink}"/>` },
+  { id:'wen', name:'小文', role:'文案', prop:'圆框眼镜 + 铅笔', svg:(c,t)=> body(c,t,{paws:'none'})
+     + `<g fill="none" stroke="${c.p2}" stroke-width="4"><circle cx="82" cy="97" r="16.5"/><circle cx="118" cy="97" r="16.5"/><path d="M98.5 95Q100 92 101.5 95" stroke-linecap="round"/><path d="M65.5 95L52 91M134.5 95L148 91" stroke-linecap="round"/></g>`
+     + `<g transform="translate(4 -10) rotate(28 124 136)"><rect x="120" y="96" width="8" height="42" rx="1.5" fill="${c.p1}"/><rect x="120" y="96" width="8" height="7" rx="2" fill="${c.p2}"/><path d="M120 138L124 149L128 138Z" fill="${c.p3}" stroke="${c.p2}" stroke-width="1.5" stroke-linejoin="round"/><circle cx="124" cy="147" r="1.6" fill="${c.p2}"/></g>`
+     + `<ellipse cx="89" cy="125" rx="8.5" ry="7.5" fill="${c.ink}"/><ellipse cx="122" cy="122" rx="8.5" ry="7.5" fill="${c.ink}"/>` },
 ]
 
 export const wrap = (inner, vb='0 0 200 200', w, h) =>
