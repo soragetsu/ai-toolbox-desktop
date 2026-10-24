@@ -1,5 +1,7 @@
 import { File, FileText, Film, Image as ImageIcon, Music } from 'lucide-react'
 import clsx from 'clsx'
+import { motion } from 'framer-motion'
+import { EASE } from '../../lib/motion'
 import type { OutputRef, Step } from '@toolbox/office'
 import { assetUrl } from '../AssetPreview'
 import { Windmill } from '../ui/Windmill'
@@ -21,7 +23,7 @@ export function OutputStrip({ outputs, running, size = 124, max = 6, onOpenImage
       {running && <div style={{ width: size, height: size }} className="flex flex-col items-center justify-center gap-2.5 rounded-[var(--r-md)] bg-[var(--bg-sunken)] text-[12px] tabular-nums text-[var(--ink-2)]" data-testid="output-generating">
         <Windmill size={24} spinning className="text-[var(--ink-3)]" label="生成中" />
         <span>生成中 {Math.round(running.progress)}%</span>
-        <span className="h-[3px] w-[60%] overflow-hidden rounded-full bg-[var(--bg-hover)]"><i className="block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(4, Math.min(100, running.progress))}%` }} /></span>
+        <span className="h-[3px] w-[60%] overflow-hidden rounded-full bg-[var(--bg-hover)]"><i className="execution-progress block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(4, Math.min(100, running.progress))}%` }} /></span>
       </div>}
       {more > 0 && <div style={{ width: size / 2, height: size }} className="grid place-items-center rounded-[var(--r-md)] bg-[var(--bg-sunken)] text-[12px] tabular-nums text-[var(--ink-3)]">+{more}</div>}
     </div>
@@ -32,7 +34,7 @@ export function OutputThumb({ output, size, onClick }: { output: OutputRef; size
   const Icon = ICONS[output.kind]
   const style = size === 'fill' ? undefined : { width: size, height: size }
   return (
-    <button type="button" onClick={onClick} disabled={!onClick} title={output.name} style={style} data-testid="execution-output"
+    <motion.button initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }} type="button" onClick={onClick} disabled={!onClick} title={output.name} style={style} data-testid="execution-output"
       className={clsx('group relative grid min-w-0 shrink-0 overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-card)] text-left shadow-[var(--shadow-card)] disabled:cursor-default', size === 'fill' && 'aspect-[4/3] w-full')}>
       {output.kind === 'image' && output.ref
         ? <img src={assetUrl(output.ref)} alt={output.name} className="h-full w-full object-cover" />
@@ -40,6 +42,6 @@ export function OutputThumb({ output, size, onClick }: { output: OutputRef; size
             <Icon size={20} strokeWidth={1.4} />
             <span className="line-clamp-2 w-full text-center text-[11px] leading-[1.35] text-[var(--ink-2)]">{output.name}</span>
           </span>}
-    </button>
+    </motion.button>
   )
 }

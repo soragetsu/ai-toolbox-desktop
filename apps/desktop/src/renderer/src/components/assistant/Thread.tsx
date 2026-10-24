@@ -18,7 +18,7 @@ type Props = {
   renderTask?(taskId: string): React.ReactNode
 }
 
-const enter = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.36, ease: EASE } }
+const enter = { initial: { opacity: 0, y: 4 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.18, ease: EASE } }
 
 /** 一段会话的消息流：用户胶囊、专家正文（无气泡）、加入提示、交接卡片 */
 export function Thread({ items, experts, working, onOpenImage, onForward, renderTask }: Props) {
@@ -113,7 +113,7 @@ function ExpertMsg({ item, expert, isNew, fly, working, onOpenImage, onForward }
 function Typing() {
   return (
     <div className="ml-9 inline-flex w-fit gap-1 rounded-full bg-fg/[0.06] px-3.5 py-3">
-      {[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-sub-2" style={{ animationDelay: `${i * 120}ms` }} />)}
+      {[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-full bg-sub-2" />)}
     </div>
   )
 }

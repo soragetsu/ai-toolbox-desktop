@@ -85,10 +85,11 @@ export function Sidebar({ current, onChange, onChat, busy, recentChats, activeCh
             <Clock3 size={16} strokeWidth={1.6} className="text-[var(--ink-3)]" /><span>自动任务</span>
             {autoOpen ? <ChevronDown size={14} className="ml-auto text-[var(--ink-3)]" /> : <ChevronRight size={14} className="ml-auto text-[var(--ink-3)]" />}
           </button>
-          {autoOpen && <div className="mb-1 ml-[26px] flex flex-col border-l border-[var(--divider)] pl-2 text-[13px]">
+          <AnimatePresence initial={false}>{autoOpen && <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.15 }}
+            className="mb-1 ml-[26px] flex flex-col border-l border-[var(--divider)] pl-2 text-[13px]">
             <button className="rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-2)] hover:bg-[var(--bg-hover)]" onClick={() => onChange('leads')}>获客巡检</button>
             <button className="rounded-lg px-2.5 py-1.5 text-left text-[var(--ink-2)] hover:bg-[var(--bg-hover)]" onClick={() => onChange('service')}>客服托管</button>
-          </div>}
+          </motion.div>}</AnimatePresence>
         </div>
         <SectionTitle>专业模式</SectionTitle>
         <div className="flex flex-col gap-0.5">
@@ -159,8 +160,8 @@ function SearchPalette({ tasks, chats, onClose, onGo, onChat }: {
   const assetResults = assets.filter((a) => match(a.meta?.prompt ?? a.name)).slice(0, 4)
   const leadResults = leads.filter((l) => match(`${l.user} ${l.text}`)).slice(0, 4)
   const empty = needle && !pageResults.length && !taskResults.length && !chatResults.length && !assetResults.length && !leadResults.length
-  return createPortal(<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[70] flex items-start justify-center bg-black/20 px-6 pt-[12vh]" onClick={onClose}>
-    <motion.div initial={{ opacity: 0, y: -8, scale: .98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4 }} className="max-h-[70vh] w-full max-w-[620px] overflow-hidden rounded-[18px] bg-[var(--bg-card)] shadow-[var(--shadow-raise)]" onClick={(e) => e.stopPropagation()} data-testid="search-palette">
+  return createPortal(<motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="fixed inset-0 z-[70] flex items-start justify-center bg-black/20 px-6 pt-[12vh]" onClick={onClose}>
+    <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16 }} className="max-h-[70vh] w-full max-w-[620px] overflow-hidden rounded-[18px] bg-[var(--bg-card)] shadow-[var(--shadow-raise)]" onClick={(e) => e.stopPropagation()} data-testid="search-palette">
       <div className="flex h-14 items-center gap-3 border-b border-[var(--divider)] px-4"><Search size={18} className="text-[var(--ink-3)]" /><input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索对话、素材、线索、功能" className="min-w-0 flex-1 bg-transparent text-[15px] text-ink outline-none" /><button onClick={onClose} aria-label="关闭搜索" className="text-[var(--ink-3)]"><X size={17} /></button></div>
       <div className="max-h-[calc(70vh-56px)] overflow-y-auto p-2">
         {pageResults.length > 0 && <SearchGroup title="功能">{pageResults.map((p) => <SearchRow key={p.id} icon={p.icon} title={p.label} onClick={() => onGo(p.id)} />)}</SearchGroup>}
