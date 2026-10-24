@@ -27,7 +27,12 @@ export interface Item {
   tint?: Tone
 }
 
-export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: number; x1: number; y1: number; floor: 'wood' | 'oak' | 'carpet' | 'tile'; plaque?: { axis: 'x' | 'y'; gx: number; gy: number } }
+export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: number; x1: number; y1: number; floor: 'wood' | 'oak' | 'carpet' | 'tile'; plaque?: Plaque }
+/**
+ * 房间牌：贴在隔断玻璃上沿、朝工作区（+gy / +gx）那一面，紧挨门框，不跨门洞、不压家具。
+ * line = 墙所在的 gy（axis='x'）或 gx（axis='y'）；from = 牌子贴门框的那一端；dir = 牌子从门框往哪边伸（世界坐标 +1 / -1）。
+ */
+export interface Plaque { axis: 'x' | 'y'; line: number; from: number; dir: 1 | -1 }
 export interface Wall { x0: number; y0: number; x1: number; y1: number; h: number; kind: 'outer' | 'glass' | 'low'; windows?: [number, number][] }
 
 export const BUILDING = { x0: 0, y0: 0, x1: 16, y1: 13 }
@@ -35,10 +40,10 @@ export const BUILDING = { x0: 0, y0: 0, x1: 16, y1: 13 }
 export const WORLD = { x0: -4, y0: -4, x1: 20, y1: 17 }
 
 export const ROOMS: Room[] = [
-  { id: 'meeting', name: '会议室', x0: 0, y0: 0, x1: 7, y1: 5, floor: 'carpet', plaque: { axis: 'x', gx: 5.75, gy: 5 } },
-  { id: 'pantry', name: '茶水间', x0: 7, y0: 0, x1: 11.5, y1: 5, floor: 'tile', plaque: { axis: 'x', gx: 9.85, gy: 5 } },
-  { id: 'gallery', name: '成果墙', x0: 11.5, y0: 0, x1: 16, y1: 5, floor: 'oak', plaque: { axis: 'x', gx: 14.25, gy: 5 } },
-  { id: 'boss', name: '老板室', x0: 0, y0: 5, x1: 5, y1: 13, floor: 'oak', plaque: { axis: 'y', gx: 5, gy: 7.9 } },
+  { id: 'meeting', name: '会议室', x0: 0, y0: 0, x1: 7, y1: 5, floor: 'carpet', plaque: { axis: 'x', line: 5, from: 6.85, dir: 1 } },
+  { id: 'pantry', name: '茶水间', x0: 7, y0: 0, x1: 11.5, y1: 5, floor: 'tile', plaque: { axis: 'x', line: 5, from: 9.85, dir: 1 } },
+  { id: 'gallery', name: '成果墙', x0: 11.5, y0: 0, x1: 16, y1: 5, floor: 'oak', plaque: { axis: 'x', line: 5, from: 12.95, dir: -1 } },
+  { id: 'boss', name: '老板室', x0: 0, y0: 5, x1: 5, y1: 13, floor: 'oak', plaque: { axis: 'y', line: 5, from: 7.25, dir: 1 } },
   { id: 'work', name: '工作区', x0: 5, y0: 5, x1: 16, y1: 13, floor: 'wood' },
 ]
 
@@ -77,7 +82,7 @@ export const WALLS: Wall[] = [
 export const WHITEBOARD = { axis: 'x' as const, gx: 1.1, gy: 0.04, top: 1.22, w: 3.6, h: 0.82 }
 export const CHALKBOARD = { axis: 'y' as const, gx: 0.04, gy: 12.2, top: 1.18, w: 1.9, h: 0.78 }
 /** 成果墙相框：后墙 gy=0 上 2 行 × 4 个 */
-export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.28 : 0.82, w: 0.78, h: 0.38 }))
+export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.1 : 0.66, w: 0.78, h: 0.38 }))
 
 /** 挂画：白卡纸 + 浅木框 + 灰 / 灰绿 / 米色抽象画（axis='y' 的墙从 gy 往 -gy 读） */
 export const PAINTINGS = [
