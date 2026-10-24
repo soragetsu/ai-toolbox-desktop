@@ -41,9 +41,11 @@
 | `docs/office-demo-v2` | 办公室 P0-b v2：房间式双风格办公室原型（纯演示，CC0 素材 + 原创角色）：`demos/office/`；规格见 docs/OFFICE-DEMO-BRIEF.md | 未开始 |
 | `docs/ui-calm` | UI 简约化方案（黑白、只留浅/深两套主题、工作台重排、品牌形象草案 → 已定仓仓）：`docs/UI-CALM-PLAN.md`、`docs/ui-calm/` | 已合并（#47）；仓仓定稿见 `docs/ui-calm-mascot-cangcang` |
 | `docs/ui-calm-mascot-cangcang` | 品牌形象定稿「仓仓」：`docs/ui-calm/mascot-cangcang/`、UI-CALM-PLAN §0 §5.0 | 已合并 |
-| `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
+| `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 步骤 1 设计变量（浅 / 深两套主题）已随 #57 落地；其余按 UI-REVAMP-PLAN §7.1 并入第二期 |
 | `docs/ui-revamp` | UI 整体重做方案（参考 Marvis：对话优先首页 + 营销任务模板、新侧栏信息架构、五个工具页统一骨架、办公室右侧轻数据栏、仓仓状态贯穿、积分 / 审批可见）：`docs/UI-REVAMP-PLAN.md`；第一期 = `feat/ui-calm` 设计变量 + `feat/ui-shell` + `feat/ui-home-chat` + 办公室黑白化（`feat/office-studio-calm`）+ `feat/office-rail` | 已合并（#52） |
-| `docs/ui-implementation-baseline` | PR0 统一设计实施基线：带入 `docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/ui-revamp/mockups-v3/`，以 v3 写回 UI-CALM / UI-REVAMP 视觉规范并明确办公室场景特例 | 进行中（PR 待合并） |
+| `docs/ui-implementation-baseline` | PR0 统一设计实施基线：带入 `docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/ui-revamp/mockups-v3/`，以 v3 写回 UI-CALM / UI-REVAMP 视觉规范并明确办公室场景特例 | 已合并（#56） |
+| `docs/office-calm` | 办公室黑白白色工作室方案（员工改仓仓）：`docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/OFFICE-DEMO-BRIEF.md` 的替代说明 | 已合并（#51） |
+| `docs/ui-revamp-mockups-v2` | UI 重做第一期示例图 v3：`docs/ui-revamp/mockups-v3/`（替代 #53） | 已合并（#55） |
 | `feat/ui-shell-home` | 重做第一期 · 任务 A 新侧栏 + 新首页：`components/Sidebar.tsx`、`pages/Home.tsx`、`App.tsx` 外壳、双主题与仓仓资源、首页到旧专家大厅的草稿交接；新对话页和执行栏仍属任务 B | 已合并（#57） |
 | `feat/ui-home-chat` | 重做第一期 · 对话页（UI-REVAMP-PLAN §4.2）：`App.tsx`、`components/assistant/`（ExpertHall 浮层改 `#/chat`、真实 office 任务适配、可收起执行栏、审批与产出）；首页草稿交接沿用 `feat/ui-shell-home` | 已合并（#58） |
 | `feat/ui-motion-polish` | 首页 / 对话 / 侧栏克制动效收口：150–200ms 页面与消息反馈、模板与控件反馈、执行栏 312↔40 平滑收起、步骤 / 审批 / 产出反馈、仓仓状态淡入与减少动态适配 | 已合并（#59） |
