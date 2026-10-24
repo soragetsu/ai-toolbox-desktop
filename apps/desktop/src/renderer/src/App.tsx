@@ -4,7 +4,7 @@ import { TitleBar } from './components/TitleBar'
 import { Sidebar, type PageId } from './components/Sidebar'
 import { ExpertHall } from './components/assistant/ExpertHall'
 import { hostOf, useExperts } from './components/assistant/experts'
-import { useThreads, workingExperts } from './components/assistant/useThreads'
+import { conversationTitle, useThreads, workingExperts } from './components/assistant/useThreads'
 import { Wallpaper } from './components/Wallpaper'
 import { HomePage } from './pages/Home'
 import { ImagePage } from './pages/Image'
@@ -95,15 +95,19 @@ function Shell() {
   const [draft, setDraft] = useState('')
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
-  const { threads, busy, send, forward, reset } = useThreads(host)
+  const { threads, busy, send, forward, reset, conversations, active, busyAll, switchTo, append, linkTask, adoptTask } = useThreads(host)
   const working = useMemo(() => workingExperts(threads), [threads])
-  const anyBusy = Object.values(busy).some(Boolean)
-  const recentChats = useMemo(() => (threads.group ?? []).filter((x) => x.kind === 'user').slice(-2).reverse().map((x) => x.kind === 'user' ? x.text : ''), [threads.group])
+  const anyBusy = Object.values(busyAll).some((map) => Object.values(map).some(Boolean))
+  // 「最近」里的对话：有内容的才列；关联了办公室任务的带上任务 id，侧栏据此显示状态并去重
+  const recentChats = useMemo(() => conversations
+    .filter((c) => c.taskId || (c.threads.group ?? []).some((x) => x.kind === 'user'))
+    .map((c) => ({ id: c.id, title: conversationTitle(c), taskId: c.taskId })), [conversations])
+  const openChat = (id?: string) => { if (id) switchTo(id); go('chat') }
   const Page = page === 'home' || page === 'chat' ? null : PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go }}>
       <motion.div className="glass-win relative z-[1] flex h-full" initial={false}>
-        <Sidebar current={page} onChange={go} busy={anyBusy} recentChats={recentChats} onChat={() => go('chat')} />
+        <Sidebar current={page} onChange={go} busy={anyBusy} recentChats={recentChats} activeChat={page === 'chat' ? active.id : undefined} onChat={openChat} />
         <div className="flex min-w-0 flex-1 flex-col">
           <TitleBar />
           <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3" data-testid="page-scroll">
@@ -112,11 +116,11 @@ function Shell() {
                 transition={{ duration: 0.15, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
                 <PresenceContext.Provider value={null}>
                   {page === 'home' ? (
-                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(text) => { setDraft(text); go('chat') }} />
+                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(text) => { reset(); setDraft(text); go('chat') }} />
                   ) : page === 'chat' ? (
                     <ExpertHall experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
-                      draft={draft} onDraftConsumed={() => setDraft('')} />
+                      draft={draft} onDraftConsumed={() => setDraft('')} links={{ conversation: active, append, linkTask, adoptTask }} />
                   ) : Page && <Page />}
                 </PresenceContext.Provider>
               </motion.div>

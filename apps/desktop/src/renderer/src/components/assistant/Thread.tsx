@@ -14,12 +14,14 @@ type Props = {
   onOpenImage(paths: string[], index: number): void
   /** 私聊：结果可“发到群里” */
   onForward?(item: Item): void
+  /** 交给办公室后的任务卡（内容实时读 office 状态） */
+  renderTask?(taskId: string): React.ReactNode
 }
 
 const enter = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.36, ease: EASE } }
 
 /** 一段会话的消息流：用户胶囊、专家正文（无气泡）、加入提示、交接卡片 */
-export function Thread({ items, experts, working, onOpenImage, onForward }: Props) {
+export function Thread({ items, experts, working, onOpenImage, onForward, renderTask }: Props) {
   const byId = (id: string) => experts.find((e) => e.id === id)
   // 首次渲染时已存在的消息不播入场 / 飞入动画（重新打开大厅、切回群聊时）
   const initial = useRef<Set<string> | null>(null)
@@ -57,6 +59,8 @@ export function Thread({ items, experts, working, onOpenImage, onForward }: Prop
                 <span className="min-w-0 text-sub"><b className="text-ink">{byId(it.from)?.name}</b> 交给 <b className="text-ink">{byId(it.to)?.name}</b>{it.reason ? `：${it.reason}` : ''}</span>
               </motion.div>
             )
+          case 'office':
+            return renderTask ? <motion.div key={it.id} {...anim} className="flex flex-col gap-[18px]" data-testid="thread-task">{renderTask(it.taskId)}</motion.div> : null
           case 'expert': {
             // 加入提示之后的第一条发言：头像从左栏飞入
             const prev = items.slice(0, i).find((x) => x.kind === 'join' && x.expert === it.expert)

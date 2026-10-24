@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Building2, ChevronLeft, Play, Plus, Square } from 'lucide-react'
+import { ArrowRight, Building2, ChevronLeft, Play, Plus, Send, Square } from 'lucide-react'
 import clsx from 'clsx'
 import { AnimatePresence, motion } from 'framer-motion'
 import { EASE } from '../../lib/motion'
@@ -15,13 +15,24 @@ import { ExpertEditor } from './ExpertEditor'
 import { snapshotExpert, withRetired, type ExpertSnapshot } from '@toolbox/agent/src/experts'
 import { Thread } from './Thread'
 import { ExecutionRail } from './ExecutionRail'
-import { hashQuery, selectChatExecution } from './execution'
+import { TaskMessages } from './TaskCard'
+import { handoffGoal, hashQuery, selectChatExecution } from './execution'
+import { newItemId, type Conversation } from './useThreads'
 import type { Expert, Item, ThreadId } from './types'
+import { DEMO_GOAL } from '@toolbox/office'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 /** 专家团独立对话页：沿用群聊、私聊、@成员、草稿与 IPC，不再覆盖主区。 */
-export function ExpertHall({ experts, reload, host, threads, busy, working, send, forward, reset, draft, onDraftConsumed }: {
+/** 对话与办公室任务的关联操作（useThreads 提供） */
+export interface ChatLinks {
+  conversation: Conversation
+  append(item: Item, cid?: string): void
+  linkTask(cid: string, taskId: string): void
+  adoptTask(taskId: string): void
+}
+
+export function ExpertHall({ experts, reload, host, threads, busy, working, send, forward, reset, draft, onDraftConsumed, links }: {
   experts: Expert[]
   reload(): Promise<void>
   host?: Expert
@@ -33,16 +44,17 @@ export function ExpertHall({ experts, reload, host, threads, busy, working, send
   reset(): void
   draft?: string
   onDraftConsumed?(): void
+  links: ChatLinks
 }) {
   // 已删除的自建角色：会话还在内存里，旧消息按删除前的名字和头像显示。
   const [retired, setRetired] = useState<Record<string, ExpertSnapshot>>({})
   const shown = useMemo(() => withRetired(experts, retired), [experts, retired])
   return <ChatPage experts={experts} shown={shown} reload={reload} host={host} threads={threads} busy={busy} working={working}
-    send={send} forward={forward} reset={reset} draft={draft} onDraftConsumed={onDraftConsumed}
+    send={send} forward={forward} reset={reset} draft={draft} onDraftConsumed={onDraftConsumed} links={links}
     onRetire={(expert) => setRetired((current) => ({ ...current, [expert.id]: snapshotExpert(expert) }))} />
 }
 
-function ChatPage({ experts, shown, reload, host, threads, busy, working, send, forward, reset, onRetire, draft, onDraftConsumed }: {
+function ChatPage({ experts, shown, reload, host, threads, busy, working, send, forward, reset, onRetire, draft, onDraftConsumed, links }: {
   experts: Expert[]
   shown: Expert[]
   reload(): Promise<void>
@@ -56,11 +68,13 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   reset(): void
   draft?: string
   onDraftConsumed?(): void
+  links: ChatLinks
 }) {
   const { localMode } = useAccount()
   const { go } = useNav()
   const { store, state } = useOffice()
-  const [taskId] = useState(() => hashQuery('task'))
+  const { conversation, append, linkTask, adoptTask } = links
+  const taskId = conversation.taskId
   const execution = useMemo(() => selectChatExecution(state, taskId), [state, taskId])
   const body = useRef<HTMLDivElement>(null)
   const composer = useRef<ComposerHandle>(null)
@@ -71,6 +85,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   const [preview, setPreview] = useState<{ paths: string[]; index: number } | null>(null)
   const [demo, setDemo] = useState(false)
   const [taskError, setTaskError] = useState('')
+  const [handing, setHanding] = useState(false)
   const demoRun = useRef(0)
   const demoStarted = useRef(false)
   const officeStarted = useRef(false)
@@ -79,21 +94,44 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   const chatting = group.length > 0
   const dmTid = dm ? (`dm:${dm}` as ThreadId) : null
   const firstRequest = group.find((item) => item.kind === 'user')
-  const title = firstRequest?.kind === 'user' && firstRequest.text.trim() ? firstRequest.text : '新对话'
+  const title = firstRequest?.kind === 'user' && firstRequest.text.trim() ? firstRequest.text : execution?.task.title || '新对话'
+  const goal = handoffGoal(group)
+  const task = execution?.task
+  const subtitle = localMode ? '离线体验 · 需在设置里选择自定义模型'
+    : task?.status === 'done' ? `已完成 · ${task.spent.credits > 0 ? `用了 ${task.spent.credits} 积分` : '积分暂不计'} · ${execution!.outputs.length} 件产出`
+      : task ? `已交给办公室 · ${execution!.completedSteps}/${task.steps.length} 步` : `${experts.length} 位成员 · 输入 @ 点名`
+
+  /** 明确「交给办公室」：把本段对话里用户的需求原样交给 office:createTask，由办公室拆步骤与报价 */
+  async function handoff(text = goal, cid = conversation.id) {
+    if (!text.trim() || handing) return
+    setHanding(true); setTaskError('')
+    try {
+      const created = await store.src.createTask({ goal: text })
+      linkTask(cid, created.id)
+      append({ kind: 'office', id: newItemId(), taskId: created.id }, cid)
+      stick.current = true
+    } catch (error) {
+      setTaskError(error instanceof Error ? error.message : String(error))
+    } finally { setHanding(false) }
+  }
 
   useEffect(() => { if (draft) onDraftConsumed?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 浏览器 mock 可复用办公室现有 ?play 演示；等员工与持久化任务初始化完再创建，避免视图被初始空态覆盖。
+  // 从办公室带任务来（#/chat?task=<id>）：切到关联的对话，没有就新开一段。
+  useEffect(() => {
+    const id = hashQuery('task')
+    if (id) adoptTask(id)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // 浏览器 mock 截图捷径 ?play：等同于在空对话里说一句需求再点「交给办公室」。
   useEffect(() => {
     const query = new URLSearchParams(location.search)
-    if (!isMock() || !query.has('play') || officeStarted.current || Object.keys(state.tasks).length > 0) return
-    const timer = window.setTimeout(() => {
-      if (officeStarted.current || Object.keys(store.get().tasks).length > 0) return
-      officeStarted.current = true
-      void store.src.createTask({ goal: query.get('goal') || '' }).catch((error) => setTaskError(error instanceof Error ? error.message : String(error)))
-    }, 0)
-    return () => window.clearTimeout(timer)
-  }, [store, state.tasks])
+    if (!isMock() || !query.has('play') || officeStarted.current || taskId || group.length) return
+    officeStarted.current = true
+    const text = query.get('goal') || DEMO_GOAL
+    append({ kind: 'user', id: newItemId(), text, mentions: [] })
+    void handoff(text)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -106,6 +144,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   }, [card, dm, preview, editing])
 
   const stick = useRef(true)
+  useEffect(() => { stick.current = true; setDm(null); setCard(null); setTaskError('') }, [conversation.id])
   useEffect(() => {
     const element = body.current
     if (element && stick.current) element.scrollTop = element.scrollHeight
@@ -153,7 +192,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
         <header className="flex min-h-[64px] shrink-0 items-center gap-3 border-b border-[var(--divider)] px-4 py-3">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[16px] font-semibold leading-[1.25] text-ink" title={title}>{title}</h1>
-            <p className="mt-1 truncate text-[12px] text-[var(--ink-3)]">{localMode ? '离线体验 · 需在设置里选择自定义模型' : `${experts.length} 位成员 · 输入 @ 点名`}</p>
+            <p className="mt-1 truncate text-[12px] text-[var(--ink-3)]" data-testid="chat-subtitle">{subtitle}</p>
           </div>
           <div className="flex shrink-0 items-center pr-1" data-testid="chat-participants" aria-label="参与成员">
             {experts.map((expert) => (
@@ -168,9 +207,17 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
             className={clsx('grid h-8 shrink-0 place-items-center rounded-[10px] px-2 text-[12px] transition', demo ? 'bg-[var(--ink)] text-[var(--bg-app)]' : 'bg-[var(--bg-sunken)] text-[var(--ink-2)] hover:bg-[var(--bg-hover)]')}>
             {demo ? <Square size={13} /> : <Play size={13} />}
           </button>}
-          <button onClick={() => go('office', execution ? 'open=board' : undefined)} aria-label="在办公室看" title="在办公室看" className="flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] px-2 text-[12px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)] hover:text-ink">
-            <Building2 size={15} strokeWidth={1.6} /><span className="hidden min-[1200px]:inline">在办公室看</span><ArrowRight size={12} className="hidden min-[1200px]:inline" />
-          </button>
+          {execution ? (
+            <button onClick={() => go('office', 'open=board')} aria-label="在办公室看" title="在办公室看" data-testid="chat-open-office" className="flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-ink transition hover:bg-[var(--bg-hover)]">
+              <span className="hidden min-[1100px]:inline">在办公室看</span><Building2 size={15} strokeWidth={1.6} className="min-[1100px]:hidden" /><ArrowRight size={13} className="hidden min-[1100px]:inline" />
+            </button>
+          ) : (
+            <button onClick={() => void handoff()} disabled={!goal || handing || busy.group} data-testid="chat-handoff"
+              title={goal ? '把这段对话里的需求交给办公室拆解、报价和执行' : '先说说要做什么，再交给办公室'}
+              className="flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-[var(--ink)] px-3 text-[13px] font-medium text-[var(--bg-app)] transition disabled:bg-[var(--bg-sunken)] disabled:text-[var(--ink-4)]">
+              <Send size={14} strokeWidth={1.8} />{handing ? '交接中…' : '交给办公室'}
+            </button>
+          )}
           <button onClick={() => { demoRun.current++; setDemo(false); reset(); setDm(null); setCard(null) }} aria-label="新对话" title="新对话"
             className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-[var(--ink-3)] transition hover:bg-[var(--bg-hover)] hover:text-ink"><Plus size={17} /></button>
         </header>
@@ -179,7 +226,8 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
         {chatting ? (
           <div ref={body} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain"
             onScroll={(event) => { const element = event.currentTarget; stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 60 }}>
-            <Thread items={group} experts={shown} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })} />
+            <Thread key={conversation.id} items={group} experts={shown} working={working} onOpenImage={(paths, index) => setPreview({ paths, index })}
+              renderTask={(id) => <TaskMessages taskId={id} experts={shown} onOpenImage={(paths, index) => setPreview({ paths, index })} />} />
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-5 text-center" data-testid="chat-empty">
@@ -215,7 +263,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
             onSaved={() => { setEditing(null); void reload() }} />}
         </AnimatePresence>
       </div>
-      <ExecutionRail execution={execution} />
+      <ExecutionRail key={conversation.id} execution={execution} onOpenImage={(paths, index) => setPreview({ paths, index })} />
       <AssetPreview items={(preview?.paths ?? []).map((path) => ({ path }))} index={preview?.index ?? null}
         onClose={() => setPreview(null)} onIndex={(index) => setPreview((current) => current && { ...current, index })} />
     </section>
