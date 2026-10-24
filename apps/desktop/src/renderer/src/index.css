@@ -189,3 +189,17 @@ html[data-noanim] .home-page [data-template]:active { transform: none; }
   .xp-work::before, .xp-busy::after, .xp-entry { animation: none; }
 }
 .xp-scrim { backdrop-filter: blur(10px) brightness(0.88); background: rgb(var(--c-fg) / 0.04); }
+
+/* 设置分区 / 登录页 / 空状态（UI-REVAMP-PLAN §4.5–4.7）：切换分区 150ms 淡入 + 4px 位移，减少动态时直接显示。 */
+.settings-body { animation: hela-enter 150ms cubic-bezier(.2,.8,.2,1); }
+@keyframes hela-enter { from { opacity: 0; transform: translateY(4px); } }
+.settings-page nav button:not(:disabled):active, .login-page button:not(:disabled):active { transform: scale(.98); }
+.login-mascot::after { content: ''; position: absolute; left: 16px; right: 16px; bottom: 2px; height: 10px; border-radius: 50%; background: radial-gradient(closest-side, rgba(15,17,21,.14), rgba(15,17,21,0)); }
+[data-theme='dark'] .login-mascot::after { background: radial-gradient(closest-side, rgba(0,0,0,.5), rgba(0,0,0,0)); }
+@media (prefers-reduced-motion: reduce) {
+  .settings-body { animation: none; }
+  .settings-page nav button:active, .login-page button:active { transform: none; }
+}
+html[data-noanim] .settings-body { animation: none; }
+/* 设置页里原样挂入的分区组件（ModelSettings / GrsaiSettings / SpeechSettings）去掉卡片外壳，与行式布局对齐，不再卡套卡 */
+.settings-body .glass-card { background: transparent; box-shadow: none; padding: 0; backdrop-filter: none; }
