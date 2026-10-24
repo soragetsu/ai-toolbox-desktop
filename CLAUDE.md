@@ -86,6 +86,8 @@ pnpm --filter @toolbox/server test           # 改了 server 时
 pnpm --filter @toolbox/plugin-image test     # 改了生图 / 生视频时
 pnpm --filter @toolbox/plugin-editor test    # 改了剪辑时（需 ffmpeg/ffprobe 在 PATH 或 FFMPEG_PATH）
 pnpm --filter @toolbox/plugin-service test   # 改了客服时（需 python3 + python-docx + reportlab）
+pnpm --filter @toolbox/plugin-web test       # 改了联网搜索时
+pnpm --filter @toolbox/plugin-analyze test   # 改了拆片 / 爆款导演时（需 ffmpeg/ffprobe；含导演端到端）
 ```
 
 测试失败要在 PR 里如实写出，不要跳过或删测试。
