@@ -42,7 +42,7 @@ export function createOfficeMock(): Required<OfficeApi> {
     state.inbox.find((i) => i.type === 'approval' && i.taskId === taskId && i.kind === 'quote' && i.state === 'pending')
 
   const api: Required<OfficeApi> = {
-    employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools], decor: { ...e.decor } })),
+    employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools] })),
     listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
     async createTask({ goal }) {
       stop()

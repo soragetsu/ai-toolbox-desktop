@@ -1,51 +1,63 @@
-/** 角落的小控制条（小而不抢眼）+ 小地图 + 专业模式入口；两个场景共用 */
+/** 左下角唯一的控制胶囊：播放 / 速度 / 时间 / 缩放 / 回到全景 / 更多（白卡 + shadow-card，黑白灰） */
 import clsx from 'clsx'
-import { Building2, Clock, Map as MapIcon, Minus, Moon, Pause, Play, Plus, RefreshCw, RotateCcw, Sun, Sunset } from 'lucide-react'
-import type { ReactNode, RefObject } from 'react'
+import { Building2, Check, Clock, Minus, Moon, MoreHorizontal, Pause, Play, Plus, RefreshCw, Sun, Sunset } from 'lucide-react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DemoControls } from '../demo/source'
 import { TIME_TXT, type TimeMode } from '../studio/lighting'
 
-const Pill = ({ children, className }: { children: ReactNode; className?: string }) => (
-  <div onPointerDown={(e) => e.stopPropagation()} className={clsx('pointer-events-auto flex items-center gap-0.5 rounded-xl border border-white/60 bg-[#fffaf0]/85 p-1 text-[12px] text-[#5a4b3a] shadow-[0_6px_18px_rgba(70,50,20,.14)] backdrop-blur', className)}>{children}</div>
-)
+export const SHADOW_CARD = 'shadow-[0_0_0_.5px_rgba(15,17,21,.07),0_1px_2px_rgba(15,17,21,.04),0_6px_16px_-6px_rgba(15,17,21,.08)]'
+export const SHADOW_RAISE = 'shadow-[0_0_0_.5px_rgba(15,17,21,.08),0_2px_4px_rgba(15,17,21,.04),0_16px_36px_-12px_rgba(15,17,21,.16)]'
+
 export const Ctl = ({ on, title, children, onClick, disabled }: { on?: boolean; title: string; children: ReactNode; onClick: () => void; disabled?: boolean }) => (
   <button title={title} aria-label={title} aria-pressed={on} disabled={disabled} onClick={onClick}
-    className={clsx('flex h-7 min-w-[28px] items-center justify-center gap-1 rounded-lg px-1.5 transition-colors disabled:opacity-40', on ? 'bg-[#5a4b3a] text-white' : 'hover:bg-[#f0e5d2]')}>{children}</button>
+    className={clsx('flex h-8 min-w-[32px] items-center justify-center gap-1 rounded-[10px] px-2 text-[12px] transition-colors disabled:opacity-40', on ? 'bg-[#0B0B0C] text-white' : 'text-[#3D3F44] hover:bg-[#ECEDF0]')}>{children}</button>
 )
-const Sep = () => <span className="mx-0.5 h-4 w-px bg-[#e3d5bd]" />
+const Sep = () => <span className="mx-1 h-4 w-px bg-[#EEEFF2]" />
 
 const TIMES: TimeMode[] = ['auto', 'day', 'dusk', 'night', 'cycle']
+const SPEEDS = [1, 2, 4]
 
-export function ControlBar({ demo, reduced, setReduced, time, setTime, follow, setFollow }: {
+export function ControlBar({ demo, reduced, setReduced, time, setTime, follow, setFollow, onHome, onZoom }: {
   demo?: DemoControls; reduced: boolean; setReduced: (v: boolean) => void; time: TimeMode; setTime: (t: TimeMode) => void; follow: boolean; setFollow: (v: boolean) => void
+  onHome: () => void; onZoom: (f: number) => void
 }) {
+  const [more, setMore] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!more) return
+    const off = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setMore(false) }
+    addEventListener('pointerdown', off); return () => removeEventListener('pointerdown', off)
+  }, [more])
+  const TimeIcon = time === 'night' ? Moon : time === 'dusk' ? Sunset : time === 'cycle' ? RefreshCw : time === 'day' ? Sun : Clock
+  const item = (label: string, on: boolean | null, fn: () => void) => (
+    <button key={label} onClick={fn} className="flex h-8 w-full items-center justify-between gap-6 rounded-[8px] px-2.5 text-left text-[12.5px] text-[#0B0B0C] hover:bg-[#F5F6F8]">
+      {label}{on === null ? null : <Check size={13} className={on ? 'text-[#0B0B0C]' : 'text-transparent'} />}
+    </button>
+  )
   return (
-    <Pill className="absolute bottom-3 left-3 z-10" >
+    <div ref={box} onPointerDown={(e) => e.stopPropagation()} data-testid="office-controls"
+      className={clsx('pointer-events-auto absolute bottom-4 left-4 z-10 flex items-center rounded-[14px] bg-white p-1', SHADOW_CARD)}>
       {demo && <>
-        <Ctl title={demo.playing ? '暂停' : '播放'} onClick={() => (demo.playing ? demo.pause() : demo.play())}>{demo.playing ? <Pause size={13} /> : <Play size={13} />}</Ctl>
-        {[1, 2, 4].map((n) => <Ctl key={n} title={`${n} 倍速`} on={demo.speed === n} onClick={() => demo.setSpeed(n)}>{n}×</Ctl>)}
-        <Ctl title="重置演示" onClick={() => demo.reset()}><RotateCcw size={13} /></Ctl>
-        <Ctl title="自动批准（演示）" on={demo.autoApprove} onClick={() => demo.setAutoApprove(!demo.autoApprove)}>自动批准</Ctl>
+        <Ctl title={demo.playing ? '暂停' : '播放'} onClick={() => (demo.playing ? demo.pause() : demo.play())}>{demo.playing ? <Pause size={14} /> : <Play size={14} />}</Ctl>
+        <Ctl title={`速度 ${demo.speed}×（点击切换）`} onClick={() => demo.setSpeed(SPEEDS[(SPEEDS.indexOf(demo.speed) + 1) % SPEEDS.length])}><span className="tabular-nums">{demo.speed}×</span></Ctl>
         <Sep />
       </>}
-      <Ctl title={`时间：${TIME_TXT[time]}（点击切换）`} onClick={() => setTime(TIMES[(TIMES.indexOf(time) + 1) % TIMES.length])}>{time === 'night' ? <Moon size={13} /> : time === 'dusk' ? <Sunset size={13} /> : time === 'cycle' ? <RefreshCw size={13} /> : time === 'day' ? <Sun size={13} /> : <Clock size={13} />}<span>{TIME_TXT[time]}</span></Ctl>
-      <Ctl title="减少动画" on={reduced} onClick={() => setReduced(!reduced)}>减少动画</Ctl>
-      <Ctl title="点员工时镜头跟随" on={follow} onClick={() => setFollow(!follow)}>跟随</Ctl>
-    </Pill>
-  )
-}
-
-export function CameraBar({ minimap, onHome, onOverview, onZoom }: { minimap: RefObject<HTMLCanvasElement>; onHome: () => void; onOverview: () => void; onZoom: (f: number) => void }) {
-  return (
-    <div className="absolute bottom-3 right-3 z-10 flex flex-col items-end gap-1.5">
-      <Pill className="!p-1.5"><canvas ref={minimap} width={176} height={120} title="小地图：点哪看哪" className="block h-[120px] w-[176px] cursor-pointer rounded-lg bg-[#e8e2d4]" /></Pill>
-      <Pill>
-        <Ctl title="回到办公室" onClick={onHome}><Building2 size={13} />回到办公室</Ctl>
-        <Ctl title="全景" onClick={onOverview}><MapIcon size={13} />全景</Ctl>
-        <Sep />
-        <Ctl title="缩小" onClick={() => onZoom(1 / 1.25)}><Minus size={13} /></Ctl>
-        <Ctl title="放大" onClick={() => onZoom(1.25)}><Plus size={13} /></Ctl>
-      </Pill>
+      <Ctl title={`时间：${TIME_TXT[time]}（点击切换）`} onClick={() => setTime(TIMES[(TIMES.indexOf(time) + 1) % TIMES.length])}><TimeIcon size={14} /></Ctl>
+      <Sep />
+      <Ctl title="缩小" onClick={() => onZoom(1 / 1.25)}><Minus size={14} /></Ctl>
+      <Ctl title="回到全景" onClick={onHome}><Building2 size={14} /></Ctl>
+      <Ctl title="放大" onClick={() => onZoom(1.25)}><Plus size={14} /></Ctl>
+      <Sep />
+      <Ctl title="更多" on={more} onClick={() => setMore(!more)}><MoreHorizontal size={14} /></Ctl>
+      {more && (
+        <div className={clsx('absolute bottom-full left-0 mb-2 min-w-[180px] rounded-[14px] bg-white p-1', SHADOW_RAISE)}>
+          <div className="px-2.5 pb-1 pt-1.5 text-[11px] text-[#A3A6AD]">时间 · {TIME_TXT[time]}</div>
+          {demo && item('重置演示', null, () => { demo.reset(); setMore(false) })}
+          {demo && item('自动批准（演示）', demo.autoApprove, () => demo.setAutoApprove(!demo.autoApprove))}
+          {item('减少动画', reduced, () => setReduced(!reduced))}
+          {item('点员工时镜头跟随', follow, () => setFollow(!follow))}
+        </div>
+      )}
     </div>
   )
 }

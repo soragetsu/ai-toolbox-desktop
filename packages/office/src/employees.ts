@@ -1,5 +1,5 @@
 /**
- * 员工注册表：员工 id → { sessionId, tools[], persona, decor }。
+ * 员工注册表：员工 id → { sessionId, tools[], persona, prop }。
  * id、配色、配饰按 OFFICE-DEMO-BRIEF §5.3；能对上专家团（packages/agent experts.ts）的员工复用专家的偏好提示词，
  * 由宿主把 BUILTIN_EXPERTS / mergeExperts() 的结果传进 buildEmployees()（本包不依赖 @toolbox/agent）。
  */
@@ -24,37 +24,37 @@ type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string }
  */
 const DEFS: Def[] = [
   {
-    id: 'butler', name: '管家', role: '经理 · 拆解派活', expertId: 'guan', color: '#6f7fd8', decor: { hat: 'tophat', neck: 'bowtie' }, icon: 'list', desk: 0, pro: false,
+    id: 'butler', name: '管家', role: '经理 · 拆解派活', expertId: 'guan', color: '#6f7fd8', prop: 'bowtie', icon: 'list', desk: 0, pro: false,
     tools: [],
     duty: '你是办公室经理。老板下达任务后，你把它拆成步骤、派给合适的同事，最后汇总简报。你自己不调用业务工具。',
   },
   {
-    id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', decor: { hat: 'beret', prop: 'megaphone' }, icon: 'film', desk: 1, pro: false,
+    id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false,
     tools: ['web.search', 'web.fetch', 'analyze.video'],
     duty: '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
   },
   {
-    id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', decor: { face: 'glasses', prop: 'pencil' }, icon: 'pencil', desk: 2, pro: false,
+    id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false,
     tools: ['editor.copywrite'],
     duty: '你负责口播文案和标题：句子短、开头有钩子，按要求给出几版。',
   },
   {
-    id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', decor: { neck: 'scarf', prop: 'brush' }, icon: 'brush', desk: 3, pro: false,
+    id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false,
     tools: ['image.generate', 'image.models', 'video.generate', 'video.models'],
     duty: '你负责封面、海报和生视频。',
   },
   {
-    id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', decor: { hat: 'headphones', prop: 'clapper' }, icon: 'clapper', desk: 4, pro: false,
+    id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
     tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload'],
     duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。',
   },
   {
-    id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', decor: { hat: 'cap', prop: 'phone' }, icon: 'phone', desk: 5, pro: true,
+    id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,
     tools: ['leads.keywords', 'leads.keywordScan', 'leads.list', 'leads.draftReply', 'leads.sendReply'],
     duty: '你负责关键词获客：找高意向评论、起草回复、引导私信。',
   },
   {
-    id: 'service', name: '客服', role: '私信 · 售后', expertId: 'nuan', color: '#d083b0', decor: { hat: 'headset' }, icon: 'chat', desk: 6, pro: true,
+    id: 'service', name: '客服', role: '私信 · 售后', expertId: 'nuan', color: '#d083b0', prop: 'headset', icon: 'chat', desk: 6, pro: true,
     tools: ['service.search', 'service.listKnowledge', 'service.reply'],
     duty: '你负责私信和售后回复，按知识库作答。',
   },
@@ -72,7 +72,6 @@ export function buildEmployees(experts: ExpertLike[] = []): Employee[] {
   return DEFS.map(({ duty, ...d }) => ({
     ...d,
     tools: [...d.tools],
-    decor: { ...d.decor },
     sessionId: sessionIdOf(d.id),
     persona: persona({ duty, ...d }, d.expertId ? byId.get(d.expertId) : undefined),
   }))

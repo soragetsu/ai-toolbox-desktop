@@ -10,9 +10,9 @@ import { hourOf, lightAt, type TimeMode } from './lighting'
 import { whenSprites } from './sprites'
 import type { OfficeStore } from '../shared/useOffice'
 
-export interface SceneUi { selected: string | null; follow: boolean; reduced: boolean; time: TimeMode; paused?: boolean }
+export interface SceneUi { selected: string | null; follow: boolean; reduced: boolean; time: TimeMode; paused?: boolean; muted?: string | null }
 export interface SceneHandle {
-  anchor(target: string): { x: number; y: number } | null
+  anchor(target: string): { x: number; y: number; r?: number } | null
   home(): void
   overview(): void
   zoomBy(f: number): void
@@ -28,13 +28,12 @@ interface Props {
   /** 拖动员工时判断当前位置能不能放 */
   judge(empId: string, zone: DropZone, id?: string): { ok: boolean; label: string }
   onDrop(empId: string, hint: DropHint): void
-  minimap?: React.RefObject<HTMLCanvasElement>
 }
 
 const DOOR = { x0: 5.2, y0: 5.6, x1: 6.6, y1: 9.0 }
 const POKE = new Set(['coffee', 'plant', 'tree', 'lamp'])
 
-export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({ store, ui, onPick, judge, onDrop, minimap }, ref) {
+export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({ store, ui, onPick, judge, onDrop }, ref) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const rend = useRef<StudioRenderer | null>(null)
   const uiRef = useRef(ui); uiRef.current = ui
@@ -64,7 +63,7 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
     const ro = new ResizeObserver(fit); ro.observe(cv)
 
     // ───── 渲染循环（页面不可见时停） ─────
-    let raf = 0, last = performance.now(), frameNo = 0
+    let raf = 0, last = performance.now()
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop)
       const dt = Math.min(0.1, (t - last) / 1000); last = t
@@ -77,15 +76,10 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
       }
       r.stepCamera(dt, u.reduced)
       const frame = {
-        state, director: store.director, employees: store.employees, now: t, hover: hover.current, selected: u.selected,
+        state, director: store.director, employees: store.employees, now: t, hover: hover.current, selected: u.selected, muted: u.muted ?? null,
         drag: drag.current, light: lightAt(hourOf(u.time, Date.now())), reduced: u.reduced, pokes: pokes.current, lampsOff: lampsOff.current,
       }
       r.draw(frame)
-      const mm = minimap?.current
-      if (mm && frameNo++ % 6 === 0) {
-        const m = mm.getContext('2d')
-        if (m) r.drawMinimap(m, mm.width, mm.height, frame)
-      }
     }
     const start = () => { if (!raf && !document.hidden) { last = performance.now(); raf = requestAnimationFrame(loop) } }
     const stop = () => { cancelAnimationFrame(raf); raf = 0 }
@@ -188,17 +182,13 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
     cv.addEventListener('pointerleave', onLeave)
     cv.addEventListener('wheel', onWheel, { passive: false })
     cv.addEventListener('dblclick', onDbl)
-    const mm = minimap?.current
-    const onMini = (e: PointerEvent) => { if (!mm) return; const b = mm.getBoundingClientRect(); r.minimapTo((e.clientX - b.left) * (mm.width / b.width), (e.clientY - b.top) * (mm.height / b.height), mm.width, mm.height) }
-    mm?.addEventListener('pointerdown', onMini)
     return () => {
       stop(); ro.disconnect(); document.removeEventListener('visibilitychange', vis)
       cv.removeEventListener('pointerdown', onDown); cv.removeEventListener('pointermove', onMove); cv.removeEventListener('pointerup', onUp)
       cv.removeEventListener('pointercancel', onCancel); cv.removeEventListener('pointerleave', onLeave); cv.removeEventListener('wheel', onWheel); cv.removeEventListener('dblclick', onDbl)
-      mm?.removeEventListener('pointerdown', onMini)
       rend.current = null
     }
-  }, [store, minimap])
+  }, [store])
 
   return <canvas ref={canvas} data-testid="studio-canvas" className="absolute inset-0 h-full w-full touch-none select-none" style={{ cursor: 'grab' }} />
 })

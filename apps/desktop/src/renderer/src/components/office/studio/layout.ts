@@ -1,9 +1,9 @@
 /**
- * 成人版办公室布局：大世界里的一栋办公楼（房间 id、路点 id 与 OFFICE-DEMO-BRIEF §4 一致），家具全部是 Kenney 等距渲染图。
- * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13，四周是院子、小路、马路和树林。
+ * 成人版办公室布局：白色工作室里的一层办公室（房间 id、路点 id 与 OFFICE-DEMO-BRIEF §4 一致），家具全部是 Kenney 等距渲染图。
+ * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13；只有室内，楼板外是留白（WORLD 只当镜头边界）。
  */
 import type { RoomId } from '@toolbox/office'
-import { meta } from './sprites'
+import { meta, type Tone } from './sprites'
 import type { Dir, NavPoint } from '../shared/actors'
 
 export interface Item {
@@ -24,25 +24,31 @@ export interface Item {
   owner?: string
   /** 投影强度（0=不画） */
   shadow: number
-  tint?: string
+  tint?: Tone
 }
 
-export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: number; x1: number; y1: number; floor: 'wood' | 'oak' | 'carpet' | 'tile'; plaque?: { axis: 'x' | 'y'; gx: number; gy: number } }
+export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: number; x1: number; y1: number; floor: 'wood' | 'oak' | 'carpet' | 'tile'; plaque?: Plaque }
+/**
+ * 房间牌：贴在隔断玻璃上沿、朝工作区（+gy / +gx）那一面，紧挨门框，不跨门洞、不压家具。
+ * line = 墙所在的 gy（axis='x'）或 gx（axis='y'）；from = 牌子贴门框的那一端；dir = 牌子从门框往哪边伸（世界坐标 +1 / -1）。
+ */
+export interface Plaque { axis: 'x' | 'y'; line: number; from: number; dir: 1 | -1 }
 export interface Wall { x0: number; y0: number; x1: number; y1: number; h: number; kind: 'outer' | 'glass' | 'low'; windows?: [number, number][] }
 
 export const BUILDING = { x0: 0, y0: 0, x1: 16, y1: 13 }
-export const WORLD = { x0: -10, y0: -9, x1: 30, y1: 28 }
+/** 镜头边界：楼板四周留一圈空白 */
+export const WORLD = { x0: -4, y0: -4, x1: 20, y1: 17 }
 
 export const ROOMS: Room[] = [
-  { id: 'meeting', name: '会议室', x0: 0, y0: 0, x1: 7, y1: 5, floor: 'carpet', plaque: { axis: 'x', gx: 5.75, gy: 5 } },
-  { id: 'pantry', name: '茶水间', x0: 7, y0: 0, x1: 11.5, y1: 5, floor: 'tile', plaque: { axis: 'x', gx: 9.85, gy: 5 } },
-  { id: 'gallery', name: '成果墙', x0: 11.5, y0: 0, x1: 16, y1: 5, floor: 'oak', plaque: { axis: 'x', gx: 14.25, gy: 5 } },
-  { id: 'boss', name: '老板室', x0: 0, y0: 5, x1: 5, y1: 13, floor: 'oak', plaque: { axis: 'y', gx: 5, gy: 7.9 } },
+  { id: 'meeting', name: '会议室', x0: 0, y0: 0, x1: 7, y1: 5, floor: 'carpet', plaque: { axis: 'x', line: 5, from: 6.85, dir: 1 } },
+  { id: 'pantry', name: '茶水间', x0: 7, y0: 0, x1: 11.5, y1: 5, floor: 'tile', plaque: { axis: 'x', line: 5, from: 9.85, dir: 1 } },
+  { id: 'gallery', name: '成果墙', x0: 11.5, y0: 0, x1: 16, y1: 5, floor: 'oak', plaque: { axis: 'x', line: 5, from: 12.95, dir: -1 } },
+  { id: 'boss', name: '老板室', x0: 0, y0: 5, x1: 5, y1: 13, floor: 'oak', plaque: { axis: 'y', line: 5, from: 7.25, dir: 1 } },
   { id: 'work', name: '工作区', x0: 5, y0: 5, x1: 16, y1: 13, floor: 'wood' },
 ]
 
 /** 门洞（在这些区间里不画墙、可通行） */
-const G = { meet: [5.6, 6.8], pantry: [8.6, 9.8], gallery: [13.0, 14.2], boss: [6.0, 7.2], pg: [2.0, 3.2], front: [9.2, 10.6], side: [8.4, 9.6] } as const
+const G = { meet: [5.6, 6.8], pantry: [8.6, 9.8], gallery: [13.0, 14.2], boss: [6.0, 7.2], pg: [2.0, 3.2] } as const
 
 function segs(from: number, to: number, gaps: readonly (readonly [number, number])[]) {
   const out: [number, number][] = []
@@ -62,9 +68,9 @@ export const WALLS: Wall[] = [
   // 后墙（整高，带窗）
   ...wallsY(0, 0, 13, [], OUTER_H, 'outer', [[1.1, 2.3], [2.9, 4.1], [6.0, 7.4], [8.0, 9.4]]),
   ...wallsX(0, 0, 16, [], OUTER_H, 'outer', [[5.3, 6.6], [9.7, 11.1]]),
-  // 前墙：剖切成矮墙 + 玻璃栏，看得见屋里
-  ...wallsX(13, 0, 16, [G.front], 0.32, 'low'),
-  ...wallsY(16, 0, 13, [G.side], 0.32, 'low'),
+  // 前墙：剖切成矮墙 + 玻璃栏，看得见屋里（只有室内，不留通往外面的门）
+  ...wallsX(13, 0, 16, [], 0.32, 'low'),
+  ...wallsY(16, 0, 13, [], 0.32, 'low'),
   // 隔断：下半实墙 + 上半玻璃
   ...wallsX(5, 0, 16, [G.meet, G.pantry, G.gallery], GLASS_H, 'glass'),
   ...wallsY(5, 5, 13, [G.boss], GLASS_H, 'glass'),
@@ -76,19 +82,22 @@ export const WALLS: Wall[] = [
 export const WHITEBOARD = { axis: 'x' as const, gx: 1.1, gy: 0.04, top: 1.22, w: 3.6, h: 0.82 }
 export const CHALKBOARD = { axis: 'y' as const, gx: 0.04, gy: 12.2, top: 1.18, w: 1.9, h: 0.78 }
 /** 成果墙相框：后墙 gy=0 上 2 行 × 4 个 */
-export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.28 : 0.82, w: 0.78, h: 0.38 }))
+export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.1 : 0.66, w: 0.78, h: 0.38 }))
+
+/** 挂画：白卡纸 + 浅木框 + 灰 / 灰绿 / 米色抽象画（axis='y' 的墙从 gy 往 -gy 读） */
+export const PAINTINGS = [
+  { axis: 'y' as const, gx: 0.04, gy: 4.95, top: 1.3, w: 0.62, h: 0.5, v: 0 },
+  { axis: 'y' as const, gx: 0.04, gy: 10.16, top: 1.28, w: 0.62, h: 0.46, v: 1 },
+  { axis: 'x' as const, gx: 7.95, gy: 0.04, top: 1.34, w: 0.66, h: 0.42, v: 2 },
+]
 
 export const ITEMS: Item[] = []
-/** Kenney 默认配色偏红，按 BRIEF 的暖白 / 浅木 / 浅灰调色（运行时 CSS filter，素材原图不动） */
+/** 去色模式（见 sprites.ts toneOf）：不写就按素材名猜 */
 const TINT = {
-  chair: 'grayscale(.8) brightness(.78) contrast(1.1)',
-  boss: 'hue-rotate(-12deg) saturate(.55) brightness(.72)',
-  rug: 'hue-rotate(28deg) saturate(.35) brightness(1.2)',
-  rugGrey: 'grayscale(.9) brightness(1.25)',
-  sofa: 'hue-rotate(160deg) saturate(.45) brightness(1.05)',
-  sofa2: 'hue-rotate(195deg) saturate(.4) brightness(1.1)',
-  bench: 'hue-rotate(150deg) saturate(.35) brightness(1.1)',
-}
+  chair: 'grey', boss: 'grey', rug: 'rug', rugGrey: 'rug', sofa: 'sofa', sofa2: 'sofa', bench: 'sofa',
+} as const
+/** 盆栽统一放大（BRIEF：8～10 盆，放大 1.35） */
+const PLANT = 1.35
 type PutOpt = Partial<Pick<Item, 'h' | 'scale' | 'hit' | 'light' | 'owner' | 'shadow' | 'tint'>> & { block?: boolean; floor?: boolean }
 /** 以占地框左上角（最小 gx / gy）放一件家具 */
 function put(key: string, x0: number, y0: number, o: PutOpt = {}) {
@@ -130,9 +139,9 @@ deskOrder.forEach((id, i) => {
 })
 // 每张桌上的个人小摆件（颜色跟员工主色，由场景按员工画）
 put('lampSquareTable_SE', 13.4, 7.42, { h: 0.384, light: 'lamp', block: false, shadow: 0 })
-put('pottedPlant_SE', 6.0, 12.0, { hit: 'plant' })
-put('pottedPlant_SE', 15.2, 5.4, { hit: 'plant' })
-put('pottedPlant_SE', 15.3, 12.2, { hit: 'plant' })
+put('pottedPlant_SE', 6.0, 12.0, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 15.2, 5.4, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 15.3, 12.2, { hit: 'plant', scale: PLANT })
 put('bookcaseClosedWide_SW', 14.2, 5.08)
 put('cardboardBoxClosed_SE', 14.6, 9.4)
 put('trashcan_SE', 13.6, 10.6)
@@ -156,7 +165,7 @@ put('laptop_NW', 2.6, 8.62, { h: 0.384, block: false, shadow: 0 })
 put('chairDesk_SW', 2.15, 7.95, { block: false, tint: TINT.boss })
 put('bookcaseOpen_SE', 0.08, 5.3)
 put('bookcaseOpen_SE', 0.08, 5.75)
-put('pottedPlant_SE', 0.25, 12.4, { hit: 'plant' })
+put('pottedPlant_SE', 0.25, 12.4, { hit: 'plant', scale: PLANT })
 put('loungeSofa_SE', 0.1, 10.3, { tint: TINT.sofa })
 put('tableCoffee_SE', 0.85, 10.45)
 put('lampRoundFloor_SE', 0.12, 11.5, { light: 'lamp', hit: 'lamp' })
@@ -179,8 +188,8 @@ put('table_SW', 3.48, 2.5)
   wp(`meeting.seat.${i + 4}`, x + 0.1, 3.1, 3, 0.24)
 })
 wp('meeting.board', 4.95, 1.0, 1)
-put('pottedPlant_SE', 6.5, 0.3, { hit: 'plant' })
-put('pottedPlant_SE', 0.3, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 6.5, 0.3, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 0.3, 4.4, { hit: 'plant', scale: PLANT })
 put('cabinetTelevision_SE', 0.08, 2.2)
 
 // ───── 茶水间 ─────
@@ -197,7 +206,7 @@ put('stoolBar_SE', 9.05, 2.35, { block: false })
 put('stoolBar_SE', 9.05, 2.8, { block: false })
 put('loungeSofa_SE', 7.15, 2.3, { tint: TINT.sofa2 })
 put('tableCoffee_SE', 7.8, 2.65)
-put('pottedPlant_SE', 11.0, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 11.0, 4.4, { hit: 'plant', scale: PLANT })
 wp('pantry.coffee', 8.82, 0.9, 3)
 wp('pantry.coffee.2', 9.4, 1.2, 3)
 wp('pantry.sofa.1', 7.38, 2.6, 0, 0.22)
@@ -208,76 +217,23 @@ wp('pantry.sofa.3', 8.7, 2.6, 0, 0.3)
 FRAMES.forEach((f, i) => wp(`gallery.slot.${i + 1}`, f.gx + f.w / 2, 1.0 + (i >= 4 ? 0.3 : 0), 3))
 put('benchCushion_SW', 12.6, 3.2, { tint: TINT.bench })
 put('benchCushion_SW', 13.8, 3.2, { tint: TINT.bench })
-put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant' })
-put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant', scale: PLANT })
 put('speaker_NE', 15.6, 2.0)
 wp('gallery.view', 13.4, 2.4, 3)
 
-// ───── 院子（楼前）与外面的世界 ─────
-wp('yard.bench', 5.5, 15.6, 3, 0.26)
-wp('yard.tree', 3.0, 16.6, 0)
-wp('yard.patch', 12.4, 16.2, 1)
-wp('yard.lawn', 8.2, 17.6, 3)
-wp('yard.side', 18.2, 6.8, 2)
-put('benchCushion_SW', 5.1, 15.2, { tint: TINT.bench })
-putC('tree_oak_SE', 2.4, 16.4, { hit: 'tree' })
-putC('tree_default_SE', 1.0, 14.6)
-putC('tree_fat_SE', 15.0, 17.4)
-putC('tree_detailed_SE', 18.6, 3.0)
-putC('tree_simple_SE', 19.0, 11.4)
-putC('plant_bushLarge_SE', 7.0, 14.0)
-putC('plant_bush_SE', 12.0, 14.1)
-putC('plant_bushDetailed_SE', 17.1, 1.2)
-putC('flower_redA_SE', 4.0, 14.2, { block: false })
-putC('flower_yellowA_SE', 8.5, 14.1, { block: false })
-putC('flower_purpleA_SE', 16.9, 7.6, { block: false })
-putC('flower_redA_SE', 16.9, 10.4, { block: false })
-// 菜畦
-;[[11.0, 15.6], [11.6, 15.6], [12.2, 15.6], [11.0, 16.6], [11.6, 16.6], [12.2, 16.6]].forEach(([x, y], i) =>
-  putC(['crop_pumpkin_SE', 'crop_carrot_SE', 'crop_turnip_SE'][i % 3], x + 0.3, y + 0.3, { block: false, scale: 1.2 }))
-// 远处的树林（围住大世界）
-const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647) })()
-const TREES = ['tree_default_SE', 'tree_oak_SE', 'tree_pineRoundA_SE', 'tree_pineTallA_SE', 'tree_fat_SE', 'tree_simple_SE']
-for (let i = 0; i < 70; i++) {
-  const side = i % 4
-  const t = rnd()
-  const x = side === 0 ? WORLD.x0 + 1 + rnd() * 4 : side === 1 ? WORLD.x1 - 1 - rnd() * 3 : WORLD.x0 + 1 + t * (WORLD.x1 - WORLD.x0 - 2)
-  const y = side === 2 ? WORLD.y0 + 1 + rnd() * 4 : side === 3 ? WORLD.y1 - 1 - rnd() * 2 : WORLD.y0 + 1 + t * (WORLD.y1 - WORLD.y0 - 2)
-  if (y > 19.8 && y < 23.4) continue // 马路
-  if (x > 22.4 && x < 25.6) continue
-  putC(TREES[Math.floor(rnd() * TREES.length)], x, y, { scale: 1.3 + rnd() * 0.5 })
-}
-;[[-3, 2], [-4.5, 9], [-2, 15.5], [20.5, 16], [27, 6], [26.5, 14.5], [6, -4], [14, -5.5]].forEach(([x, y]) => putC('rock_largeA_SE', x, y, { scale: 1.1 }))
-;[[-1.5, 5.5], [-2.5, 12], [19.6, 14.2], [21, 0.5]].forEach(([x, y]) => putC('stump_round_SE', x, y))
-
-/** 马路 / 小路（地面多边形） */
-export const ROADS = [
-  { x0: WORLD.x0, y0: 20.2, x1: WORLD.x1, y1: 23.0, kind: 'road' as const },
-  { x0: 22.8, y0: WORLD.y0, x1: 25.4, y1: WORLD.y1, kind: 'road' as const },
-  { x0: 9.4, y0: 13, x1: 10.4, y1: 20.2, kind: 'path' as const },
-  { x0: 16, y0: 8.6, x1: 22.8, y1: 9.4, kind: 'path' as const },
-  { x0: -10, y0: 19.4, x1: 22.8, y1: 20.2, kind: 'walk' as const },
-  { x0: 22.0, y0: -9, x1: 22.8, y1: 20.2, kind: 'walk' as const },
-]
-/** 远处的楼（几何体块，非素材） */
-export const BLOCKS = [
-  { x0: 26.2, y0: -6, x1: 29.5, y1: -1.5, h: 3.2, color: '#e9dccb', roof: '#c97b5a' },
-  { x0: 26.2, y0: 1, x1: 29.5, y1: 4.5, h: 2.2, color: '#f1e7d6', roof: '#8aa8c4' },
-  { x0: 26.4, y0: 24, x1: 29.6, y1: 27.5, h: 2.6, color: '#efe2cf', roof: '#9bb67c' },
-  { x0: -9.5, y0: 24, x1: -5.5, y1: 27.5, h: 1.8, color: '#f2e6d4', roof: '#c97b5a' },
-  { x0: 12, y0: 24.2, x1: 17, y1: 27.6, h: 2.4, color: '#ece0ce', roof: '#b9a1d6' },
-]
-/** 菜畦 */
-export const PATCH = { x0: 10.8, y0: 15.4, x1: 13.2, y1: 17.4 }
+// ───── 原来院子里的去处，挪进室内（路点 id 不变） ─────
+wp('yard.bench', 13.05, 3.62, 3, 0.26) // 成果墙前的长凳
+wp('yard.tree', 14.6, 12.2, 0) // 工作区角落的大盆栽旁伸懒腰
+wp('yard.patch', 6.75, 12.35, 2) // 给工作区门口的盆栽浇水
+wp('yard.lawn', 10.2, 12.25, 3) // 工作区前排的空地（庆祝）
+wp('yard.side', 6.2, 3.9, 2) // 会议室窗边打电话
 
 /** 吊灯（夜里开） */
 export const CEILING_LIGHTS: [number, number, RoomId | 'hall'][] = [
   [3.5, 2.6, 'meeting'], [9.2, 2.4, 'pantry'], [13.8, 2.4, 'gallery'], [2.5, 9, 'boss'],
   [8, 8, 'work'], [11.8, 8, 'work'], [8.8, 11.4, 'work'], [12.6, 11.4, 'work'], [15, 9, 'work'],
 ]
-/** 路灯 */
-export const STREET_LIGHTS: [number, number][] = [[2, 19.6], [10.9, 19.6], [19, 19.6], [22.2, 12], [22.2, 2], [22.2, -6]]
-
 export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) ?? null
 
 /** 空闲去处 */

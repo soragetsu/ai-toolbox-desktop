@@ -120,15 +120,10 @@ export interface Task {
 
 // ───────────────────────── 员工 ─────────────────────────
 
-/** 配饰图层（BRIEF §5.3：帽 / 脸 / 颈 / 手持） */
-export interface Decor {
-  hat?: string
-  face?: string
-  neck?: string
-  prop?: string
-}
+/** 仓仓的灰阶道具（docs/ui-calm/mascot-cangcang 专家团：同一只仓仓，靠道具区分岗位） */
+export type EmployeeProp = 'bowtie' | 'megaphone' | 'glasses' | 'beret' | 'clapper' | 'magnifier' | 'headset'
 
-/** 员工注册表条目（OFFICE-PLAN §2：{ expertId, sessionId, tools[], persona, decor }） */
+/** 员工注册表条目（OFFICE-PLAN §2：{ expertId, sessionId, tools[], persona, prop }） */
 export interface Employee {
   /** 员工 id，同 BRIEF §5.3（butler / director / writer / painter / editor / leads / service） */
   id: string
@@ -144,7 +139,8 @@ export interface Employee {
   persona: string
   /** 主色 */
   color: string
-  decor: Decor
+  /** 仓仓道具 */
+  prop: EmployeeProp
   /** 工具图标（BRIEF §5.3 的「工具图标」列）：list / film / pencil / brush / clapper / phone / chat */
   icon: string
   /** 工位序号 → 路点 work.desk.<id> */

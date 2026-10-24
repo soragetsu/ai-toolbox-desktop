@@ -10,7 +10,7 @@ import type { DropHint, DropZone } from './studio/render'
 import type { TimeMode } from './studio/lighting'
 import { useOffice, usePrefersReduced } from './shared/useOffice'
 import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, InboxList, OperationWindow, OutputPreview, StatsCard, TaskBoard } from './shared/overlays'
-import { CameraBar, ControlBar } from './shared/ControlBar'
+import { ControlBar, SHADOW_CARD } from './shared/ControlBar'
 import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 
@@ -36,7 +36,6 @@ function Office() {
   const { store, state, demo } = useOffice()
   const { go } = useNav()
   const scene = useRef<SceneHandle>(null)
-  const minimap = useRef<HTMLCanvasElement>(null)
   const sysReduced = usePrefersReduced()
   const [reduced, setReduced] = useState(sysReduced || q.has('noanim'))
   const [time, setTime] = useState<TimeMode>((q.get('time') as TimeMode) || 'auto')
@@ -146,7 +145,7 @@ function Office() {
   // ───── 浮层 ─────
   const anchorOf = (o: Open): string => {
     switch (o.kind) {
-      case 'approval': { const a = pendingApprovals(state).find((x) => x.id === o.id); return a ? `actor:${a.employeeId}` : 'door' }
+      case 'approval': { const a = pendingApprovals(state).find((x) => x.id === o.id); return a ? (a.kind === 'quote' ? `actor:${a.employeeId}` : `side:${a.employeeId}`) : 'door' }
       case 'ops': return `actor:${o.id}`
       case 'assign': return `actor:${o.emp}`
       case 'board': return 'board'
@@ -162,16 +161,16 @@ function Office() {
 
   let overlay: JSX.Element | null = null
   if (open) {
-    const box = (title: React.ReactNode, body: React.ReactNode, w = 340, tone?: 'work' | 'wait' | 'fail' | 'done' | 'idle', sub?: React.ReactNode) =>
-      <Anchored key={open.kind + ('id' in open ? open.id : '')} getPos={getPos} width={w} onClose={close} title={title} tone={tone} sub={sub}>{body}</Anchored>
+    const box = (title: React.ReactNode, body: React.ReactNode, w = 340, tone?: 'work' | 'wait' | 'fail' | 'done' | 'idle', sub?: React.ReactNode, radius?: number) =>
+      <Anchored key={open.kind + ('id' in open ? open.id : '')} getPos={getPos} width={w} onClose={close} title={title} tone={tone} sub={sub} radius={radius}>{body}</Anchored>
     if (open.kind === 'approval') {
       const a = pendingApprovals(state).find((x) => x.id === open.id)
       if (a) overlay = box(a.kind === 'quote' ? `报价确认 · ${state.tasks[a.taskId]?.title ?? ''}` : `审批 · ${a.title}`,
         <ApprovalCard item={a} state={state} employees={employees} onDecide={(d) => decide(a.id, d)} onQuote={(ok) => { src.confirmQuote(a.taskId, ok).catch(err); setOpen(null) }} />,
-        a.kind === 'quote' ? 420 : 340, 'wait', a.kind === 'quote' ? '所有人都停下等你确认' : `${name(a.employeeId)} 在门口等你`)
+        a.kind === 'quote' ? 420 : 248, 'wait', a.kind === 'quote' ? '所有人都停下等你确认' : undefined, 18)
     } else if (open.kind === 'ops') {
       const e = employees.find((x) => x.id === open.id)
-      if (e) overlay = box(<span className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: e.color }} />{e.name}的操作窗口</span>,
+      if (e) overlay = box(`${e.name}的操作窗口`,
         <OperationWindow id={e.id} state={state} employees={employees} />, 380, undefined, e.role)
     } else if (open.kind === 'board') {
       overlay = box(task ? `白板 · ${task.title}` : '任务白板', <TaskBoard task={task} employees={employees} onResume={() => task && src.resumeTask(task.id).catch(err)} onCancel={() => task && src.cancelTask(task.id).catch(err)} />, 440, undefined, task ? TASK_TXT[task.status] : undefined)
@@ -193,31 +192,32 @@ function Office() {
       if (e && task) overlay = box(`派活给${e.name}`, steps.length
         ? <AssignCard emp={e} task={task} steps={steps} initial={open.initial} employees={employees} unsupported={!src.assignStep}
             onCancel={close} onConfirm={(stepId) => { src.assignStep?.({ taskId: task.id, stepId, employeeId: e.id }).then(() => setToast(`已改派给${e.name}`)).catch(err); setOpen(null) }} />
-        : <p className="text-[#9a8b76]">这一步已经开始了，不能再改派。</p>, 340, 'work')
+        : <p className="text-[#A3A6AD]">这一步已经开始了，不能再改派。</p>, 340, 'work')
     }
   }
 
-  const ui = { selected, follow, reduced, time }
+  // 审批卡打开时，那只仓仓的气泡收起（保持递纸姿势，卡片替它说话）
+  const muted = open?.kind === 'approval' ? pendingApprovals(state).find((x) => x.id === open.id)?.employeeId ?? null : null
+  const ui = { selected, follow, reduced, time, muted }
   const idle = !task || ['done', 'canceled', 'failed'].includes(task.status)
   return (
-    <div className="relative h-full min-h-[600px] overflow-hidden rounded-2xl border border-black/5 bg-[#cfe3c4]" data-testid="office-page">
-      <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} minimap={minimap} />
+    <div className="relative h-full min-h-[600px] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[#FAFAF8]" data-testid="office-page">
+      <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} />
       <div className="pointer-events-none absolute inset-0">
         {idle && !open && <Sign getPos={() => scene.current?.anchor('bossDesk') ?? null} text={task?.status === 'done' ? '简报在老板桌上 · 点桌子查看或再下达一个任务' : '点老板桌，下达任务'} />}
         {overlay}
-        {toast && <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg bg-[#3a3128]/90 px-3 py-1.5 text-[12px] text-white shadow">{toast}</div>}
-        <div onPointerDown={(e) => e.stopPropagation()} className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-xl border border-white/60 bg-[#fffaf0]/80 p-1 text-[11.5px] text-[#6d5e4b] shadow-[0_6px_18px_rgba(70,50,20,.12)] backdrop-blur">
-          <span className="px-1.5 text-[#a08f78]">专业模式</span>
-          {PRO.map((p) => <button key={p.id} onClick={() => go(p.id)} className="h-6 rounded-md px-1.5 hover:bg-[#f0e5d2]">{p.label}</button>)}
+        {toast && <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-[#0B0B0C] px-3.5 py-1.5 text-[12px] text-white shadow-[0_8px_24px_-8px_rgba(15,17,21,.35)]">{toast}</div>}
+        <div onPointerDown={(e) => e.stopPropagation()} className={`pointer-events-auto absolute right-4 top-4 z-10 flex items-center gap-0.5 rounded-[14px] bg-white p-1 text-[12px] text-[#3D3F44] ${SHADOW_CARD}`}>
+          <span className="px-2 text-[#A3A6AD]">专业模式</span>
+          {PRO.map((p) => <button key={p.id} onClick={() => go(p.id)} className="h-7 rounded-[8px] px-2 hover:bg-[#ECEDF0]">{p.label}</button>)}
         </div>
-        <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} />
-        <CameraBar minimap={minimap} onHome={() => scene.current?.home()} onOverview={() => scene.current?.overview()} onZoom={(f) => scene.current?.zoomBy(f)} />
+        <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} onHome={() => scene.current?.home()} onZoom={(f) => scene.current?.zoomBy(f)} />
       </div>
     </div>
   )
 }
 
-/** 老板桌上方的小木牌提示（跟随镜头） */
+/** 老板桌上方的白卡提示（跟随镜头） */
 function Sign({ getPos, text }: { getPos: () => { x: number; y: number } | null; text: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -226,9 +226,9 @@ function Sign({ getPos, text }: { getPos: () => { x: number; y: number } | null;
     tick(); return () => cancelAnimationFrame(raf)
   })
   return (
-    <div ref={ref} className="absolute left-0 top-0 z-[5] whitespace-nowrap rounded-md border border-[#8a6a45] bg-[#c99a62] px-2.5 py-1 text-[12px] font-medium text-[#fff8ec] opacity-0 shadow-[0_3px_0_#8a6a45,0_6px_12px_rgba(60,40,20,.25)]">
+    <div ref={ref} className={`absolute left-0 top-0 z-[5] whitespace-nowrap rounded-[10px] bg-white px-3 py-1.5 text-[12px] text-[#0B0B0C] opacity-0 ${SHADOW_CARD}`}>
       {text}
-      <span className="absolute left-1/2 top-full h-3 w-[3px] -translate-x-1/2 bg-[#8a6a45]" />
+      <span className="absolute left-1/2 top-full -mt-[5px] h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-white" />
     </div>
   )
 }
