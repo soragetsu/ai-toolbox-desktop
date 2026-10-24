@@ -53,6 +53,7 @@
 | `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 已合并（#62） |
 | `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 已合并（#63） |
 | `docs/talent-market-plan` | 人才市场方案（岗位卡 / 招聘 / 动态工位，用户 = 老板、专家 = 员工）：`docs/TALENT-MARKET-PLAN.md` | 已合并（#66），Q1–Q9 按建议，先做爆款导演 |
+| `feat/analyze` | 爆款导演上岗（TALENT-MARKET-PLAN §12）：`plugins/analyze`（新，`analyze.video`）、`plugins/web`（新，`web.search` / `web.fetch`）、`server/src/routes/search.ts`（新）与 `app.ts` 一行注册、`billing.ts` 计价两行、`config.ts` 的 `deepseekToolsUrl`、`dev-mocks.ts` 搜索 mock、`.env.example` 追加、`main/index.ts` 一行 import、`main/search.ts`（新，自用 Key）、`preload/index.ts` 与 `lib/mock.ts` 追加 `search`、`packages/office` 的 director 一条与搜索路由默认值 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
