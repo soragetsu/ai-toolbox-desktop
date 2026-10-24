@@ -152,7 +152,14 @@ export class StudioRenderer {
     const list: Drawable[] = []
     for (const it of ITEMS) if (!it.floor) list.push({ key: depthOf(it), draw: () => this.drawItem(it, f) })
     for (const w of WALLS) if (w.kind !== 'outer') for (const piece of split(w)) list.push({ key: (piece.x0 + piece.x1) / 2 + (piece.y0 + piece.y1) / 2 + 0.02, draw: () => this.drawWall(piece, w) })
-    for (const r of ROOMS) if (r.plaque) { const pq = r.plaque; list.push({ key: pq.gx + pq.gy + 0.08, draw: () => this.drawPlaque(r.name, pq.axis, pq.gx, pq.gy, f.hover === `room:${r.id}`) }) }
+    // 房间牌和墙一样切成小段排深度：墙后的人先画、墙前的人后画，不会被墙后的人压住
+    for (const r of ROOMS) if (r.plaque) {
+      const pq = r.plaque, len = this.plaqueLen(r.name), a0 = pq.dir > 0 ? pq.from : pq.from - len, n = Math.ceil(len / 0.25)
+      for (let i = 0; i < n; i++) {
+        const c = a0 + (len * (i + 0.5)) / n
+        list.push({ key: c + pq.line + 0.08, draw: () => this.drawPlaque(r.name, pq.axis, pq.line, a0, f.hover === `room:${r.id}`, GLASS_TOP, [i / n, (i + 1) / n]) })
+      }
+    }
     // 每个工位上的个人小摆件（主色）
     for (const e of f.employees) { const d = DESKS[e.id]; if (d) list.push({ key: d.x + d.y + 1.4, draw: () => this.drawOrnament(d.x + 0.2, d.y + 0.33) }) }
     list.push({ key: 2.3 + 8.7 + 1.5, draw: () => this.drawInbox(f) })
@@ -407,7 +414,7 @@ export class StudioRenderer {
       if (o) this.wallHit(`gallery:${i + 1}`, 'x', fr.gx, 0.015, fr.top, fr.w, fr.h)
     })
     // 墙上的标题木牌
-    this.drawPlaque('成果墙 · 交付的成果', 'x', 11.85, 0.02, false, 1.42)
+    this.drawPlaque('成果墙 · 交付的成果', 'x', -0.04, 11.9, false, 1.38, undefined, 16)
   }
 
   /** 挂画（只是装饰） */
@@ -440,20 +447,29 @@ export class StudioRenderer {
     }
   }
 
-  private drawPlaque(text: string, axis: 'x' | 'y', gx: number, gy: number, hl: boolean, top = GLASS_TOP) {
+  private plaqueLen(text: string, px = 22) {
+    this.ctx.font = `700 ${px}px "PingFang SC","Microsoft YaHei",sans-serif`
+    return (this.ctx.measureText(text).width + px * 1.45) / 100
+  }
+
+  /**
+   * 墙上的白底灰字牌。a0 = 牌子沿墙方向的最小坐标（axis='x' 是 gx，axis='y' 是 gy），top = 牌子上沿高度。
+   * part 只画牌子的一段（按宽度比例），给深度排序切片用。
+   */
+  private drawPlaque(text: string, axis: 'x' | 'y', line: number, a0: number, hl: boolean, top = GLASS_TOP, part?: [number, number], px = 22) {
     const { ctx, base } = this
+    const tw = this.plaqueLen(text, px) * 100, th = Math.round(px * 1.55), r = Math.round(px * 0.36)
     ctx.save()
-    ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif'
-    const tw = ctx.measureText(text).width + 32
-    const off = tw / 200
-    if (axis === 'x') wallPlane(ctx, base, 'x', gx - (top === GLASS_TOP ? off : 0), gy + 0.06, top)
-    else wallPlane(ctx, base, 'y', gx + 0.06, gy + off, top)
-    ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif'
+    // axis='y' 的墙面本地 x 朝 -gy 读，原点在牌子 gy 最大的一端
+    if (axis === 'x') wallPlane(ctx, base, 'x', a0, line + 0.06, top)
+    else wallPlane(ctx, base, 'y', line + 0.06, a0 + tw / 100, top)
+    if (part) { ctx.beginPath(); ctx.rect(tw * part[0] - 0.5, -4, tw * (part[1] - part[0]) + 1, th + 10); ctx.clip() }
+    ctx.font = `700 ${px}px "PingFang SC","Microsoft YaHei",sans-serif`
     // 房间牌：白底灰字
-    ctx.fillStyle = 'rgba(20,20,20,.07)'; rr(ctx, 1, 3, tw, 34, 8); ctx.fill()
-    ctx.fillStyle = '#FFFFFF'; rr(ctx, 0, 0, tw, 34, 8); ctx.fill()
-    ctx.strokeStyle = hl ? '#C9C9C5' : LINE; ctx.lineWidth = 1.5; rr(ctx, 0, 0, tw, 34, 8); ctx.stroke()
-    ctx.fillStyle = hl ? INK : INK_2; ctx.textBaseline = 'middle'; ctx.fillText(text, 16, 18)
+    ctx.fillStyle = 'rgba(20,20,20,.07)'; rr(ctx, 1, 3, tw, th, r); ctx.fill()
+    ctx.fillStyle = '#FFFFFF'; rr(ctx, 0, 0, tw, th, r); ctx.fill()
+    ctx.strokeStyle = hl ? '#C9C9C5' : LINE; ctx.lineWidth = 1.5; rr(ctx, 0, 0, tw, th, r); ctx.stroke()
+    ctx.fillStyle = hl ? INK : INK_2; ctx.textBaseline = 'middle'; ctx.textAlign = 'center'; ctx.fillText(text, tw / 2, th / 2 + 1)
     ctx.restore()
   }
 
