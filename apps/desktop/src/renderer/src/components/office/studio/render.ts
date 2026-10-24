@@ -679,74 +679,57 @@ export class StudioRenderer {
     // 避免互相压住：按 y 排序后上下错开
     items.sort((p, q) => p.p.y - q.p.y)
     const placed: { x: number; y: number; w: number; h: number }[] = []
+    const FONT = '"PingFang SC","Microsoft YaHei",sans-serif'
     for (const it of items) {
-      const font = `${12.5 * k}px "PingFang SC","Microsoft YaHei",sans-serif`
-      const bold = `600 ${11.5 * k}px "PingFang SC","Microsoft YaHei",sans-serif`
-      ctx.font = bold
-      const nw = ctx.measureText(it.b.name).width + 12 * k
+      const open = it.hover || !it.b.short || !!it.b.bang
+      const font = `${12 * k}px ${FONT}`
+      const nameFont = `${11.5 * k}px ${FONT}`
+      const pad = 9 * k, dot = 6 * k, gap = 6 * k
+      ctx.font = nameFont
+      const nw = open ? ctx.measureText(it.b.name).width + gap : 0
       ctx.font = font
-      const text = clip(ctx, it.b.text, 260 * k)
+      const text = open ? clip(ctx, it.b.text, 260 * k) : it.b.short!
       const tw = ctx.measureText(text).width
-      const bang = it.b.bang ? 26 * k : 0
-      const w = nw + tw + 20 * k + bang, h = 26 * k
-      let x = it.p.x - w / 2, y = it.p.y - h - 10 * k
+      const bang = it.b.bang ? 16 * k + gap : 0
+      const bar = open && it.b.progress != null
+      const w = pad * 2 + bang + dot + gap + nw + tw, h = (bar ? 30 : 24) * k
+      let x = it.p.x - w / 2, y = it.p.y - h - 8 * k
       for (const r of placed) if (Math.abs(r.x + r.w / 2 - (x + w / 2)) < (r.w + w) / 2 && Math.abs(r.y - y) < h + 2) y = r.y - h - 4
       placed.push({ x, y, w, h })
-      const tone = TONE[it.b.tone]
+      // 白卡（shadow-card：0.5px 描影 + 柔和投影，无描边）
       ctx.save()
-      ctx.shadowColor = 'rgba(70,45,20,.22)'; ctx.shadowBlur = 8 * k; ctx.shadowOffsetX = 2 * k; ctx.shadowOffsetY = 4 * k
-      ctx.fillStyle = 'rgba(255,252,246,.97)'
-      rr(ctx, x, y, w, h, h / 2); ctx.fill()
+      ctx.shadowColor = 'rgba(15,17,21,.10)'; ctx.shadowBlur = 12 * k; ctx.shadowOffsetY = 4 * k
+      ctx.fillStyle = '#FFFFFF'
+      rr(ctx, x, y, w, h, 10 * k); ctx.fill()
       ctx.restore()
-      // 尾巴
-      ctx.fillStyle = 'rgba(255,252,246,.97)'
-      ctx.beginPath(); ctx.moveTo(it.p.x - 6 * k, y + h - 1); ctx.lineTo(it.p.x, Math.min(it.p.y - 3, y + h + 8 * k)); ctx.lineTo(it.p.x + 6 * k, y + h - 1); ctx.closePath(); ctx.fill()
-      ctx.strokeStyle = it.b.tone === 'idle' ? 'rgba(120,100,80,.25)' : tone; ctx.lineWidth = it.b.tone === 'idle' ? 1 : 1.6
-      rr(ctx, x, y, w, h, h / 2); ctx.stroke()
-      // 名牌
-      ctx.fillStyle = it.b.color
-      rr(ctx, x + 4 * k + bang, y + 4 * k, nw, h - 8 * k, (h - 8 * k) / 2); ctx.fill()
-      ctx.fillStyle = '#fff'; ctx.font = bold; ctx.textBaseline = 'middle'
-      ctx.fillText(it.b.name, x + 4 * k + bang + 6 * k, y + h / 2 + 0.5)
-      ctx.fillStyle = it.b.tone === 'fail' ? TONE.fail : '#3a3128'; ctx.font = font
-      ctx.fillText(text, x + 10 * k + bang + nw, y + h / 2 + 0.5)
+      ctx.strokeStyle = 'rgba(15,17,21,.08)'; ctx.lineWidth = 0.5
+      rr(ctx, x, y, w, h, 10 * k); ctx.stroke()
+      ctx.fillStyle = '#FFFFFF'
+      ctx.beginPath(); ctx.moveTo(it.p.x - 5 * k, y + h - 0.5); ctx.lineTo(it.p.x, Math.min(it.p.y - 2, y + h + 6 * k)); ctx.lineTo(it.p.x + 5 * k, y + h - 0.5); ctx.closePath(); ctx.fill()
+      const cy = y + (bar ? 12.5 : 12) * k
+      let cx = x + pad
       if (it.b.bang) {
-        const cx = x + 4 * k + 10 * k, cy = y + h / 2
-        const pulse = f.reduced ? 0 : Math.sin(f.now / 180) * 1.5
-        ctx.fillStyle = TONE.wait; ctx.beginPath(); ctx.arc(cx, cy, 10 * k + pulse, 0, Math.PI * 2); ctx.fill()
-        ctx.fillStyle = '#fff'; ctx.font = `800 ${13 * k}px sans-serif`; ctx.textAlign = 'center'; ctx.fillText(it.b.bang.label, cx, cy + 1); ctx.textAlign = 'left'
-        this.hits.push({ id: `approval:${it.b.bang.approvalId}`, x, y, w, h })
-      } else this.hits.push({ id: `actor:${it.a.id}`, x, y, w, h })
+        const pulse = f.reduced ? 0 : Math.sin(f.now / 180) * 0.8
+        ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(cx + 8 * k, cy, 8 * k + pulse, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = '#fff'; ctx.font = `700 ${11 * k}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(it.b.bang.label, cx + 8 * k, cy + 0.5); ctx.textAlign = 'left'
+        cx += bang
+      }
+      ctx.fillStyle = TONE[it.b.tone]; ctx.beginPath(); ctx.arc(cx + dot / 2, cy, dot / 2, 0, Math.PI * 2); ctx.fill()
+      cx += dot + gap
+      ctx.textBaseline = 'middle'
+      if (open) { ctx.fillStyle = '#6E7178'; ctx.font = nameFont; ctx.fillText(it.b.name, cx, cy + 0.5); cx += nw }
+      ctx.fillStyle = it.b.tone === 'fail' ? TONE.fail : '#0B0B0C'; ctx.font = font
+      ctx.fillText(text, cx, cy + 0.5)
+      if (bar) {
+        const bx = x + pad, bw = w - pad * 2, by = y + h - 7 * k
+        ctx.fillStyle = '#EEEFF2'; rr(ctx, bx, by, bw, 2 * k, 1 * k); ctx.fill()
+        ctx.fillStyle = INK; rr(ctx, bx, by, Math.max(2 * k, bw * (it.b.progress ?? 0)), 2 * k, 1 * k); ctx.fill()
+      }
+      if (it.b.bang) this.hits.push({ id: `approval:${it.b.bang.approvalId}`, x, y, w, h })
+      else this.hits.push({ id: `actor:${it.a.id}`, x, y, w, h })
     }
   }
 
-  /** 小地图上的点 → 镜头对准 */
-  minimapTo(mx: number, my: number, W: number, H: number) {
-    const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)
-    const s = Math.min(W / (b.x - a.x), H / (d.y - c.y))
-    const ox = W / 2 - ((a.x + b.x) / 2) * s, oy = H / 2 - ((c.y + d.y) / 2) * s
-    this.target.x = (mx - ox) / s; this.target.y = (my - oy) / s; this.clamp()
-  }
-  /** 小地图 */
-  drawMinimap(m: CanvasRenderingContext2D, W: number, H: number, f: Frame) {
-    const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)
-    const s = Math.min(W / (b.x - a.x), H / (d.y - c.y))
-    const ox = W / 2 - ((a.x + b.x) / 2) * s, oy = H / 2 - ((c.y + d.y) / 2) * s
-    m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, W, H)
-    m.setTransform(s, 0, 0, s, ox, oy)
-    for (const r of ROOMS) { groundPath(m, r.x0, r.y0, r.x1, r.y1); m.fillStyle = FLOOR[r.floor][0]; m.fill(); m.strokeStyle = '#b9a88f'; m.lineWidth = 2 / s * 0.8; m.stroke() }
-    for (const ac of f.director.actors.values()) {
-      if (!ac.visible) continue
-      const e = f.employees.find((x) => x.id === ac.id)
-      const p = iso(ac.x, ac.y)
-      m.fillStyle = e?.color ?? '#333'; m.beginPath(); m.arc(p.x, p.y, 3.2 / s, 0, Math.PI * 2); m.fill()
-      if (ac.state === 'waiting') { m.strokeStyle = TONE.wait; m.lineWidth = 1.6 / s; m.stroke() }
-    }
-    const cam = this.cam
-    m.strokeStyle = '#2f6fd0'; m.lineWidth = 1.6 / s
-    m.strokeRect(cam.x - cam.w / 2 / cam.zoom, cam.y - cam.h / 2 / cam.zoom, cam.w / cam.zoom, cam.h / cam.zoom)
-    return { s, ox, oy }
-  }
 }
 
 const GLASS_TOP = 1.02

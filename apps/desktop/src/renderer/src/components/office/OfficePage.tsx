@@ -10,7 +10,7 @@ import type { DropHint, DropZone } from './studio/render'
 import type { TimeMode } from './studio/lighting'
 import { useOffice, usePrefersReduced } from './shared/useOffice'
 import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, InboxList, OperationWindow, OutputPreview, StatsCard, TaskBoard } from './shared/overlays'
-import { CameraBar, ControlBar } from './shared/ControlBar'
+import { ControlBar, SHADOW_CARD } from './shared/ControlBar'
 import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 
@@ -36,7 +36,6 @@ function Office() {
   const { store, state, demo } = useOffice()
   const { go } = useNav()
   const scene = useRef<SceneHandle>(null)
-  const minimap = useRef<HTMLCanvasElement>(null)
   const sysReduced = usePrefersReduced()
   const [reduced, setReduced] = useState(sysReduced || q.has('noanim'))
   const [time, setTime] = useState<TimeMode>((q.get('time') as TimeMode) || 'auto')
@@ -200,24 +199,23 @@ function Office() {
   const ui = { selected, follow, reduced, time }
   const idle = !task || ['done', 'canceled', 'failed'].includes(task.status)
   return (
-    <div className="relative h-full min-h-[600px] overflow-hidden rounded-2xl border border-black/5 bg-[#cfe3c4]" data-testid="office-page">
-      <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} minimap={minimap} />
+    <div className="relative h-full min-h-[600px] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[#FAFAF8]" data-testid="office-page">
+      <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} />
       <div className="pointer-events-none absolute inset-0">
         {idle && !open && <Sign getPos={() => scene.current?.anchor('bossDesk') ?? null} text={task?.status === 'done' ? '简报在老板桌上 · 点桌子查看或再下达一个任务' : '点老板桌，下达任务'} />}
         {overlay}
-        {toast && <div className="absolute left-1/2 top-3 z-30 -translate-x-1/2 rounded-lg bg-[#3a3128]/90 px-3 py-1.5 text-[12px] text-white shadow">{toast}</div>}
-        <div onPointerDown={(e) => e.stopPropagation()} className="pointer-events-auto absolute right-3 top-3 z-10 flex items-center gap-0.5 rounded-xl border border-white/60 bg-[#fffaf0]/80 p-1 text-[11.5px] text-[#6d5e4b] shadow-[0_6px_18px_rgba(70,50,20,.12)] backdrop-blur">
-          <span className="px-1.5 text-[#a08f78]">专业模式</span>
-          {PRO.map((p) => <button key={p.id} onClick={() => go(p.id)} className="h-6 rounded-md px-1.5 hover:bg-[#f0e5d2]">{p.label}</button>)}
+        {toast && <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-[#0B0B0C] px-3.5 py-1.5 text-[12px] text-white shadow-[0_8px_24px_-8px_rgba(15,17,21,.35)]">{toast}</div>}
+        <div onPointerDown={(e) => e.stopPropagation()} className={`pointer-events-auto absolute right-4 top-4 z-10 flex items-center gap-0.5 rounded-[14px] bg-white p-1 text-[12px] text-[#3D3F44] ${SHADOW_CARD}`}>
+          <span className="px-2 text-[#A3A6AD]">专业模式</span>
+          {PRO.map((p) => <button key={p.id} onClick={() => go(p.id)} className="h-7 rounded-[8px] px-2 hover:bg-[#ECEDF0]">{p.label}</button>)}
         </div>
-        <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} />
-        <CameraBar minimap={minimap} onHome={() => scene.current?.home()} onOverview={() => scene.current?.overview()} onZoom={(f) => scene.current?.zoomBy(f)} />
+        <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} onHome={() => scene.current?.home()} onZoom={(f) => scene.current?.zoomBy(f)} />
       </div>
     </div>
   )
 }
 
-/** 老板桌上方的小木牌提示（跟随镜头） */
+/** 老板桌上方的白卡提示（跟随镜头） */
 function Sign({ getPos, text }: { getPos: () => { x: number; y: number } | null; text: string }) {
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -226,9 +224,9 @@ function Sign({ getPos, text }: { getPos: () => { x: number; y: number } | null;
     tick(); return () => cancelAnimationFrame(raf)
   })
   return (
-    <div ref={ref} className="absolute left-0 top-0 z-[5] whitespace-nowrap rounded-md border border-[#8a6a45] bg-[#c99a62] px-2.5 py-1 text-[12px] font-medium text-[#fff8ec] opacity-0 shadow-[0_3px_0_#8a6a45,0_6px_12px_rgba(60,40,20,.25)]">
+    <div ref={ref} className={`absolute left-0 top-0 z-[5] whitespace-nowrap rounded-[10px] bg-white px-3 py-1.5 text-[12px] text-[#0B0B0C] opacity-0 ${SHADOW_CARD}`}>
       {text}
-      <span className="absolute left-1/2 top-full h-3 w-[3px] -translate-x-1/2 bg-[#8a6a45]" />
+      <span className="absolute left-1/2 top-full -mt-[5px] h-2.5 w-2.5 -translate-x-1/2 rotate-45 bg-white" />
     </div>
   )
 }

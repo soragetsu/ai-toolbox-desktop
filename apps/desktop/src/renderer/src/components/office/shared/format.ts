@@ -7,7 +7,7 @@ export const KIND_TXT: Record<LogKind, string> = { think: '思考', tool: '工�
 export const STEP_TXT: Record<StepStatus, string> = { pending: '待开始', running: '进行中', waiting_approval: '等审批', done: '完成', failed: '失败', skipped: '已跳过', canceled: '已取消' }
 export const TASK_TXT: Record<TaskStatus, string> = { draft: '拆解中', quoted: '待确认报价', running: '进行中', waiting_approval: '等审批', done: '已完成', failed: '失败', canceled: '已取消' }
 /** 状态色只用在气泡 / 浮层：工作中蓝、等审批琥珀、失败红、完成绿 */
-export const TONE = { work: '#3d7be0', wait: '#e59a1a', fail: '#d9473b', done: '#2f9e63', idle: '#8a8174' } as const
+export const TONE = { work: '#3B82F6', wait: '#E5A000', fail: '#D9473B', done: '#22A06B', idle: '#C9CBD0' } as const
 export type Tone = keyof typeof TONE
 
 /** 积分 P1 一律 0：有积分写积分，否则写调用次数 */
@@ -26,6 +26,10 @@ export interface BubbleInfo {
   name: string
   color: string
   text: string
+  /** 收起时的短状态（「工作中」「去工位」），不给就总是展开 */
+  short?: string
+  /** 0..1，展开时画 2px 进度条 */
+  progress?: number
   /** 等审批：大号「!」，点了直接打开审批卡 */
   bang?: { approvalId: string; label: string }
 }
@@ -52,11 +56,11 @@ export function bubbleFor(a: Actor, e: Employee, s: OfficeState): BubbleInfo | n
     return { ...base, tone: 'fail', text: `${step.title} · ${step.note || `重试 ${step.retries}/2`}` }
   }
   if (es.status === 'working' || es.status === 'handoff') {
-    if (a.state === 'toDesk') return { ...base, tone: 'work', text: `去工位 · ${step?.title ?? es.activity}` }
+    if (a.state === 'toDesk') return { ...base, tone: 'work', short: '去工位', text: `去工位 · ${step?.title ?? es.activity}` }
     const prog = step ? (step.note || `${Math.round(step.progress)}%`) : ''
     const parts = [step?.title ?? es.activity, prog, spendTxt(step?.spent)].filter(Boolean)
     if (step && es.activity && es.activity !== step.title && !parts.includes(es.activity)) parts[0] = es.activity
-    return { ...base, tone: 'work', text: parts.join(' · ') }
+    return { ...base, tone: 'work', short: step && !step.note ? `工作中 · ${Math.round(step.progress)}%` : '工作中', progress: step ? Math.max(0, Math.min(1, step.progress / 100)) : undefined, text: parts.join(' · ') }
   }
   if (es.status === 'celebrate' || a.state === 'celebrate') return { ...base, tone: 'done', text: '交付！' }
   return null
