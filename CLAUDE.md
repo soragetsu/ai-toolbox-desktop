@@ -11,21 +11,16 @@
 | `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 已合并（#9） |
 | `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 已合并（#10） |
 | `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
-| `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
-| `feat/leads-keyword` | 关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信）：`plugins/leads`、`server/src/douyin`、`pages/Leads.tsx`、docs/DOUYIN.md | 进行中（基于 feat/ui-refresh） |
 | `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 已合并（#13） |
 | `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 已合并（#13） |
 | `feat/leads-window` | 获客浏览器 v2 · W：独立抖音窗口 + 悬浮助手面板：`main/douyin-browser.ts`、`main/douyin-panel.ts`、`preload/index.ts` 的 douyinView、`App.tsx` 的 `#/float/*`、`pages/leads/FloatPanel.tsx`、`AssistMode.tsx` / `AutoMode.tsx`；见 docs/LEADS-BROWSER-V2-SPLIT.md | 已合并（随 feat/leads-browser-v2），待真机联调 |
 | `feat/leads-capture` | 获客浏览器 v2 · R：网络数据识别 + 诊断导出 + 选择器校准：`main/douyin-capture.ts`、`preload/douyin-view.ts`、`browser/rules.ts`、`/v1/leads/browser-rules` | 已合并（随 feat/leads-browser-v2），待真机联调 |
-| `feat/grsai-byok` | 生图 / 生视频「使用自己的 grsai Key」直连：`plugins/image`（`grsai-direct.ts` 等）、`main/grsai.ts`、设置页「生图 / 生视频 · grsai」分区（`components/GrsaiSettings.tsx`）、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
 | `feat/register-license-server` | 卡密注册 · 服务端：注册必须带卡密（生产默认开启）、`tx` 可重入、`server/src/license.ts`、注册限流、`/health` 开关字段；见 docs/REGISTER-LICENSE-PLAN.md | 已合并（#33） |
 | `feat/register-license-desktop` | 卡密注册 · 桌面端：`main/auth.ts` 注册带卡密、`auth:serverInfo`、`Login.tsx` 必填提示、`lib/mock.ts`；见 docs/REGISTER-LICENSE-PLAN.md | 已合并（#32） |
-| `feat/asset-library` | 生图 / 生视频共用素材库（全部 / 图片 / 视频）、生视频从素材库选图、文生 / 首帧 / 多图参考模式：`components/AssetLibrary.tsx`、`AssetPreview.tsx`、`pages/Image.tsx`、`pages/Video.tsx`、`plugins/image`（`video.ts`、`grsai-direct.ts`、`grsai-models.ts`）、`server/src/grsai.ts` 的生视频映射 | 进行中 |
 | `feat/assistant-experts-core` | AI 助手「专家团」内核：`packages/agent`（`experts.ts`、`experts-runner.ts`、`AgentEvent` 的 speaker / handoff、按轮工具集）、主进程 `agent:chat` / `agent:experts`、preload 的 `agent`、`lib/mock.ts` 的 agent 预览 | 已合并 |
 | `feat/assistant-experts-ui` | AI 助手「专家团」界面：`components/assistant/`、`App.tsx` 挂载、替换 `AssistantPanel` | 已合并 |
 | `feat/assistant-experts-custom` | AI 助手「专家团」自建角色 + core / ui 联调（含 #20、#21）：`packages/agent/src/experts.ts` 的自建角色校验、主进程 `agent:saveExpert` / `agent:deleteExpert` 与 `settings['assistant.experts']`、`components/assistant/ExpertEditor.tsx`、大厅里的新角色入口与卡片操作 | 已合并 |
 | `feat/assistant-sidebar-entry` | AI 助手「专家团」侧栏入口：删除旧 AI 助手侧栏面板与右下角胶囊；`components/Sidebar.tsx` 的入口卡 `assistant/ExpertEntry.tsx`、`App.tsx` 的 Shell 状态、`assistant/ExpertHall.tsx` 的大厅定位与动画；见 #21 之后的后续 | 已合并（#23，随 #22） |
-| `docs/expert-team-demo` | AI 助手「专家团」交互原型（纯演示，不接代码）：`demos/` | 进行中 |
 | `feat/editor-folder` | 剪辑 · F 素材文件夹扫描与导入：`plugins/editor/src/folder.ts`、`editor.scanFolder`、`editor.probe` 并发上限、`pages/Editor.tsx` 导入区；见 docs/EDITOR-FOLDER-AI-SPLIT.md | 已合并（#28） |
 | `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 已合并（#29） |
 | `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | M1 已合并（#26）；M2 界面可开工 |
@@ -36,7 +31,6 @@
 | `docs/theme-ink-demo` | 宣 / 墨主题（取自新图标，只换配色）：`styles/themes.css` 的 `paper` / `ink`、`lib/appearance.tsx` 的 `THEMES`、`main/settings.ts` / `main/appearance.ts` / preload 的主题 id、docs/THEME-INK.md | 已合并（#37） |
 | `feat/mac-build` | macOS 打包：`electron-builder.config.cjs` 的 mac 配置、`build/entitlements.mac.plist`、`scripts/fetch-ffmpeg-mac.sh`、`release.yml` 的 build-mac / release job、`main/index.ts` 的 ffmpeg 路径；见 docs/RELEASE.md「macOS」 | 已合并（#36） |
 | `feat/account-username` | 账号支持自定义用户名（不再限定手机号 / 邮箱）：`server/src/routes/account.ts` 的 `parseAccount`、`server/src/db.ts` 的 `username` 列与迁移、`context.ts` / `routes/admin.ts` 的 `username` 透出与搜索、桌面端 `main/auth.ts` / `preload/auth.ts` / `components/AccountBadge.tsx` / `pages/Login.tsx` / `lib/mock.ts` | 已合并（#35） |
-| `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；`agent:installDsh` 按需下载（`packages/agent/src/dsh/install.ts`、`main/dsh-install.ts`）；见 docs/OFFICE-PLAN.md §2 | 已合并（#42） |
 | `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
 | `feat/office-core` | 办公室 P1-1 核心：`packages/office`（类型、TaskService / ApprovalGate / CostRouter、员工注册表），纯 TS 不碰界面；见 docs/OFFICE-P1-PLAN.md §3 | 已合并（#44） |
