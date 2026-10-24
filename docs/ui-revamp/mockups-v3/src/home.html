@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Hela · 首页（v3 示例）</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="shell.css">
+<style>
+.main { flex: 1; position: relative; overflow: hidden; }
+.winctl .bell { color: var(--ink-3); } .winctl .bell svg { width: 16px; height: 16px; stroke-width: 1.6; }
+.col { width: var(--content-max); margin: 0 auto; padding-top: 40px; }
+
+.hero { display: flex; align-items: center; gap: 28px; margin-left: -8px; }
+.mascot { width: 148px; height: 148px; position: relative; flex: none; }
+.mascot::before { content: ''; position: absolute; left: 22px; right: 22px; bottom: 6px; height: 16px; border-radius: 50%; background: radial-gradient(closest-side, rgba(15,17,21,.16), rgba(15,17,21,0)); }
+.mascot svg { position: relative; width: 148px; height: 148px; }
+.hero .eyebrow { font-size: var(--fs-meta); color: var(--ink-3); font-weight: 500; display: flex; align-items: center; gap: 8px; }
+.hero h1 { margin-top: 8px; font-size: var(--fs-display); font-weight: 600; letter-spacing: var(--tracking-display); line-height: var(--lh-title); }
+.hero .status { margin-top: 12px; display: flex; align-items: center; gap: 10px; font-size: var(--fs-lead); color: var(--ink-2); }
+
+.composer { margin-top: 22px; background: var(--bg-card); border-radius: var(--r-xl); box-shadow: 0 0 0 1px var(--line-input), var(--shadow-raise); padding: 20px 16px 16px 22px; min-height: 128px; display: flex; flex-direction: column; }
+.composer .phd { font-size: 16px; color: var(--ink-4); display: flex; align-items: center; }
+.caret { width: 1.5px; height: 20px; background: var(--ink); margin-right: 4px; }
+.composer .bar { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+.composer .est { margin-left: auto; margin-right: 8px; font-size: var(--fs-meta); color: var(--ink-4); }
+
+.tabsrow { margin-top: 38px; display: flex; align-items: center; }
+.tabs { display: flex; gap: 4px; }
+.tabs span { height: 32px; padding: 0 14px; border-radius: 999px; display: grid; place-items: center; font-size: var(--fs-body); color: var(--ink-3); }
+.tabs span.on { color: #fff; background: var(--ink); font-weight: 500; }
+.tabsrow .more { margin-left: auto; display: flex; align-items: center; gap: 4px; font-size: var(--fs-meta); color: var(--ink-2); font-weight: 500; }
+
+.grid { margin-top: 16px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+.tpl { padding: 8px; display: flex; flex-direction: column; }
+.tpl.big { grid-column: span 2; }
+.tpl.raise { box-shadow: var(--shadow-raise); }
+.pv { height: 180px; border-radius: var(--r-md); overflow: hidden; position: relative; }
+.collage { display: grid; grid-template-columns: 180px 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 6px; background: transparent; }
+.collage > div { border-radius: 10px; background-color: var(--bg-sunken); }
+.collage > div:first-child { grid-row: span 2; }
+.collage .more { display: grid; place-items: center; font-size: var(--fs-meta); color: var(--ink-2); font-weight: 500; }
+.tpl .tx { padding: 14px 10px 8px 10px; }
+.tpl h3 { font-size: var(--fs-title); font-weight: 600; letter-spacing: var(--tracking-title); line-height: 1.35; }
+.tpl p { margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-body); color: var(--ink-2); }
+.tpl .ft { margin-top: 12px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--ink-2); }
+.tpl .ft .cost { margin-left: auto; font-weight: 500; color: var(--ink); }
+.play { position: absolute; left: 50%; top: 50%; width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%; background: #fff; display: grid; place-items: center; box-shadow: 0 6px 18px -6px rgba(0,0,0,.4); }
+.play i { width: 0; height: 0; border-left: 12px solid var(--ink); border-top: 7.5px solid transparent; border-bottom: 7.5px solid transparent; margin-left: 4px; }
+.dur { position: absolute; left: 10px; bottom: 10px; height: 22px; padding: 0 8px; border-radius: 6px; background: rgba(11,11,12,.62); color: #fff; font-size: var(--fs-micro); font-weight: 500; display: grid; place-items: center; }
+.cm { background: var(--bg-sunken); padding: 16px 12px; justify-content: center; display: flex; flex-direction: column; gap: 8px; }
+.cm .c { background: #fff; border-radius: 10px; padding: 8px 10px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--ink-2); box-shadow: 0 1px 2px rgba(15,17,21,.05); }
+.cm .c b { margin-left: auto; font-weight: 600; color: var(--ink); font-size: 11px; white-space: nowrap; }
+.cm .c.dim { opacity: .55; }
+.cm .face { width: 18px; height: 18px; border-radius: 50%; background: #DADCE0; flex: none; }
+
+.todo { margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--divider); display: flex; align-items: center; gap: 22px; font-size: var(--fs-body); color: var(--ink-2); }
+.todo .it { display: flex; align-items: center; gap: 8px; }
+.todo .it b { font-weight: 600; color: var(--ink); }
+.todo .outs { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.todo .outs .t { width: 44px; height: 44px; border-radius: var(--r-xs); box-shadow: var(--shadow-item); }
+.todo .outs .lb { font-size: var(--fs-meta); color: var(--ink-3); margin-right: 4px; }
+</style></head>
+<body class="page-home"><!--@sprite-->
+<div class="window">
+  <div class="winctl">
+    <span class="b bell"><svg class="ic"><use href="#i-bell"/></svg></span>
+    <span class="b"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+    <span class="b"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.8"/></svg></span>
+    <span class="b"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></span>
+  </div>
+  <!--@include sidebar.html-->
+  <main class="main">
+    <div class="col">
+      <section class="hero">
+        <div class="mascot"><svg><use href="#m-idle"/></svg></div>
+        <div>
+          <div class="eyebrow">仓仓 · Hela 营销小同事</div>
+          <h1>下午好，今天想做点什么？</h1>
+          <div class="status"><i class="dot run"></i>小雅正在做「618 主图一套」第 2 步，其他同事待命</div>
+        </div>
+      </section>
+
+      <section class="composer">
+        <div class="phd"><i class="caret"></i>告诉仓仓你要什么，比如「给新品扫地机做一套 618 主图」</div>
+        <div class="bar">
+          <span class="chip"><svg class="ic"><use href="#i-clip"/></svg>素材</span>
+          <span class="chip"><svg class="ic"><use href="#i-at"/></svg>成员</span>
+          <span class="est num">约 0 积分</span>
+          <span class="send off"><svg class="ic"><use href="#i-up"/></svg></span>
+        </div>
+      </section>
+
+      <div class="tabsrow">
+        <div class="tabs"><span class="on">推荐</span><span>电商主图</span><span>短视频</span><span>混剪投放</span><span>客服</span><span>获客</span></div>
+        <span class="more">全部模板<svg class="ic s14"><use href="#i-right"/></svg></span>
+      </div>
+
+      <section class="grid">
+        <div class="card tpl big">
+          <div class="pv collage">
+            <div class="ph prod" style="background-image:url(assets/vac-top-black.jpg);background-size:104%"></div>
+            <div class="ph prod" style="background-image:url(assets/vac-side-black.jpg);background-size:125%;background-position:50% 54%"></div>
+            <div class="ph prod" style="background-image:url(assets/vac-dock-white.jpg);background-size:150%;background-position:45% 60%"></div>
+            <div class="ph" style="background-image:url(assets/scene-living.jpg);background-position:34% 80%;background-size:220%"></div>
+            <div class="ph" style="background-image:url(assets/scene-sofa-9x16.jpg);background-position:50% 70%"></div>
+          </div>
+          <div class="tx"><h3>新品主图一套</h3><p>3 张白底主图 + 2 张居家场景图，电商风</p>
+            <div class="ft"><span class="avatar" style="width:24px;height:24px"><svg><use href="#m-ya"/></svg></span>小雅<span class="cost num">约 36 积分</span></div></div>
+        </div>
+        <div class="card tpl raise">
+          <div class="pv ph" style="background-image:url(assets/scene-reading.jpg);background-position:30% 45%"><span class="play"><i></i></span><span class="dur num">0:15</span></div>
+          <div class="tx"><h3>15 秒种草视频</h3><p>居家生活感，结尾露出到手价</p>
+            <div class="ft"><span class="stack"><span class="avatar" style="width:24px;height:24px"><svg><use href="#m-ya"/></svg></span><span class="avatar" style="width:24px;height:24px"><svg><use href="#m-jian"/></svg></span></span><span class="cost num">约 80 积分</span></div></div>
+        </div>
+        <div class="card tpl">
+          <div class="pv cm">
+            <div class="c"><i class="face"></i>多少钱？<b>高意向</b></div>
+            <div class="c"><i class="face"></i>能扫猫毛吗<b>中</b></div>
+            <div class="c"><i class="face"></i>有券吗<b>高意向</b></div>
+            <div class="c dim"><i class="face"></i>拍得真好看<b style="color:var(--ink-3);font-weight:500">—</b></div>
+          </div>
+          <div class="tx"><h3>评论区找意向客户</h3><p>按意向打分，引导私信</p>
+            <div class="ft"><span class="avatar" style="width:24px;height:24px"><svg><use href="#m-tuo"/></svg></span><span class="cost num">约 10 积分</span></div></div>
+        </div>
+      </section>
+
+      <section class="todo">
+        <span class="it"><i class="dot wait"></i><b class="num">1</b>个审批待确认</span>
+        <span class="it"><b class="num">3</b>条新线索</span>
+        <span class="it"><i class="dot ok"></i>客服在岗</span>
+        <div class="outs"><span class="lb">最近产出</span>
+          <span class="t ph prod" style="background-image:url(assets/vac-top-black.jpg)"></span>
+          <span class="t ph prod" style="background-image:url(assets/vac-dock-white.jpg)"></span>
+          <span class="t ph" style="background-image:url(assets/scene-living.jpg);background-position:36% 80%;background-size:320%"></span>
+          <span class="t ph" style="background-image:url(assets/scene-sofa-9x16.jpg);background-position:50% 70%"></span>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+</body></html>
