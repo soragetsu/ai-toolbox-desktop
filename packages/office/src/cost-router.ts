@@ -35,6 +35,9 @@ export const TOOL_LABELS: Record<string, string> = {
 export const toolLabel = (tool: string) => TOOL_LABELS[tool] ?? tool
 
 export const ROUTE_LABELS: Record<Route, string> = { cloud: '云端 · 扣积分', own: '自用 API · 不扣积分', local: '本机 · 不扣积分' }
+/** 云端暂不计费的工具（server 计价表单价为 0，见 server/src/routes/search.ts）；计费开始后从这里去掉 */
+export const FREE_CLOUD_TOOLS = new Set(['web.search', 'web.fetch'])
+export const routeNote = (tool: string, route: Route) => (route === 'cloud' && FREE_CLOUD_TOOLS.has(tool) ? '云端 · 暂不计费' : ROUTE_LABELS[route])
 
 type Settings = Record<string, any>
 
@@ -52,7 +55,7 @@ function llmRoute(s: Settings, feature: string): Route {
  * - 大模型：llmFeatures / llmDefault（自定义提供方 = own）
  * - 生图 / 生视频：image.grsai.mode
  * - 语音：editor.speech.mode
- * - 联网搜索：office.search.mode（新增），默认 own——云端中转还没做（OFFICE-PLAN §2），自用走 DeepSeek Search API
+ * - 联网搜索：office.search.mode，默认 cloud（server /v1/tools/search 中转）；own = 自用 DeepSeek Key 直连（plugins/web）
  */
 export function routeFromSettings(s: Settings, tool: string): Route {
   const { capability, feature } = capabilityOf(tool)
@@ -60,7 +63,7 @@ export function routeFromSettings(s: Settings, tool: string): Route {
     case 'llm': return llmRoute(s, feature ?? 'assistant')
     case 'image': return s['image.grsai']?.mode === 'own' ? 'own' : 'cloud'
     case 'speech': return s['editor.speech']?.mode === 'own' ? 'own' : 'cloud'
-    case 'search': return s['office.search']?.mode === 'cloud' ? 'cloud' : 'own'
+    case 'search': return s['office.search']?.mode === 'own' ? 'own' : 'cloud'
     default: return 'local'
   }
 }
@@ -109,7 +112,7 @@ export class CostRouter {
       const tools = s.tools.length ? s.tools : ['llm.chat']
       for (const tool of tools) {
         const route = this.route(tool)
-        items.push({ stepId: s.id, tool, route, credits: 0, calls: route === 'local' ? 0 : Math.max(1, s.calls ?? 1), note: ROUTE_LABELS[route] })
+        items.push({ stepId: s.id, tool, route, credits: 0, calls: route === 'local' ? 0 : Math.max(1, s.calls ?? 1), note: routeNote(tool, route) })
       }
     }
     return {

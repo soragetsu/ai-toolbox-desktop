@@ -12,8 +12,8 @@ test('按现有设置决定路由：生图 / 语音 / 大模型 / 联网搜索 /
   assert.equal(routeFromSettings(llm, 'llm.chat'), 'own')
   assert.equal(routeFromSettings({ ...llm, llmFeatures: { editor: { providerId: 'cloud' } } }, 'editor.copywrite'), 'cloud')
   assert.equal(routeFromSettings({ llmDefault: { providerId: 'gone' } }, 'llm.chat'), 'cloud')
-  assert.equal(routeFromSettings({}, 'web.search'), 'own')
-  assert.equal(routeFromSettings({ 'office.search': { mode: 'cloud' } }, 'web.search'), 'cloud')
+  assert.equal(routeFromSettings({}, 'web.search'), 'cloud')
+  assert.equal(routeFromSettings({ 'office.search': { mode: 'own' } }, 'web.search'), 'own')
   assert.equal(routeFromSettings({}, 'editor.batchMix'), 'local')
 })
 
@@ -27,6 +27,17 @@ test('报价积分恒为 0，只统计调用次数；record 累计次数；宿�
   r.record('image.generate', 2); r.record('image.generate')
   assert.deepEqual(r.totals(), [{ tool: 'image.generate', route: 'own', calls: 3, credits: 0 }])
   assert.equal(r.stepRoute(['editor.batchMix', 'image.generate']), 'own')
+})
+
+test('报价备注：联网搜索走云端写「云端 · 暂不计费」，自用 / 其他云端工具不变', () => {
+  const q = new CostRouter({ settings: () => ({}) }).quote([{ id: 's1', tools: ['web.search', 'analyze.video'], calls: 3 }, { id: 's2', tools: ['image.generate'] }])
+  assert.deepEqual(q.items.map((i) => [i.tool, i.route, i.calls, i.note]), [
+    ['web.search', 'cloud', 3, '云端 · 暂不计费'],
+    ['analyze.video', 'local', 0, '本机 · 不扣积分'],
+    ['image.generate', 'cloud', 1, '云端 · 扣积分'],
+  ])
+  const own = new CostRouter({ settings: () => ({ 'office.search': { mode: 'own' } }) }).quote([{ id: 's1', tools: ['web.fetch'] }])
+  assert.equal(own.items[0].note, '自用 API · 不扣积分')
 })
 
 test('员工注册表：7 位、固定 sessionId、复用专家提示词、少儿模式隐藏 pro、restrict 过滤', () => {
