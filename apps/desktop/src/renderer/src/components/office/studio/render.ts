@@ -21,6 +21,8 @@ export interface Frame {
   now: number
   hover: string | null
   selected: string | null
+  /** 审批卡正替它说话：气泡收起 */
+  muted?: string | null
   drag: { id: string; hint: DropHint | null } | null
   light: Light
   reduced: boolean
@@ -106,7 +108,9 @@ export class StudioRenderer {
   ground(vx: number, vy: number) { const p = { x: (vx - this.cam.w / 2) / this.cam.zoom + this.cam.x, y: (vy - this.cam.h / 2) / this.cam.zoom + this.cam.y }; return unIso(p.x, p.y) }
 
   /** 浮层锚点（视图坐标） */
-  anchor(target: string, f: Pick<Frame, 'director'>): Pt | null {
+  anchor(target: string, f: Pick<Frame, 'director'>): (Pt & { r?: number }) | null {
+    // side:<id> = 仓仓身侧（腰部高度），r 是半个身宽：审批卡从这里弹出，指向线连到身侧
+    if (target.startsWith('side:')) { const a = f.director.actors.get(target.slice(5)); return a ? { ...this.project(a.x, a.y, a.lift + CANG_H * 0.42), r: 0.27 * HW * this.cam.zoom } : null }
     if (target.startsWith('actor:')) { const a = f.director.actors.get(target.slice(6)); return a ? this.project(a.x, a.y, a.lift + BUDDY_TOP + 0.1) : null }
     if (target === 'board') return this.project(WHITEBOARD.gx + WHITEBOARD.w / 2, 0.3, WHITEBOARD.top - 0.2)
     if (target === 'chalk') return this.project(0.3, CHALKBOARD.gy - CHALKBOARD.w / 2, CHALKBOARD.top - 0.2)
@@ -653,7 +657,7 @@ export class StudioRenderer {
     const k = Math.min(1.15, Math.max(0.8, z * 0.85))
     const items: { p: Pt; b: BubbleInfo; a: Actor; hover: boolean }[] = []
     for (const a of f.director.actors.values()) {
-      if (!a.visible) continue
+      if (!a.visible || f.muted === a.id) continue
       const e = f.employees.find((x) => x.id === a.id)
       if (!e) continue
       let b = bubbleFor(a, e, f.state)

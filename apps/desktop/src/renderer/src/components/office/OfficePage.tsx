@@ -145,7 +145,7 @@ function Office() {
   // ───── 浮层 ─────
   const anchorOf = (o: Open): string => {
     switch (o.kind) {
-      case 'approval': { const a = pendingApprovals(state).find((x) => x.id === o.id); return a ? `actor:${a.employeeId}` : 'door' }
+      case 'approval': { const a = pendingApprovals(state).find((x) => x.id === o.id); return a ? (a.kind === 'quote' ? `actor:${a.employeeId}` : `side:${a.employeeId}`) : 'door' }
       case 'ops': return `actor:${o.id}`
       case 'assign': return `actor:${o.emp}`
       case 'board': return 'board'
@@ -161,16 +161,16 @@ function Office() {
 
   let overlay: JSX.Element | null = null
   if (open) {
-    const box = (title: React.ReactNode, body: React.ReactNode, w = 340, tone?: 'work' | 'wait' | 'fail' | 'done' | 'idle', sub?: React.ReactNode) =>
-      <Anchored key={open.kind + ('id' in open ? open.id : '')} getPos={getPos} width={w} onClose={close} title={title} tone={tone} sub={sub}>{body}</Anchored>
+    const box = (title: React.ReactNode, body: React.ReactNode, w = 340, tone?: 'work' | 'wait' | 'fail' | 'done' | 'idle', sub?: React.ReactNode, radius?: number) =>
+      <Anchored key={open.kind + ('id' in open ? open.id : '')} getPos={getPos} width={w} onClose={close} title={title} tone={tone} sub={sub} radius={radius}>{body}</Anchored>
     if (open.kind === 'approval') {
       const a = pendingApprovals(state).find((x) => x.id === open.id)
       if (a) overlay = box(a.kind === 'quote' ? `报价确认 · ${state.tasks[a.taskId]?.title ?? ''}` : `审批 · ${a.title}`,
         <ApprovalCard item={a} state={state} employees={employees} onDecide={(d) => decide(a.id, d)} onQuote={(ok) => { src.confirmQuote(a.taskId, ok).catch(err); setOpen(null) }} />,
-        a.kind === 'quote' ? 420 : 340, 'wait', a.kind === 'quote' ? '所有人都停下等你确认' : `${name(a.employeeId)} 在门口等你`)
+        a.kind === 'quote' ? 420 : 248, 'wait', a.kind === 'quote' ? '所有人都停下等你确认' : undefined, 18)
     } else if (open.kind === 'ops') {
       const e = employees.find((x) => x.id === open.id)
-      if (e) overlay = box(<span className="flex items-center gap-1.5"><i className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ background: e.color }} />{e.name}的操作窗口</span>,
+      if (e) overlay = box(`${e.name}的操作窗口`,
         <OperationWindow id={e.id} state={state} employees={employees} />, 380, undefined, e.role)
     } else if (open.kind === 'board') {
       overlay = box(task ? `白板 · ${task.title}` : '任务白板', <TaskBoard task={task} employees={employees} onResume={() => task && src.resumeTask(task.id).catch(err)} onCancel={() => task && src.cancelTask(task.id).catch(err)} />, 440, undefined, task ? TASK_TXT[task.status] : undefined)
@@ -192,11 +192,13 @@ function Office() {
       if (e && task) overlay = box(`派活给${e.name}`, steps.length
         ? <AssignCard emp={e} task={task} steps={steps} initial={open.initial} employees={employees} unsupported={!src.assignStep}
             onCancel={close} onConfirm={(stepId) => { src.assignStep?.({ taskId: task.id, stepId, employeeId: e.id }).then(() => setToast(`已改派给${e.name}`)).catch(err); setOpen(null) }} />
-        : <p className="text-[#9a8b76]">这一步已经开始了，不能再改派。</p>, 340, 'work')
+        : <p className="text-[#A3A6AD]">这一步已经开始了，不能再改派。</p>, 340, 'work')
     }
   }
 
-  const ui = { selected, follow, reduced, time }
+  // 审批卡打开时，那只仓仓的气泡收起（保持递纸姿势，卡片替它说话）
+  const muted = open?.kind === 'approval' ? pendingApprovals(state).find((x) => x.id === open.id)?.employeeId ?? null : null
+  const ui = { selected, follow, reduced, time, muted }
   const idle = !task || ['done', 'canceled', 'failed'].includes(task.status)
   return (
     <div className="relative h-full min-h-[600px] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[#FAFAF8]" data-testid="office-page">

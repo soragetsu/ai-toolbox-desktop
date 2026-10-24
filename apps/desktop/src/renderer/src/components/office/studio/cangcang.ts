@@ -8,7 +8,7 @@ import type { Act, Dir, Face } from '../shared/actors'
 import { iso, VV } from './iso'
 
 /** 立牌高度（世界高度单位，含耳朵） */
-export const CANG_H = 0.85
+export const CANG_H = 1.0
 /** 头顶高度：气泡、思考点、Zz 都挂在这上面 */
 export const BUDDY_TOP = CANG_H * 0.86
 

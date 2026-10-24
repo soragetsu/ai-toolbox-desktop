@@ -10,9 +10,9 @@ import { hourOf, lightAt, type TimeMode } from './lighting'
 import { whenSprites } from './sprites'
 import type { OfficeStore } from '../shared/useOffice'
 
-export interface SceneUi { selected: string | null; follow: boolean; reduced: boolean; time: TimeMode; paused?: boolean }
+export interface SceneUi { selected: string | null; follow: boolean; reduced: boolean; time: TimeMode; paused?: boolean; muted?: string | null }
 export interface SceneHandle {
-  anchor(target: string): { x: number; y: number } | null
+  anchor(target: string): { x: number; y: number; r?: number } | null
   home(): void
   overview(): void
   zoomBy(f: number): void
@@ -76,7 +76,7 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
       }
       r.stepCamera(dt, u.reduced)
       const frame = {
-        state, director: store.director, employees: store.employees, now: t, hover: hover.current, selected: u.selected,
+        state, director: store.director, employees: store.employees, now: t, hover: hover.current, selected: u.selected, muted: u.muted ?? null,
         drag: drag.current, light: lightAt(hourOf(u.time, Date.now())), reduced: u.reduced, pokes: pokes.current, lampsOff: lampsOff.current,
       }
       r.draw(frame)
