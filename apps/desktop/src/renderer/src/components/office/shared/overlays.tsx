@@ -1,8 +1,9 @@
 /**
  * 办公室浮层（成人版 / 像素版共用）：审批卡、操作窗口、白板步骤、成果预览、简报、今日明细、下达任务、派活确认、收件箱。
  * 浮层贴着场景里的物件弹出（位置由场景每帧给出），外观是 v3 白卡（shadow-raise、灰阶、状态只用小圆点），不做仪表盘。
+ * 今日明细（StatsCard）和收件箱（InboxList）常驻在右侧轻数据栏（OfficeRail），跟随浅 / 深主题；场景浮层固定浅色白卡。
  */
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { DEMO_GOAL, type ApprovalDecision, type Employee, type InboxItem, type OfficeState, type OutputRef, type Step, type Task } from '@toolbox/office'
 import { KIND_TXT, ROUTE_TXT, STEP_TXT, TASK_TXT, TONE, fmtTime, spendTxt, type Tone } from './format'
@@ -11,6 +12,9 @@ type Approval = Extract<InboxItem, { type: 'approval' }>
 export type Pos = { x: number; y: number; r?: number } | null
 
 // ───── 外壳：跟随场景锚点 ─────
+
+/** 场景浮层不跟主题反色：在白卡里把 v3 变量钉成浅色，共用的 Btn / Tag 才能在栏里（跟主题）和场景里（固定浅色）都对 */
+const LIGHT = { '--bg-app': '#FFFFFF', '--bg-card': '#FFFFFF', '--bg-sunken': '#F5F6F8', '--bg-hover': '#ECEDF0', '--ink': '#0B0B0C', '--ink-2': '#3D3F44', '--ink-3': '#6E7178', '--ink-4': '#A3A6AD', '--divider': '#EEEFF2', '--line-input': '#E2E3E7' } as CSSProperties
 
 /** 贴在场景锚点旁边的白卡（v3：shadow-raise、无描边无毛玻璃）；getPos 每帧调用，返回视图坐标（相对容器）。卡和锚点之间连一根 1px 灰色指向线 */
 export function Anchored({ getPos, width = 340, children, onClose, title, tone, sub, radius }: {
@@ -55,7 +59,7 @@ export function Anchored({ getPos, width = 340, children, onClose, title, tone, 
   const r = radius ?? (width >= 380 ? 18 : 16)
   return (
     <div ref={ref} data-testid="office-overlay" className="pointer-events-auto absolute left-0 top-0 z-20 flex max-h-[min(560px,calc(100%-90px))] flex-col bg-white opacity-0 shadow-[0_0_0_.5px_rgba(15,17,21,.08),0_2px_4px_rgba(15,17,21,.04),0_16px_36px_-12px_rgba(15,17,21,.16)]"
-      style={{ width, borderRadius: r }} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
+      style={{ ...LIGHT, width, borderRadius: r }} onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}>
       <div ref={tail} className="group absolute h-px bg-[#C9CBD0]" style={{ display: 'none' }}>
         <span className="absolute -top-[3.5px] h-2 w-2 rotate-45 bg-white shadow-[-0.5px_0.5px_0_rgba(15,17,21,.12)] group-data-[side=l]:-right-[3px] group-data-[side=r]:-left-[3px] group-data-[side=r]:rotate-[225deg]" />
         <span className="absolute -top-[2.5px] h-1.5 w-1.5 rounded-full bg-[#C9CBD0] group-data-[side=l]:-left-[3px] group-data-[side=r]:-right-[3px]" />
@@ -73,22 +77,22 @@ export function Anchored({ getPos, width = 340, children, onClose, title, tone, 
   )
 }
 
-const Btn = ({ kind = 'plain', className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'go' | 'plain' | 'bad' | 'warn' }) => (
+export const Btn = ({ kind = 'plain', className, ...p }: React.ButtonHTMLAttributes<HTMLButtonElement> & { kind?: 'go' | 'plain' | 'bad' | 'warn' }) => (
   <button {...p} className={clsx('h-8 rounded-[10px] px-3 text-[12.5px] font-medium transition-colors disabled:opacity-40',
-    (kind === 'go' || kind === 'warn') && 'bg-[#0B0B0C] text-white hover:bg-[#2A2B2E]',
-    kind === 'bad' && 'bg-transparent text-[#6E7178] hover:bg-[#F5F6F8] hover:text-[#3D3F44]',
-    kind === 'plain' && 'bg-[#F5F6F8] text-[#0B0B0C] hover:bg-[#ECEDF0]', className)} />
+    (kind === 'go' || kind === 'warn') && 'bg-[var(--ink)] text-[var(--bg-app)] hover:opacity-90',
+    kind === 'bad' && 'bg-transparent text-[var(--ink-3)] hover:bg-[var(--bg-sunken)] hover:text-[var(--ink-2)]',
+    kind === 'plain' && 'bg-[var(--bg-sunken)] text-[var(--ink)] hover:bg-[var(--bg-hover)]', className)} />
 )
 /** 灰底 8px 小标签；带状态时前面加一个 6px 状态点 */
-const Tag = ({ tone, children }: { tone?: Tone | 'route'; children: ReactNode }) => (
-  <span className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[#F5F6F8] px-2 text-[11px] text-[#3D3F44]">
+export const Tag = ({ tone, children }: { tone?: Tone | 'route'; children: ReactNode }) => (
+  <span className="inline-flex h-5 items-center gap-1.5 whitespace-nowrap rounded-[8px] bg-[var(--bg-sunken)] px-2 text-[11px] text-[var(--ink-2)]">
     {tone && tone !== 'route' && <i className="h-1.5 w-1.5 rounded-full" style={{ background: TONE[tone] }} />}{children}
   </span>
 )
-const stepTone = (s: Step['status']): Tone => s === 'done' ? 'done' : s === 'failed' ? 'fail' : s === 'waiting_approval' ? 'wait' : s === 'running' ? 'work' : 'idle'
+export const stepTone = (s: Step['status']): Tone => s === 'done' ? 'done' : s === 'failed' ? 'fail' : s === 'waiting_approval' ? 'wait' : s === 'running' ? 'work' : 'idle'
 const who = (emps: Employee[], id: string) => emps.find((e) => e.id === id)
 const Who = ({ e }: { e?: Employee }) => e ? <span className="whitespace-nowrap">{e.name}</span> : null
-const credits = (n: number) => (n > 0 ? `${n} 积分` : '积分暂不计')
+export const credits = (n: number) => (n > 0 ? `${n} 积分` : '积分暂不计')
 
 // ───── 审批卡 ─────
 
@@ -147,33 +151,34 @@ export function ApprovalCard({ item, state, employees, onDecide, onQuote }: {
   )
 }
 
-// ───── 收件箱 ─────
+// ───── 收件箱（常驻右栏） ─────
 
 export function InboxList({ state, employees, onOpen }: { state: OfficeState; employees: Employee[]; onOpen: (t: { kind: 'approval' | 'brief'; id: string }) => void }) {
   const pend = state.inbox.filter((i): i is Approval => i.type === 'approval' && i.state === 'pending')
   const done = state.inbox.filter((i) => !(i.type === 'approval' && i.state === 'pending')).slice(-6).reverse()
   const briefs = Object.values(state.briefs)
+  const row = 'flex w-full items-center gap-2 rounded-[10px] bg-[var(--bg-card)] px-2.5 py-2 text-left text-[12.5px] text-[var(--ink)] shadow-[var(--shadow-item)] transition-colors hover:bg-[var(--bg-hover)]'
   return (
-    <div className="space-y-3">
-      {!pend.length && !briefs.length && !done.length && <p className="text-[#A3A6AD]">收件箱是空的。点老板桌可以下达任务。</p>}
+    <div className="space-y-2.5" data-testid="inbox-list">
+      {!pend.length && !briefs.length && !done.length && <p className="text-[12px] text-[var(--ink-4)]">收件箱是空的。点老板桌可以下达任务。</p>}
       {!!pend.length && <div className="space-y-1.5">
-        <div className="text-[11px] text-[#A3A6AD]">待你处理</div>
+        <div className="text-[11px] text-[var(--ink-4)]">待你处理</div>
         {pend.map((a) => (
-          <button key={a.id} onClick={() => onOpen({ kind: 'approval', id: a.id })} className="flex w-full items-center gap-2 rounded-[10px] bg-[#F5F6F8] px-2.5 py-2 text-left hover:bg-[#ECEDF0]">
-            <span className="grid h-4 w-4 place-items-center rounded-full bg-[#0B0B0C] text-[10px] font-bold text-white">!</span>
-            <span className="min-w-0 flex-1 truncate">{a.title}</span><Who e={who(employees, a.employeeId)} />
+          <button key={a.id} onClick={() => onOpen({ kind: 'approval', id: a.id })} className={row}>
+            <span className="grid h-4 w-4 shrink-0 place-items-center rounded-full bg-[var(--ink)] text-[10px] font-bold text-[var(--bg-app)]">!</span>
+            <span className="min-w-0 flex-1 truncate">{a.title}</span><span className="shrink-0 text-[11.5px] text-[var(--ink-3)]"><Who e={who(employees, a.employeeId)} /></span>
           </button>
         ))}
       </div>}
       {briefs.map((b) => (
-        <button key={b.taskId} onClick={() => onOpen({ kind: 'brief', id: b.taskId })} className="flex w-full items-center gap-2 rounded-[10px] bg-[#F5F6F8] px-2.5 py-2 text-left hover:bg-[#ECEDF0]">
-          <i className="h-1.5 w-1.5 rounded-full" style={{ background: TONE.done }} /><span className="min-w-0 flex-1 truncate">简报：{b.title}</span>
+        <button key={b.taskId} onClick={() => onOpen({ kind: 'brief', id: b.taskId })} className={row}>
+          <i className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: TONE.done }} /><span className="min-w-0 flex-1 truncate">简报：{b.title}</span>
         </button>
       ))}
       {!!done.length && <div className="space-y-1">
-        <div className="text-[11px] text-[#A3A6AD]">已处理</div>
+        <div className="text-[11px] text-[var(--ink-4)]">已处理</div>
         {done.map((i) => (
-          <div key={i.id} className="flex items-center gap-2 text-[12px] text-[#6E7178]">
+          <div key={i.id} className="flex items-center gap-2 text-[12px] text-[var(--ink-3)]">
             <span className="min-w-0 flex-1 truncate">{i.title}</span>
             {i.type === 'approval' ? <Tag tone={i.state === 'approved' ? 'done' : 'fail'}>{i.state === 'approved' ? (i.auto ? '自动批准' : i.decision === 'approve_same_kind' ? '同类都批准' : '已批准') : '已拒绝'}</Tag> : <Tag>汇报</Tag>}
           </div>
@@ -253,29 +258,33 @@ export function TaskBoard({ task, employees, onResume, onCancel }: { task: Task 
   )
 }
 
-// ───── 小黑板：今日明细 ─────
+// ───── 今日明细（常驻右栏；小黑板点开也到这里） ─────
 
+/** 今日积分只显示已用、不设上限（UI-REVAMP §8）；P1 积分恒为 0 时写「暂不计」，只记调用次数，不伪造扣费 */
 export function StatsCard({ state, employees }: { state: OfficeState; employees: Employee[] }) {
+  const [more, setMore] = useState(false)
   const rows = employees.map((e) => {
     const steps = Object.values(state.tasks).flatMap((t) => t.steps.filter((s) => s.expert === e.id))
     return { e, own: steps.reduce((a, s) => a + s.spent.ownCalls, 0), cloud: steps.reduce((a, s) => a + s.spent.cloudCalls, 0), credits: steps.reduce((a, s) => a + s.spent.credits, 0), outs: state.outputs.filter((o) => o.employeeId === e.id).length }
   }).filter((r) => r.own + r.cloud + r.outs > 0)
   const t = state.today
+  const calls = [t.ownCalls && `自用 API ${t.ownCalls} 次`, t.cloudCalls && `云端 ${t.cloudCalls} 次`].filter(Boolean).join(' · ')
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-3 gap-2 text-center">
-        {[['今日积分', t.credits], ['自用 API', `${t.ownCalls} 次`], ['产出', `${t.outputs} 件`]].map(([k, v]) => (
-          <div key={k} className="rounded-[10px] bg-[#F5F6F8] px-2 py-2"><div className="text-[16px] font-semibold text-[#0B0B0C]">{v}</div><div className="text-[11px] text-[#A3A6AD]">{k}</div></div>
-        ))}
+    <div data-testid="stats-card">
+      <div className="text-[12px] text-[var(--ink-3)]">今日积分</div>
+      <div className="mt-1 flex items-baseline gap-1.5">
+        {t.credits > 0
+          ? <><span className="text-[26px] font-semibold leading-none tracking-[-.02em] text-[var(--ink)] tabular-nums">{t.credits}</span><span className="text-[12px] text-[var(--ink-3)]">已用 · 不设上限</span></>
+          : <><span className="text-[20px] font-semibold leading-none text-[var(--ink)]">暂不计</span><span className="text-[12px] text-[var(--ink-3)]">P1 只记次数</span></>}
       </div>
-      {t.cloudCalls > 0 && <p className="text-[12px] text-[#6E7178]">云端调用 {t.cloudCalls} 次</p>}
-      {rows.length ? (
-        <table className="w-full text-[12px]">
-          <thead><tr className="text-left text-[11px] text-[#A3A6AD]"><th className="pb-1 font-normal">员工</th><th className="pb-1 text-right font-normal">自用</th><th className="pb-1 text-right font-normal">云端</th><th className="pb-1 text-right font-normal">积分</th><th className="pb-1 text-right font-normal">产出</th></tr></thead>
-          <tbody>{rows.map((r) => <tr key={r.e.id} className="border-t border-[#EEEFF2]"><td className="py-1"><Who e={r.e} /></td><td className="py-1 text-right">{r.own}</td><td className="py-1 text-right">{r.cloud}</td><td className="py-1 text-right">{r.credits}</td><td className="py-1 text-right">{r.outs}</td></tr>)}</tbody>
+      <div className="mt-2 text-[12px] text-[var(--ink-2)]">{calls || '今天还没有调用'}{t.outputs > 0 && ` · 产出 ${t.outputs} 件`}</div>
+      {!!rows.length && <button onClick={() => setMore(!more)} aria-expanded={more} className="mt-2 text-[11.5px] text-[var(--ink-3)] hover:text-[var(--ink)]">{more ? '收起明细' : '按员工明细'}</button>}
+      {more && !!rows.length && (
+        <table className="mt-1.5 w-full text-[11.5px] text-[var(--ink-2)]">
+          <thead><tr className="text-left text-[11px] text-[var(--ink-4)]"><th className="pb-1 font-normal">员工</th><th className="pb-1 text-right font-normal">自用</th><th className="pb-1 text-right font-normal">云端</th><th className="pb-1 text-right font-normal">产出</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.e.id} className="border-t border-[var(--divider)]"><td className="py-1"><Who e={r.e} /></td><td className="py-1 text-right tabular-nums">{r.own}</td><td className="py-1 text-right tabular-nums">{r.cloud}</td><td className="py-1 text-right tabular-nums">{r.outs}</td></tr>)}</tbody>
         </table>
-      ) : <p className="text-[#A3A6AD]">今天还没有花费。</p>}
-      <p className="text-[11px] text-[#A3A6AD]">P1 暂不计积分，自用 API 与云端只记次数。</p>
+      )}
     </div>
   )
 }
