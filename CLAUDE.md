@@ -53,7 +53,7 @@
 | `feat/ui-shell-home` | 重做第一期 · 任务 A 新侧栏 + 新首页：`components/Sidebar.tsx`、`pages/Home.tsx`、`App.tsx` 外壳、双主题与仓仓资源、首页到旧专家大厅的草稿交接；新对话页和执行栏仍属任务 B | 已合并（#57） |
 | `feat/ui-home-chat` | 重做第一期 · 新首页 + 对话页（UI-REVAMP-PLAN §4.1 §4.2）：`pages/Home.tsx`、`components/assistant/`（ExpertHall 浮层改对话页、任务卡、执行栏、审批合并卡）、`lib/mock.ts` 对应预览（基于 feat/ui-shell） | 未开始 |
 | `feat/office-studio-calm` | 重做第一期 · 任务 C 第 1 步办公室黑白白色工作室化（docs/OFFICE-CALM-PLAN.md、docs/office-mockups/calm/）：`components/office/`（只留室内、去色白灰场景、仓仓立牌替换小屏仔、白卡气泡 / 单胶囊控制 / v3 浮层）、`packages/office` 员工 `decor` → `prop`、`docs/ui-calm/mascot-cangcang` 补导演与文案道具 | 进行中（PR 待合并） |
-| `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 未开始 |
+| `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 进行中（PR 待合并，base 为 feat/office-studio-calm） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
