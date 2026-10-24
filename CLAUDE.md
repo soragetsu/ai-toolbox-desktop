@@ -52,7 +52,7 @@
 | `feat/office-studio-calm` | 重做第一期 · 任务 C 第 1 步办公室黑白白色工作室化（docs/OFFICE-CALM-PLAN.md、docs/office-mockups/calm/）：`components/office/`（只留室内、去色白灰场景、仓仓立牌替换小屏仔、白卡气泡 / 单胶囊控制 / v3 浮层）、`packages/office` 员工 `decor` → `prop`、`docs/ui-calm/mascot-cangcang` 补导演与文案道具 | 已合并（#61） |
 | `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 已合并（#62） |
 | `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 已合并（#63） |
-| `docs/talent-market-plan` | 人才市场方案（岗位卡 / 招聘 / 动态工位，用户 = 老板、专家 = 员工）：`docs/TALENT-MARKET-PLAN.md` | 进行中（PR 待用户过目） |
+| `docs/talent-market-plan` | 人才市场方案（岗位卡 / 招聘 / 动态工位，用户 = 老板、专家 = 员工）：`docs/TALENT-MARKET-PLAN.md` | 已合并（#66），Q1–Q9 按建议，先做爆款导演 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
