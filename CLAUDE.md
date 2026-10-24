@@ -11,21 +11,16 @@
 | `feat/grsai-api` | 生图 / 生视频改用 grsai API：`plugins/image`、`server/src/video.ts` 及 grsai 中转、`pages/Image.tsx`、`pages/Video.tsx` | 已合并（#9） |
 | `feat/custom-llm` | AI 助手 / 客服自定义模型（OpenAI 兼容 / Anthropic / Gemini）：`packages/agent`、`plugins/service`、设置页「模型」分区 | 已合并（#10） |
 | `feat/editor-asr-tts` | 剪辑 ASR 字幕与 TTS 配音：`plugins/editor`、`pages/Editor.tsx`、server 侧对应的 ASR / TTS 中转 | 已合并（#11） |
-| `feat/ui-refresh` | 界面重做（替代 #7 / #6）：苹果风毛玻璃、五套主题、外观设置、离线体验模式；`apps/desktop/src/renderer` 的组件 / 样式 / 页面布局、`main/appearance.ts`，新功能界面（grsai、模型、语音、剪辑字幕配音）统一新风格 | 进行中 |
-| `feat/leads-keyword` | 关键词获客（官方关键词视频搜索 → 评论意向识别 → 自动回复引导私信）：`plugins/leads`、`server/src/douyin`、`pages/Leads.tsx`、docs/DOUYIN.md | 进行中（基于 feat/ui-refresh） |
 | `feat/leads-browser-assist` | 获客 B 档浏览器助手 + 浏览器底座：`main/douyin-browser.ts`、`preload/douyin-view.ts`、`plugins/leads/src/browser/`（除 `auto/`、`tools-auto.ts`）、`pages/leads/AssistMode.tsx`、Leads.tsx 模式切换、`/v1/leads/browser-rules`；见 docs/LEADS-BROWSER-SPLIT.md | 已合并（#13） |
 | `feat/leads-browser-auto` | 获客 C 档浏览器托管：`plugins/leads/src/browser/auto/`、`browser/tools-auto.ts`、`pages/leads/AutoMode.tsx` | 已合并（#13） |
 | `feat/leads-window` | 获客浏览器 v2 · W：独立抖音窗口 + 悬浮助手面板：`main/douyin-browser.ts`、`main/douyin-panel.ts`、`preload/index.ts` 的 douyinView、`App.tsx` 的 `#/float/*`、`pages/leads/FloatPanel.tsx`、`AssistMode.tsx` / `AutoMode.tsx`；见 docs/LEADS-BROWSER-V2-SPLIT.md | 已合并（随 feat/leads-browser-v2），待真机联调 |
 | `feat/leads-capture` | 获客浏览器 v2 · R：网络数据识别 + 诊断导出 + 选择器校准：`main/douyin-capture.ts`、`preload/douyin-view.ts`、`browser/rules.ts`、`/v1/leads/browser-rules` | 已合并（随 feat/leads-browser-v2），待真机联调 |
-| `feat/grsai-byok` | 生图 / 生视频「使用自己的 grsai Key」直连：`plugins/image`（`grsai-direct.ts` 等）、`main/grsai.ts`、设置页「生图 / 生视频 · grsai」分区（`components/GrsaiSettings.tsx`）、`pages/Image.tsx`、`pages/Video.tsx` | 进行中 |
 | `feat/register-license-server` | 卡密注册 · 服务端：注册必须带卡密（生产默认开启）、`tx` 可重入、`server/src/license.ts`、注册限流、`/health` 开关字段；见 docs/REGISTER-LICENSE-PLAN.md | 已合并（#33） |
 | `feat/register-license-desktop` | 卡密注册 · 桌面端：`main/auth.ts` 注册带卡密、`auth:serverInfo`、`Login.tsx` 必填提示、`lib/mock.ts`；见 docs/REGISTER-LICENSE-PLAN.md | 已合并（#32） |
-| `feat/asset-library` | 生图 / 生视频共用素材库（全部 / 图片 / 视频）、生视频从素材库选图、文生 / 首帧 / 多图参考模式：`components/AssetLibrary.tsx`、`AssetPreview.tsx`、`pages/Image.tsx`、`pages/Video.tsx`、`plugins/image`（`video.ts`、`grsai-direct.ts`、`grsai-models.ts`）、`server/src/grsai.ts` 的生视频映射 | 进行中 |
 | `feat/assistant-experts-core` | AI 助手「专家团」内核：`packages/agent`（`experts.ts`、`experts-runner.ts`、`AgentEvent` 的 speaker / handoff、按轮工具集）、主进程 `agent:chat` / `agent:experts`、preload 的 `agent`、`lib/mock.ts` 的 agent 预览 | 已合并 |
 | `feat/assistant-experts-ui` | AI 助手「专家团」界面：`components/assistant/`、`App.tsx` 挂载、替换 `AssistantPanel` | 已合并 |
 | `feat/assistant-experts-custom` | AI 助手「专家团」自建角色 + core / ui 联调（含 #20、#21）：`packages/agent/src/experts.ts` 的自建角色校验、主进程 `agent:saveExpert` / `agent:deleteExpert` 与 `settings['assistant.experts']`、`components/assistant/ExpertEditor.tsx`、大厅里的新角色入口与卡片操作 | 已合并 |
 | `feat/assistant-sidebar-entry` | AI 助手「专家团」侧栏入口：删除旧 AI 助手侧栏面板与右下角胶囊；`components/Sidebar.tsx` 的入口卡 `assistant/ExpertEntry.tsx`、`App.tsx` 的 Shell 状态、`assistant/ExpertHall.tsx` 的大厅定位与动画；见 #21 之后的后续 | 已合并（#23，随 #22） |
-| `docs/expert-team-demo` | AI 助手「专家团」交互原型（纯演示，不接代码）：`demos/` | 进行中 |
 | `feat/editor-folder` | 剪辑 · F 素材文件夹扫描与导入：`plugins/editor/src/folder.ts`、`editor.scanFolder`、`editor.probe` 并发上限、`pages/Editor.tsx` 导入区；见 docs/EDITOR-FOLDER-AI-SPLIT.md | 已合并（#28） |
 | `feat/editor-copywrite` | 剪辑 · C AI 文案：`plugins/editor/src/copywrite.ts`、`editor.copywrite`、`components/editor-copywrite.tsx`、`editor-speech.tsx` 的入口 | 已合并（#29） |
 | `feat/editor-mix-v2` | 剪辑 · M 混剪引擎 v2（抽片 / 按配音配片 / 每版本配音字幕）：`batchMix`、`plugins/editor/src/plan.ts`、`pages/Editor.tsx` 导出参数区 | M1 已合并（#26）；M2 界面可开工 |
@@ -36,7 +31,6 @@
 | `docs/theme-ink-demo` | 宣 / 墨主题（取自新图标，只换配色）：`styles/themes.css` 的 `paper` / `ink`、`lib/appearance.tsx` 的 `THEMES`、`main/settings.ts` / `main/appearance.ts` / preload 的主题 id、docs/THEME-INK.md | 已合并（#37） |
 | `feat/mac-build` | macOS 打包：`electron-builder.config.cjs` 的 mac 配置、`build/entitlements.mac.plist`、`scripts/fetch-ffmpeg-mac.sh`、`release.yml` 的 build-mac / release job、`main/index.ts` 的 ffmpeg 路径；见 docs/RELEASE.md「macOS」 | 已合并（#36） |
 | `feat/account-username` | 账号支持自定义用户名（不再限定手机号 / 邮箱）：`server/src/routes/account.ts` 的 `parseAccount`、`server/src/db.ts` 的 `username` 列与迁移、`context.ts` / `routes/admin.ts` 的 `username` 透出与搜索、桌面端 `main/auth.ts` / `preload/auth.ts` / `components/AccountBadge.tsx` / `pages/Login.tsx` / `lib/mock.ts` | 已合并（#35） |
-| `docs/office-plan` | AI 办公室方案：`docs/OFFICE-PLAN.md` | 进行中 |
 | `spike/dsh-latest` | 办公室 P0-a：dsh 升级摸底，结论写回 `docs/DSH.md`；`agent:installDsh` 按需下载（`packages/agent/src/dsh/install.ts`、`main/dsh-install.ts`）；见 docs/OFFICE-PLAN.md §2 | 已合并（#42） |
 | `docs/office-demo` | 办公室 P0-b：精简版 / 像素版双场景原型（纯演示）：`demos/office/` | 已作废（#40 方向不对） |
 | `feat/office-core` | 办公室 P1-1 核心：`packages/office`（类型、TaskService / ApprovalGate / CostRouter、员工注册表），纯 TS 不碰界面；见 docs/OFFICE-P1-PLAN.md §3 | 已合并（#44） |
@@ -49,9 +43,13 @@
 | `docs/ui-calm-mascot-cangcang` | 品牌形象定稿「仓仓」：`docs/ui-calm/mascot-cangcang/`、UI-CALM-PLAN §0 §5.0 | 已合并 |
 | `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
 | `docs/ui-revamp` | UI 整体重做方案（参考 Marvis：对话优先首页 + 营销任务模板、新侧栏信息架构、五个工具页统一骨架、办公室右侧轻数据栏、仓仓状态贯穿、积分 / 审批可见）：`docs/UI-REVAMP-PLAN.md`；第一期 = `feat/ui-calm` 设计变量 + `feat/ui-shell` + `feat/ui-home-chat` + 办公室黑白化（`feat/office-studio-calm`）+ `feat/office-rail` | 已合并（#52） |
-| `feat/ui-shell` | 重做第一期 · 新侧栏与外壳（UI-REVAMP-PLAN §3.1 §5.3 §5.4）：`components/Sidebar.tsx`、`App.tsx` 路由（`#/chat` 等）、全局仓仓状态源、`Windmill` 风车加载、删标题栏色点与专家团入口卡（基于 feat/ui-calm） | 未开始 |
-| `feat/ui-home-chat` | 重做第一期 · 新首页 + 对话页（UI-REVAMP-PLAN §4.1 §4.2）：`pages/Home.tsx`、`components/assistant/`（ExpertHall 浮层改对话页、任务卡、执行栏、审批合并卡）、`lib/mock.ts` 对应预览（基于 feat/ui-shell） | 未开始 |
-| `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 未开始 |
+| `docs/ui-implementation-baseline` | PR0 统一设计实施基线：带入 `docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/ui-revamp/mockups-v3/`，以 v3 写回 UI-CALM / UI-REVAMP 视觉规范并明确办公室场景特例 | 进行中（PR 待合并） |
+| `feat/ui-shell-home` | 重做第一期 · 任务 A 新侧栏 + 新首页：`components/Sidebar.tsx`、`pages/Home.tsx`、`App.tsx` 外壳、双主题与仓仓资源、首页到旧专家大厅的草稿交接；新对话页和执行栏仍属任务 B | 已合并（#57） |
+| `feat/ui-home-chat` | 重做第一期 · 对话页（UI-REVAMP-PLAN §4.2）：`App.tsx`、`components/assistant/`（ExpertHall 浮层改 `#/chat`、真实 office 任务适配、可收起执行栏、审批与产出）；首页草稿交接沿用 `feat/ui-shell-home` | 已合并（#58） |
+| `feat/ui-motion-polish` | 首页 / 对话 / 侧栏克制动效收口：150–200ms 页面与消息反馈、模板与控件反馈、执行栏 312↔40 平滑收起、步骤 / 审批 / 产出反馈、仓仓状态淡入与减少动态适配 | 已合并（#59） |
+| `feat/office-studio-calm` | 重做第一期 · 任务 C 第 1 步办公室黑白白色工作室化（docs/OFFICE-CALM-PLAN.md、docs/office-mockups/calm/）：`components/office/`（只留室内、去色白灰场景、仓仓立牌替换小屏仔、白卡气泡 / 单胶囊控制 / v3 浮层）、`packages/office` 员工 `decor` → `prop`、`docs/ui-calm/mascot-cangcang` 补导演与文案道具 | 已合并（#61） |
+| `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 已合并（#62） |
+| `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 已合并（#63） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

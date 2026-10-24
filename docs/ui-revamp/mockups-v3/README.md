@@ -1,4 +1,6 @@
-# UI 重做第一期 · 示例图 v3（待用户过目）
+# UI 重做第一期 · 示例图 v3（第一期视觉基线）
+
+> 首页、对话页与全局外壳以本目录示例图和 `src/tokens.css` 为第一期实施基线。`UI-CALM-PLAN.md`、`UI-REVAMP-PLAN.md` 中旧的暖灰、小圆角、无阴影及旧尺寸规定由本版覆盖；信息架构不变。办公室外框跟随本版，室内场景按 `OFFICE-CALM-PLAN.md` 的暖灰地板与场景光影特例执行。
 
 替代 #53，以及本 PR 之前的 v2（v2 的图和源文件在提交 `2ccffb8` 的 `docs/ui-revamp/mockups-v2/`）。信息架构不变（[UI-REVAMP-PLAN.md](../../UI-REVAMP-PLAN.md) §3.1 §4.1 §4.2），这一版针对用户对 v2「有点 low」的反馈，改了素材、材质、层级和圆角。仓仓用 `docs/ui-calm/mascot-cangcang/svg/` 的定稿 SVG，风车用 `apps/desktop/build/icon-src/mark.svg`。
 
@@ -30,13 +32,10 @@
 
 仍然保持：黑白为主、无毛玻璃、只有状态圆点有颜色（蓝 = 进行中、绿 = 在岗、黄 = 等你确认）、粉色腮红 `#F3C4C4` 只在「完成」（侧栏「客服 FAQ 上岗」的小头像）。照片本身是内容，不算界面彩色。
 
-## 字体建议（产品里打包）
+## 字体与授权
 
-- **建议打包 HarmonyOS Sans SC（Regular / Medium / Bold）+ Inter（Variable）**，CSS 里写 `font-family: 'Inter Variable', 'HarmonyOS Sans SC', ...`：Inter 先接管西文和数字，中文回落到 HarmonyOS Sans。
-- 为什么要打包：Windows 默认中文字体是微软雅黑，字形偏宽、字重少，一换上质感就掉档；macOS 的苹方还行，但两边会不一样。打包后两端一致。
-- 授权：HarmonyOS Sans 许可允许免费把**未修改**的字体嵌入、随软件分发（不能单独分发字体）；Inter 是 SIL OFL。备选 MiSans（小米，免费商用）。上架前请再核对一遍两份许可原文。
-- 体积：HarmonyOS Sans SC 每个字重约 8MB，3 个字重约 25MB。华为许可写的是「unmodified copies」，裁子集算不算修改需要确认；在确认前请整份打包，不要自己裁。Inter 是 OFL，可以裁子集。
-- 示例图就是用这两套字体渲染的。字体文件不进仓库；要复现，请先把字体装进系统（Linux 用 `~/.local/share/fonts` + `fc-cache`），没装会回落到 Noto Sans SC。
+- 示例字体栈为 `'Inter Variable', 'HarmonyOS Sans SC', ...`：Inter 接管西文和数字，中文回落到 HarmonyOS Sans SC；未安装时使用 token 中的系统字体回退。
+- 实施打包前必须核对 HarmonyOS Sans SC 与 Inter 的许可原文及嵌入、分发条款，再决定是否随产品打包。字体文件不进仓库，本基线不要求下载或安装字体。
 
 ## 设计变量
 
@@ -58,7 +57,7 @@
 | 间距 | `--s1` … `--s12` | 4 / 8 / 12 / 16 / 20 / 24 / 32 / 40 / 48 |
 | 尺寸 | `--sidebar-w` / `--rail-w` / `--content-max` / `--titlebar-h` | 240 / 312 / 880 / 36 px |
 
-和既有规范的出入：用了柔和阴影（UI-CALM §2 原为无阴影）；主区由 `#FAFAF8` 改为纯白、侧栏改冷灰（UI-CALM §2 色值要同步改）；圆角、字号、侧栏宽度都比 UI-CALM / REVAMP §6 大。用户拍板后再写回两份方案。
+本版相对旧规范的变更是：启用柔和阴影；主区由 `#FAFAF8` 改为纯白、侧栏改冷灰；圆角、字号、侧栏宽度均按上表放大。这些变更已写回 `UI-CALM-PLAN.md` 与 `UI-REVAMP-PLAN.md`，实施时不再使用两份旧方案中的相应旧值。
 
 ## 源文件
 

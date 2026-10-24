@@ -1,45 +1,22 @@
+import { Minus, Square, X } from 'lucide-react'
 import { BrandMark } from './BrandMark'
 import { BRAND } from '../../../shared/brand'
 import { TrafficLights } from './TrafficLights'
-import { motion } from 'framer-motion'
-import { THEMES, themeSwatch, useAppearance } from '../lib/appearance'
-import { SPRING } from '../lib/motion'
+import { useWindowState } from '../lib/window'
 
-/**
- * 隐藏原生标题栏后的自绘标题栏：整条可拖拽（双击由系统最大化 / 还原），右侧为主题快速切换。
- * 窗口控制为苹果红绿灯：主界面在侧边栏左上角；brand（登录页等没有侧边栏的场景）时放在标题栏左上角并显示 Logo。
- */
+/** 极简窗口栏：不再放主题色点；Windows 使用与 v3 一致的线性窗口控件。 */
 export function TitleBar({ brand }: { brand?: boolean }) {
+  const { maximized, platform } = useWindowState()
+  const win = window.toolbox.win
   return (
-    <div className="drag relative z-10 flex h-9 shrink-0 items-center gap-2 pl-1">
-      {brand && <TrafficLights className="ml-1.5 mr-3" />}
-      {brand && (
-        <div className="flex items-center gap-2.5 text-[13px] font-semibold text-ink">
-          <span className="logo-tile grid h-7 w-7 place-items-center rounded-[9px]"><BrandMark size={16} /></span>
-          {BRAND.short}
-        </div>
-      )}
-      <div className="ml-auto flex items-center gap-2">
-        <ThemeDots />
-      </div>
-    </div>
-  )
-}
-
-
-/** 主题快速切换（设计稿 .tsw）：五个色点，完整选项在 设置 → 外观 */
-export function ThemeDots() {
-  const { resolved, theme, update } = useAppearance()
-  return (
-    <div className="no-drag flex h-8 items-center gap-1.5 rounded-xl px-2" style={{ background: 'var(--fill)' }} title="主题（更多选项见 设置 → 外观）">
-      {THEMES.map((t) => {
-        const on = theme !== 'system' && resolved === t.id
-        return (
-          <motion.button key={t.id} title={t.name} aria-label={`主题：${t.name}`} onClick={() => update({ theme: t.id })}
-            whileHover={{ scale: 1.15 }} whileTap={{ scale: 0.9 }} transition={SPRING}
-            className="relative h-[18px] w-[18px] rounded-full" style={{ background: themeSwatch(t), boxShadow: on ? '0 0 0 2px rgb(var(--c-canvas)), 0 0 0 3.5px rgb(var(--c-ink))' : 'inset 0 0 0 1px rgba(0,0,0,.08)' }} />
-        )
-      })}
+    <div className="drag relative z-10 flex h-[var(--titlebar-h)] shrink-0 items-center px-3">
+      {brand && platform === 'darwin' && <TrafficLights className="mr-3" />}
+      {brand && <div className="flex items-center gap-2.5 text-[13px] font-semibold text-ink"><BrandMark size={18} />{BRAND.short}</div>}
+      {platform !== 'darwin' && <div className="no-drag ml-auto flex h-full items-center" role="group" aria-label="窗口控制">
+        <button onClick={() => win.minimize()} aria-label="最小化" title="最小化" className="grid h-full w-11 place-items-center text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)]"><Minus size={14} strokeWidth={1.4} /></button>
+        <button onClick={() => win.maximize()} aria-label={maximized ? '还原' : '最大化'} title={maximized ? '还原' : '最大化'} className="grid h-full w-11 place-items-center text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)]"><Square size={11} strokeWidth={1.4} /></button>
+        <button onClick={() => win.close()} aria-label="关闭" title="关闭" className="grid h-full w-11 place-items-center text-[var(--ink-2)] transition hover:bg-[#E81123] hover:text-white"><X size={15} strokeWidth={1.4} /></button>
+      </div>}
     </div>
   )
 }

@@ -16,9 +16,8 @@ const initialOf = (s?: string | null) => (s ? (/^\d+$/.test(s) ? s.slice(-2) : s
 
 function Avatar({ text, offline }: { text: string; offline?: boolean }) {
   return (
-    <span className="grid h-[34px] w-[34px] shrink-0 place-items-center rounded-full text-[13px] font-semibold text-[#fff]"
-      style={{ background: offline ? 'linear-gradient(135deg,#C7C7CC,#8E8E93)' : 'linear-gradient(135deg,#FFD3A5,#FD6585)' }}>
-      {offline ? <WifiOff size={15} /> : text}
+    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[var(--ink)] text-[13px] font-semibold text-[var(--bg-app)]">
+      {offline ? <WifiOff size={14} /> : text}
     </span>
   )
 }
@@ -28,7 +27,7 @@ export function AccountBadge() {
   const { user, logout, localMode } = useAccount()
   const [open, setOpen] = useState(false)
   if (!user) return null
-  const btn = 'mt-1 flex w-full items-center gap-2.5 rounded-[14px] p-2.5 text-left transition hover:bg-fg/[0.05] active:scale-[.98]'
+  const btn = 'mt-1 flex w-full items-center gap-2.5 rounded-[10px] px-2 py-2 text-left transition hover:bg-fg/[0.05]'
   if (localMode) return (
     <>
       <button onClick={() => setOpen(true)} className={btn} data-testid="offline-badge">

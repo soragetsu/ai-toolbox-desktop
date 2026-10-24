@@ -15,6 +15,8 @@ export type Item =
   | { kind: 'join'; id: string; expert: string }
   | { kind: 'relay'; id: string; from: string; to: string; reason: string }
   | { kind: 'forward'; id: string; expert: string }
+  /** 明确「交给办公室」后的任务卡：只存任务 id，内容实时读 office 状态 */
+  | { kind: 'office'; id: string; taskId: string }
 
 /** 会话 id：'group' 为群聊，'dm:<expertId>' 为私聊 */
 export type ThreadId = 'group' | `dm:${string}`

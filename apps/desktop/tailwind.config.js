@@ -1,7 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 /**
  * 所有颜色都读取 src/renderer/src/styles/themes.css 中的 CSS 变量（RGB 通道），
- * 由根元素的 data-theme 决定取值，五套主题共用同一套 class。
+ * 由根元素的 data-theme 决定取值，浅色 / 深色共用同一套 class。
  * 旧代码里的 zinc / red / emerald / amber 等色板也映射到语义变量：
  * 浅色主题自动变成深色文字，深色主题只调明度，保证对比度。
  */
@@ -45,7 +45,7 @@ module.exports = {
         sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Text"', '"PingFang SC"', '"MiSans"', '"HarmonyOS Sans SC"', '"Microsoft YaHei UI"', '"Microsoft YaHei"', 'system-ui', 'sans-serif'],
         mono: ['"SF Mono"', 'ui-monospace', 'Menlo', 'Consolas', 'monospace'],
       },
-      borderRadius: { xl2: '1.25rem', card: '22px', panel: '20px' },
+      borderRadius: { xl2: 'var(--r-xl)', card: 'var(--r-lg)', panel: 'var(--r-window)' },
       transitionTimingFunction: { out: 'cubic-bezier(.2,.8,.2,1)', spring: 'cubic-bezier(.34,1.4,.64,1)' },
       boxShadow: { glow: 'none' },
     },

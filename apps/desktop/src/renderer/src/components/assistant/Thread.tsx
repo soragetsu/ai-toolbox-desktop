@@ -14,12 +14,14 @@ type Props = {
   onOpenImage(paths: string[], index: number): void
   /** 私聊：结果可“发到群里” */
   onForward?(item: Item): void
+  /** 交给办公室后的任务卡（内容实时读 office 状态） */
+  renderTask?(taskId: string): React.ReactNode
 }
 
-const enter = { initial: { opacity: 0, y: 10 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.36, ease: EASE } }
+const enter = { initial: { opacity: 0, y: 4 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.18, ease: EASE } }
 
 /** 一段会话的消息流：用户胶囊、专家正文（无气泡）、加入提示、交接卡片 */
-export function Thread({ items, experts, working, onOpenImage, onForward }: Props) {
+export function Thread({ items, experts, working, onOpenImage, onForward, renderTask }: Props) {
   const byId = (id: string) => experts.find((e) => e.id === id)
   // 首次渲染时已存在的消息不播入场 / 飞入动画（重新打开大厅、切回群聊时）
   const initial = useRef<Set<string> | null>(null)
@@ -35,8 +37,7 @@ export function Thread({ items, experts, working, onOpenImage, onForward }: Prop
             return (
               <motion.div key={it.id} {...anim} className="flex max-w-[80%] select-text flex-wrap items-center gap-x-1.5 gap-y-1 self-end rounded-[22px] rounded-br-md bg-fg/[0.09] px-4 py-2.5 leading-relaxed text-ink">
                 {it.mentions.map((id) => (
-                  <span key={id} className="inline-flex h-[26px] items-center gap-1 rounded-[13px] pl-[3px] pr-2.5 text-[12.5px] font-semibold"
-                    style={{ background: `color-mix(in srgb, ${byId(id)?.color ?? '#888'} 18%, transparent)` }}>
+                  <span key={id} className="inline-flex h-[26px] items-center gap-1 rounded-[13px] bg-[var(--bg-hover)] pl-[3px] pr-2.5 text-[12.5px] font-semibold">
                     <Avatar expert={byId(id)} size={20} />{byId(id)?.name ?? id}
                   </span>
                 ))}
@@ -58,6 +59,8 @@ export function Thread({ items, experts, working, onOpenImage, onForward }: Prop
                 <span className="min-w-0 text-sub"><b className="text-ink">{byId(it.from)?.name}</b> 交给 <b className="text-ink">{byId(it.to)?.name}</b>{it.reason ? `：${it.reason}` : ''}</span>
               </motion.div>
             )
+          case 'office':
+            return renderTask ? <motion.div key={it.id} {...anim} className="flex flex-col gap-[18px]" data-testid="thread-task">{renderTask(it.taskId)}</motion.div> : null
           case 'expert': {
             // 加入提示之后的第一条发言：头像从左栏飞入
             const prev = items.slice(0, i).find((x) => x.kind === 'join' && x.expert === it.expert)
@@ -110,7 +113,7 @@ function ExpertMsg({ item, expert, isNew, fly, working, onOpenImage, onForward }
 function Typing() {
   return (
     <div className="ml-9 inline-flex w-fit gap-1 rounded-full bg-fg/[0.06] px-3.5 py-3">
-      {[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 animate-bounce rounded-full bg-sub-2" style={{ animationDelay: `${i * 120}ms` }} />)}
+      {[0, 1, 2].map((i) => <span key={i} className="h-1.5 w-1.5 rounded-full bg-sub-2" />)}
     </div>
   )
 }
