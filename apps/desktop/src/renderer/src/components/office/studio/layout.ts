@@ -3,7 +3,7 @@
  * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13；只有室内，楼板外是留白（WORLD 只当镜头边界）。
  */
 import type { RoomId } from '@toolbox/office'
-import { meta } from './sprites'
+import { meta, type Tone } from './sprites'
 import type { Dir, NavPoint } from '../shared/actors'
 
 export interface Item {
@@ -24,7 +24,7 @@ export interface Item {
   owner?: string
   /** 投影强度（0=不画） */
   shadow: number
-  tint?: string
+  tint?: Tone
 }
 
 export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: number; x1: number; y1: number; floor: 'wood' | 'oak' | 'carpet' | 'tile'; plaque?: { axis: 'x' | 'y'; gx: number; gy: number } }
@@ -79,17 +79,20 @@ export const CHALKBOARD = { axis: 'y' as const, gx: 0.04, gy: 12.2, top: 1.18, w
 /** 成果墙相框：后墙 gy=0 上 2 行 × 4 个 */
 export const FRAMES = Array.from({ length: 8 }, (_, i) => ({ axis: 'x' as const, gx: 11.9 + (i % 4) * 1.0, gy: 0.04, top: i < 4 ? 1.28 : 0.82, w: 0.78, h: 0.38 }))
 
+/** 挂画：白卡纸 + 浅木框 + 灰 / 灰绿 / 米色抽象画（axis='y' 的墙从 gy 往 -gy 读） */
+export const PAINTINGS = [
+  { axis: 'y' as const, gx: 0.04, gy: 4.95, top: 1.3, w: 0.62, h: 0.5, v: 0 },
+  { axis: 'y' as const, gx: 0.04, gy: 10.16, top: 1.28, w: 0.62, h: 0.46, v: 1 },
+  { axis: 'x' as const, gx: 7.95, gy: 0.04, top: 1.34, w: 0.66, h: 0.42, v: 2 },
+]
+
 export const ITEMS: Item[] = []
-/** Kenney 默认配色偏红，按 BRIEF 的暖白 / 浅木 / 浅灰调色（运行时 CSS filter，素材原图不动） */
+/** 去色模式（见 sprites.ts toneOf）：不写就按素材名猜 */
 const TINT = {
-  chair: 'grayscale(.8) brightness(.78) contrast(1.1)',
-  boss: 'hue-rotate(-12deg) saturate(.55) brightness(.72)',
-  rug: 'hue-rotate(28deg) saturate(.35) brightness(1.2)',
-  rugGrey: 'grayscale(.9) brightness(1.25)',
-  sofa: 'hue-rotate(160deg) saturate(.45) brightness(1.05)',
-  sofa2: 'hue-rotate(195deg) saturate(.4) brightness(1.1)',
-  bench: 'hue-rotate(150deg) saturate(.35) brightness(1.1)',
-}
+  chair: 'grey', boss: 'grey', rug: 'rug', rugGrey: 'rug', sofa: 'sofa', sofa2: 'sofa', bench: 'sofa',
+} as const
+/** 盆栽统一放大（BRIEF：8～10 盆，放大 1.35） */
+const PLANT = 1.35
 type PutOpt = Partial<Pick<Item, 'h' | 'scale' | 'hit' | 'light' | 'owner' | 'shadow' | 'tint'>> & { block?: boolean; floor?: boolean }
 /** 以占地框左上角（最小 gx / gy）放一件家具 */
 function put(key: string, x0: number, y0: number, o: PutOpt = {}) {
@@ -131,9 +134,9 @@ deskOrder.forEach((id, i) => {
 })
 // 每张桌上的个人小摆件（颜色跟员工主色，由场景按员工画）
 put('lampSquareTable_SE', 13.4, 7.42, { h: 0.384, light: 'lamp', block: false, shadow: 0 })
-put('pottedPlant_SE', 6.0, 12.0, { hit: 'plant' })
-put('pottedPlant_SE', 15.2, 5.4, { hit: 'plant' })
-put('pottedPlant_SE', 15.3, 12.2, { hit: 'plant' })
+put('pottedPlant_SE', 6.0, 12.0, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 15.2, 5.4, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 15.3, 12.2, { hit: 'plant', scale: PLANT })
 put('bookcaseClosedWide_SW', 14.2, 5.08)
 put('cardboardBoxClosed_SE', 14.6, 9.4)
 put('trashcan_SE', 13.6, 10.6)
@@ -157,7 +160,7 @@ put('laptop_NW', 2.6, 8.62, { h: 0.384, block: false, shadow: 0 })
 put('chairDesk_SW', 2.15, 7.95, { block: false, tint: TINT.boss })
 put('bookcaseOpen_SE', 0.08, 5.3)
 put('bookcaseOpen_SE', 0.08, 5.75)
-put('pottedPlant_SE', 0.25, 12.4, { hit: 'plant' })
+put('pottedPlant_SE', 0.25, 12.4, { hit: 'plant', scale: PLANT })
 put('loungeSofa_SE', 0.1, 10.3, { tint: TINT.sofa })
 put('tableCoffee_SE', 0.85, 10.45)
 put('lampRoundFloor_SE', 0.12, 11.5, { light: 'lamp', hit: 'lamp' })
@@ -180,8 +183,8 @@ put('table_SW', 3.48, 2.5)
   wp(`meeting.seat.${i + 4}`, x + 0.1, 3.1, 3, 0.24)
 })
 wp('meeting.board', 4.95, 1.0, 1)
-put('pottedPlant_SE', 6.5, 0.3, { hit: 'plant' })
-put('pottedPlant_SE', 0.3, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 6.5, 0.3, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 0.3, 4.4, { hit: 'plant', scale: PLANT })
 put('cabinetTelevision_SE', 0.08, 2.2)
 
 // ───── 茶水间 ─────
@@ -198,7 +201,7 @@ put('stoolBar_SE', 9.05, 2.35, { block: false })
 put('stoolBar_SE', 9.05, 2.8, { block: false })
 put('loungeSofa_SE', 7.15, 2.3, { tint: TINT.sofa2 })
 put('tableCoffee_SE', 7.8, 2.65)
-put('pottedPlant_SE', 11.0, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 11.0, 4.4, { hit: 'plant', scale: PLANT })
 wp('pantry.coffee', 8.82, 0.9, 3)
 wp('pantry.coffee.2', 9.4, 1.2, 3)
 wp('pantry.sofa.1', 7.38, 2.6, 0, 0.22)
@@ -209,8 +212,8 @@ wp('pantry.sofa.3', 8.7, 2.6, 0, 0.3)
 FRAMES.forEach((f, i) => wp(`gallery.slot.${i + 1}`, f.gx + f.w / 2, 1.0 + (i >= 4 ? 0.3 : 0), 3))
 put('benchCushion_SW', 12.6, 3.2, { tint: TINT.bench })
 put('benchCushion_SW', 13.8, 3.2, { tint: TINT.bench })
-put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant' })
-put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant' })
+put('pottedPlant_SE', 15.4, 0.3, { hit: 'plant', scale: PLANT })
+put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant', scale: PLANT })
 put('speaker_NE', 15.6, 2.0)
 wp('gallery.view', 13.4, 2.4, 3)
 

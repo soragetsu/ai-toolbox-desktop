@@ -7,7 +7,7 @@ import type { Actor, Director } from '../shared/actors'
 import { bubbleFor, currentStep, STEP_TXT, TONE, type BubbleInfo } from '../shared/format'
 import { BUDDY_TOP, drawBuddy, rr } from './buddy'
 import { HH, HW, VV, floorPlane, groundPath, iso, toView, unIso, wallPlane, type Camera, type Pt } from './iso'
-import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
+import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, PAINTINGS, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
 import type { Light } from './lighting'
 import { drawSprite, preload, spriteRect } from './sprites'
 
@@ -32,8 +32,10 @@ export interface Frame {
 type Hit = { id: string; x: number; y: number; w: number; h: number; poly?: Pt[] }
 type Drawable = { key: number; draw: () => void }
 
-const FLOOR: Record<string, [string, string]> = { wood: ['#ecd2a6', '#e2c393'], oak: ['#dcb98a', '#d1ab7a'], carpet: ['#d5d6d4', '#cbccca'], tile: ['#f1ece3', '#e3dccf'] }
-const WALL_IN = '#f7f0e4', WALL_SIDE = '#e9dfcf', WALL_TOP = '#d9cbb6'
+/** 白色工作室：地板暖灰木纹，会议室浅灰地毯，茶水间白瓷砖；墙白到浅灰 */
+const FLOOR: Record<string, [string, string]> = { wood: ['#E6DCCF', '#E1D6C8'], oak: ['#E6DCCF', '#E1D6C8'], carpet: ['#EDEDEA', '#E6E6E2'], tile: ['#F6F6F3', '#E8E8E4'] }
+const WALL_IN = '#FCFCFB', WALL_SIDE = '#F1F1EE', WALL_TOP = '#E3E3DF', BASEBOARD = '#E4E4E0'
+const INK = '#111111', INK_2 = '#6B6B6B', LINE = '#E8E8E4'
 
 export class StudioRenderer {
   ctx: CanvasRenderingContext2D
@@ -147,7 +149,7 @@ export class StudioRenderer {
     for (const w of WALLS) if (w.kind !== 'outer') for (const piece of split(w)) list.push({ key: (piece.x0 + piece.x1) / 2 + (piece.y0 + piece.y1) / 2 + 0.02, draw: () => this.drawWall(piece, w) })
     for (const r of ROOMS) if (r.plaque) { const pq = r.plaque; list.push({ key: pq.gx + pq.gy + 0.08, draw: () => this.drawPlaque(r.name, pq.axis, pq.gx, pq.gy, f.hover === `room:${r.id}`) }) }
     // 每个工位上的个人小摆件（主色）
-    for (const e of f.employees) { const d = DESKS[e.id]; if (d) list.push({ key: d.x + d.y + 1.4, draw: () => this.drawOrnament(d.x + 0.2, d.y + 0.33, e.color) }) }
+    for (const e of f.employees) { const d = DESKS[e.id]; if (d) list.push({ key: d.x + d.y + 1.4, draw: () => this.drawOrnament(d.x + 0.2, d.y + 0.33) }) }
     list.push({ key: 2.3 + 8.7 + 1.5, draw: () => this.drawInbox(f) })
     for (const a of f.director.actors.values()) {
       if (!a.visible) continue
@@ -205,7 +207,7 @@ export class StudioRenderer {
         for (let j = 0, y = 0; y < H; j++, y += 22) {
           ctx.fillStyle = j % 2 ? c2 : c1
           ctx.fillRect(0, y, W, 22)
-          ctx.fillStyle = 'rgba(120,80,40,.12)'
+          ctx.fillStyle = 'rgba(120,90,60,.12)'
           ctx.fillRect(0, y, W, 1.2)
           for (let x = (j * 57) % 160; x < W; x += 160) ctx.fillRect(x, y, 1.2, 22)
         }
@@ -215,7 +217,7 @@ export class StudioRenderer {
         for (let y = 0; y <= H; y += 50) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke() }
       } else {
         ctx.fillStyle = c2
-        for (let y = 0; y < H; y += 8) for (let x = (y / 8) % 2 ? 4 : 0; x < W; x += 8) ctx.fillRect(x, y, 2, 2)
+        for (let y = 0; y < H; y += 10) for (let x = (y / 10) % 2 ? 5 : 0; x < W; x += 10) ctx.fillRect(x, y, 1.5, 1.5)
       }
       ctx.restore()
     }
@@ -248,14 +250,15 @@ export class StudioRenderer {
   private drawShadows(f: Frame) {
     const { ctx } = this
     const S = f.light.shadow
+    // 软投影：半径 ≈（物体半径 × 1.25 + 0.25 格）× 1.5 的径向渐变，偏向光的反方向
     const blob = (cx: number, cy: number, rx: number, ry: number, h: number, alpha: number) => {
-      const ox = cx + S.dx * h * 0.35, oy = cy + S.dy * h * 0.35
+      const ox = cx + S.dx * h * 0.3, oy = cy + S.dy * h * 0.3
       const p = iso(ox, oy, 0.06)
-      const r = Math.max(rx, ry) * HW * 1.1
+      const r = (Math.max(rx, ry) * 1.25 + 0.25) * 1.5 * HW
       ctx.save()
       ctx.translate(p.x, p.y); ctx.scale(1, HH / HW)
       const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
-      g.addColorStop(0, `rgba(70,45,20,${alpha})`); g.addColorStop(0.6, `rgba(70,45,20,${alpha * 0.6})`); g.addColorStop(1, 'rgba(70,45,20,0)')
+      g.addColorStop(0, `rgba(28,28,26,${alpha})`); g.addColorStop(0.45, `rgba(28,28,26,${alpha * 0.55})`); g.addColorStop(1, 'rgba(28,28,26,0)')
       ctx.fillStyle = g
       ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill()
       ctx.restore()
@@ -263,9 +266,9 @@ export class StudioRenderer {
     for (const it of ITEMS) {
       if (it.floor || !it.shadow) continue
       const w = it.x1 - it.x0, d = it.y1 - it.y0
-      blob((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, w * 0.62, d * 0.62, it.top - it.h, S.alpha * 1.6 * it.shadow)
+      blob((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, w / 2, d / 2, it.top - it.h, S.alpha * 0.9 * it.shadow)
     }
-    for (const a of f.director.actors.values()) if (a.visible) blob(a.x, a.y, 0.22, 0.2, 0.5, (S.alpha * 2.2) / (1 + a.lift * (a.dragging ? 3 : 0.5)))
+    for (const a of f.director.actors.values()) if (a.visible) blob(a.x, a.y, 0.16, 0.14, 0.4, (S.alpha * 1.6) / (1 + a.lift * (a.dragging ? 3 : 0.5)))
   }
 
   private drawBackWalls(f: Frame) {
@@ -279,11 +282,11 @@ export class StudioRenderer {
         quad(ctx, [[0, w.y0, 0], [0, w.y1, 0], [0, w.y1, w.h], [0, w.y0, w.h]], WALL_SIDE)
         quad(ctx, [[-t, w.y0 - t, w.h], [0, w.y0, w.h], [0, w.y1, w.h], [-t, w.y1, w.h]], WALL_TOP)
         // 踢脚线
-        quad(ctx, [[0.01, w.y0, 0], [0.01, w.y1, 0], [0.01, w.y1, 0.07], [0.01, w.y0, 0.07]], '#cdb79a')
+        quad(ctx, [[0.01, w.y0, 0], [0.01, w.y1, 0], [0.01, w.y1, 0.07], [0.01, w.y0, 0.07]], BASEBOARD)
       } else {
         quad(ctx, [[w.x0, 0, 0], [w.x1, 0, 0], [w.x1, 0, w.h], [w.x0, 0, w.h]], WALL_IN)
         quad(ctx, [[w.x0 - t, -t, w.h], [w.x1, -t, w.h], [w.x1, 0, w.h], [w.x0, 0, w.h]], WALL_TOP)
-        quad(ctx, [[w.x0, 0.01, 0], [w.x1, 0.01, 0], [w.x1, 0.01, 0.07], [w.x0, 0.01, 0.07]], '#cdb79a')
+        quad(ctx, [[w.x0, 0.01, 0], [w.x1, 0.01, 0], [w.x1, 0.01, 0.07], [w.x0, 0.01, 0.07]], BASEBOARD)
       }
       for (const [a, b] of w.windows ?? []) {
         ctx.save()
@@ -292,21 +295,19 @@ export class StudioRenderer {
         const W = (b - a) * 100, H = 68
         const g = ctx.createLinearGradient(0, 0, 0, H)
         g.addColorStop(0, L.sky[0]); g.addColorStop(1, L.sky[1])
-        ctx.fillStyle = '#fbf6ee'; ctx.fillRect(-4, -4, W + 8, H + 8)
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(-4, -4, W + 8, H + 8)
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
-        // 远处的树影
-        ctx.fillStyle = L.lamps > 0.6 ? 'rgba(20,30,50,.6)' : 'rgba(110,160,100,.55)'
-        for (let x = 0; x < W; x += 18) { ctx.beginPath(); ctx.arc(x + 6, H - 6, 10, 0, Math.PI * 2); ctx.fill() }
-        ctx.fillStyle = 'rgba(255,255,255,.22)'
+        ctx.fillStyle = 'rgba(255,255,255,.35)'
         ctx.beginPath(); ctx.moveTo(W * 0.15, 0); ctx.lineTo(W * 0.4, 0); ctx.lineTo(W * 0.1, H); ctx.lineTo(0, H); ctx.lineTo(0, H * 0.4); ctx.closePath(); ctx.fill()
-        ctx.fillStyle = '#fbf6ee'; ctx.fillRect(W / 2 - 1.5, 0, 3, H); ctx.fillRect(0, H * 0.45, W, 3)
-        ctx.fillStyle = '#e6dac7'; ctx.fillRect(-6, H + 4, W + 12, 5)
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(W / 2 - 1.5, 0, 3, H); ctx.fillRect(0, H * 0.45, W, 3)
+        ctx.fillStyle = LINE; ctx.fillRect(-6, H + 4, W + 12, 5)
         ctx.restore()
       }
     }
     this.drawWhiteboard(f)
     this.drawChalkboard(f)
     this.drawFrames(f)
+    this.drawPaintings()
   }
 
   private wallHit(id: string, axis: 'x' | 'y', gx: number, gy: number, top: number, w: number, h: number) {
@@ -325,17 +326,17 @@ export class StudioRenderer {
     ctx.save()
     wallPlane(ctx, base, 'x', B.gx, 0.015, B.top)
     const W = B.w * 100, H = B.h * 100
-    ctx.fillStyle = '#b9bec7'; rr(ctx, -4, -4, W + 8, H + 8, 3); ctx.fill()
-    ctx.fillStyle = f.hover === 'board' ? '#ffffff' : '#fbfcfd'; ctx.fillRect(0, 0, W, H)
-    ctx.fillStyle = '#9aa1ab'; ctx.fillRect(W * 0.1, H + 3, W * 0.8, 4)
-    ctx.fillStyle = '#e0533d'; ctx.fillRect(W * 0.75, H + 1, 14, 3)
-    ctx.fillStyle = '#2f5fb3'; ctx.fillRect(W * 0.8, H + 1, 14, 3)
+    ctx.fillStyle = f.hover === 'board' ? '#C9C9C5' : '#DADAD6'; rr(ctx, -4, -4, W + 8, H + 8, 3); ctx.fill()
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = '#D6D6D2'; ctx.fillRect(W * 0.1, H + 3, W * 0.8, 4)
+    ctx.fillStyle = '#8E8E8E'; ctx.fillRect(W * 0.75, H + 1, 14, 3)
+    ctx.fillStyle = '#C9C9C9'; ctx.fillRect(W * 0.8, H + 1, 14, 3)
     ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif'
-    ctx.fillStyle = '#2b3a55'
+    ctx.fillStyle = INK
     ctx.textBaseline = 'top'
     if (!task) {
       ctx.fillText('任务白板', 10, 8)
-      ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif'; ctx.fillStyle = '#7b8494'
+      ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif'; ctx.fillStyle = INK_2
       ctx.fillText('点老板桌下达任务，经理会在这里写下拆解出的步骤', 10, 30)
     } else {
       ctx.fillText(clip(ctx, `任务：${task.title}`, W - 20), 10, 6)
@@ -343,12 +344,12 @@ export class StudioRenderer {
       task.steps.forEach((s, i) => {
         const col = i < 4 ? 0 : 1
         const x = 10 + col * (W / 2), y = 24 + (i % 4) * 18.5
-        const tone = s.status === 'done' ? TONE.done : s.status === 'failed' ? TONE.fail : s.status === 'waiting_approval' ? TONE.wait : s.status === 'running' ? TONE.work : s.status === 'skipped' || s.status === 'canceled' ? '#a7a29a' : '#c9c2b6'
+        const tone = s.status === 'done' ? TONE.done : s.status === 'failed' ? TONE.fail : s.status === 'waiting_approval' ? TONE.wait : s.status === 'running' ? TONE.work : s.status === 'skipped' || s.status === 'canceled' ? '#B5B5B2' : '#D6D6D2'
         ctx.fillStyle = tone; ctx.beginPath(); ctx.arc(x + 4, y + 6, 3.6, 0, Math.PI * 2); ctx.fill()
         const name = f.employees.find((e) => e.id === s.expert)?.name ?? s.expert
-        ctx.fillStyle = '#2b3a55'
+        ctx.fillStyle = INK
         ctx.fillText(clip(ctx, `${i + 1}. ${s.title}`, W / 2 - 92), x + 12, y)
-        ctx.fillStyle = '#7b8494'
+        ctx.fillStyle = INK_2
         ctx.fillText(`${name} · ${s.status === 'running' ? s.note || Math.round(s.progress) + '%' : STEP_TXT[s.status]}`, x + W / 2 - 82, y)
       })
     }
@@ -363,16 +364,16 @@ export class StudioRenderer {
     ctx.save()
     wallPlane(ctx, base, 'y', 0.015, C.gy, C.top)
     const W = C.w * 100, H = C.h * 100
-    ctx.fillStyle = '#8a5a3c'; ctx.fillRect(-4, -4, W + 8, H + 8)
-    ctx.fillStyle = f.hover === 'chalk' ? '#3f5a4c' : '#36503f'; ctx.fillRect(0, 0, W, H)
-    ctx.fillStyle = 'rgba(255,255,255,.9)'
+    ctx.fillStyle = f.hover === 'chalk' ? '#C9C9C5' : '#DADAD6'; rr(ctx, -4, -4, W + 8, H + 8, 3); ctx.fill()
+    ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = INK
     ctx.font = '600 12px "PingFang SC","Microsoft YaHei",sans-serif'; ctx.textBaseline = 'top'
     ctx.fillText('今日', 10, 7)
     const t = f.state.today
     ctx.font = '11px "PingFang SC","Microsoft YaHei",sans-serif'
     const rows: [string, string][] = [['积分', t.credits ? String(t.credits) : '0（暂不计）'], ['自用 API', `${t.ownCalls} 次`], ['云端', `${t.cloudCalls} 次`], ['产出', `${t.outputs} 件`]]
-    rows.forEach(([k, v], i) => { ctx.fillStyle = 'rgba(255,255,255,.62)'; ctx.fillText(k, 10 + (i % 2) * 92, 26 + Math.floor(i / 2) * 22); ctx.fillStyle = '#fff6c8'; ctx.fillText(v, 10 + (i % 2) * 92 + 38, 26 + Math.floor(i / 2) * 22) })
-    ctx.fillStyle = 'rgba(255,255,255,.8)'; ctx.fillRect(W - 26, H - 5, 14, 3)
+    rows.forEach(([k, v], i) => { ctx.fillStyle = INK_2; ctx.fillText(k, 10 + (i % 2) * 92, 26 + Math.floor(i / 2) * 22); ctx.fillStyle = INK; ctx.fillText(v, 10 + (i % 2) * 92 + 38, 26 + Math.floor(i / 2) * 22) })
+    ctx.fillStyle = '#C9C9C9'; ctx.fillRect(W - 26, H + 1, 14, 3)
     ctx.restore()
     this.wallHit('chalk', 'y', 0.015, C.gy, C.top, C.w, C.h)
   }
@@ -386,22 +387,52 @@ export class StudioRenderer {
       ctx.save()
       wallPlane(ctx, base, 'x', fr.gx, 0.015, fr.top)
       const W = fr.w * 100, H = fr.h * 100
-      ctx.fillStyle = o ? '#9b6b45' : 'rgba(155,107,69,.35)'; ctx.fillRect(-3, -3, W + 6, H + 6)
+      // 白板浅灰框；成果缩略图一律灰度
+      ctx.fillStyle = f.hover === `gallery:${i + 1}` ? '#C9C9C5' : '#DADAD6'; ctx.fillRect(-3, -3, W + 6, H + 6)
       if (o) {
         const g = ctx.createLinearGradient(0, 0, W, H)
         const [c1, c2] = OUT_COL[o.kind] ?? OUT_COL.file
         g.addColorStop(0, c1); g.addColorStop(1, c2)
         ctx.fillStyle = g; ctx.fillRect(0, 0, W, H)
-        ctx.fillStyle = 'rgba(255,255,255,.92)'
+        ctx.fillStyle = INK
         ctx.font = '600 9px "PingFang SC","Microsoft YaHei",sans-serif'; ctx.textBaseline = 'middle'
         ctx.fillText(clip(ctx, o.name, W - 8), 4, H / 2)
-        if (f.hover === `gallery:${i + 1}`) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.strokeRect(0, 0, W, H) }
-      } else { ctx.fillStyle = '#f3ede3'; ctx.fillRect(0, 0, W, H) }
+      } else { ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H) }
       ctx.restore()
       if (o) this.wallHit(`gallery:${i + 1}`, 'x', fr.gx, 0.015, fr.top, fr.w, fr.h)
     })
     // 墙上的标题木牌
     this.drawPlaque('成果墙 · 交付的成果', 'x', 11.85, 0.02, false, 1.42)
+  }
+
+  /** 挂画（只是装饰） */
+  private drawPaintings() {
+    const { ctx, base } = this
+    for (const pt of PAINTINGS) {
+      ctx.save()
+      wallPlane(ctx, base, pt.axis, pt.gx, pt.gy, pt.top)
+      const W = pt.w * 100, H = pt.h * 100
+      ctx.fillStyle = 'rgba(20,20,20,.06)'; ctx.fillRect(-2, 1, W + 6, H + 6)
+      ctx.fillStyle = '#D9C7AE'; ctx.fillRect(-3, -3, W + 6, H + 6)
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, W, H)
+      const m = 7, iw = W - m * 2, ih = H - m * 2
+      ctx.save(); ctx.translate(m, m); ctx.beginPath(); ctx.rect(0, 0, iw, ih); ctx.clip()
+      ctx.fillStyle = '#F1EDE6'; ctx.fillRect(0, 0, iw, ih)
+      if (pt.v === 0) {
+        ctx.fillStyle = '#A9B5A3'; ctx.beginPath(); ctx.arc(iw * 0.38, ih * 0.55, ih * 0.32, 0, Math.PI * 2); ctx.fill()
+        ctx.fillStyle = '#CFCFCB'; ctx.fillRect(iw * 0.55, ih * 0.2, iw * 0.28, ih * 0.62)
+      } else if (pt.v === 1) {
+        ctx.fillStyle = '#E2D6C3'; ctx.beginPath(); ctx.moveTo(0, ih); ctx.quadraticCurveTo(iw * 0.4, ih * 0.2, iw, ih * 0.7); ctx.lineTo(iw, ih); ctx.closePath(); ctx.fill()
+        ctx.fillStyle = '#8E9C88'; ctx.beginPath(); ctx.moveTo(0, ih); ctx.quadraticCurveTo(iw * 0.6, ih * 0.5, iw, ih * 0.95); ctx.lineTo(iw, ih); ctx.closePath(); ctx.fill()
+        ctx.fillStyle = '#C9C9C5'; ctx.beginPath(); ctx.arc(iw * 0.72, ih * 0.3, ih * 0.13, 0, Math.PI * 2); ctx.fill()
+      } else {
+        ctx.fillStyle = '#C9C9C5'; ctx.fillRect(iw * 0.12, ih * 0.18, iw * 0.3, ih * 0.64)
+        ctx.fillStyle = '#A9B5A3'; ctx.fillRect(iw * 0.48, ih * 0.38, iw * 0.4, ih * 0.44)
+        ctx.strokeStyle = '#8E8E8E'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(iw * 0.1, ih * 0.9); ctx.lineTo(iw * 0.9, ih * 0.9); ctx.stroke()
+      }
+      ctx.restore()
+      ctx.restore()
+    }
   }
 
   private drawPlaque(text: string, axis: 'x' | 'y', gx: number, gy: number, hl: boolean, top = GLASS_TOP) {
@@ -413,10 +444,11 @@ export class StudioRenderer {
     if (axis === 'x') wallPlane(ctx, base, 'x', gx - (top === GLASS_TOP ? off : 0), gy + 0.06, top)
     else wallPlane(ctx, base, 'y', gx + 0.06, gy + off, top)
     ctx.font = '700 22px "PingFang SC","Microsoft YaHei",sans-serif'
-    ctx.fillStyle = 'rgba(60,35,15,.25)'; rr(ctx, 3, 4, tw, 34, 6); ctx.fill()
-    ctx.fillStyle = hl ? '#9d6a46' : '#86583a'; rr(ctx, 0, 0, tw, 34, 6); ctx.fill()
-    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fillRect(4, 3, tw - 8, 4)
-    ctx.fillStyle = '#fff4e2'; ctx.textBaseline = 'middle'; ctx.fillText(text, 16, 18)
+    // 房间牌：白底灰字
+    ctx.fillStyle = 'rgba(20,20,20,.07)'; rr(ctx, 1, 3, tw, 34, 8); ctx.fill()
+    ctx.fillStyle = '#FFFFFF'; rr(ctx, 0, 0, tw, 34, 8); ctx.fill()
+    ctx.strokeStyle = hl ? '#C9C9C5' : LINE; ctx.lineWidth = 1.5; rr(ctx, 0, 0, tw, 34, 8); ctx.stroke()
+    ctx.fillStyle = hl ? INK : INK_2; ctx.textBaseline = 'middle'; ctx.fillText(text, 16, 18)
     ctx.restore()
   }
 
@@ -439,13 +471,13 @@ export class StudioRenderer {
     }
     if (w.kind === 'glass' || w.kind === 'low') {
       const g0 = solid, g1 = w.kind === 'glass' ? w.h : 0.72
-      const tint = w.kind === 'glass' ? 'rgba(206,232,240,.30)' : 'rgba(206,232,240,.18)'
+      const tint = w.kind === 'glass' ? 'rgba(226,230,232,.30)' : 'rgba(226,230,232,.18)'
       if (along) {
         const y = p.y0
         quad(ctx, [[p.x0, y, g0], [p.x1, y, g0], [p.x1, y, g1], [p.x0, y, g1]], tint)
-        quad(ctx, [[p.x0, y - 0.02, g1], [p.x1, y - 0.02, g1], [p.x1, y + 0.03, g1 + 0.035], [p.x0, y + 0.03, g1 + 0.035]], '#c8bba6')
-        for (let k = Math.ceil(p.x0); k <= p.x1; k++) if (k - p.x0 > 0.05 && p.x1 - k > 0.05) quad(ctx, [[k - 0.015, y + 0.02, g0], [k + 0.015, y + 0.02, g0], [k + 0.015, y + 0.02, g1], [k - 0.015, y + 0.02, g1]], '#d7cbb8')
-        if (p.x1 === w.x1 || p.x0 === w.x0) for (const k of [p.x0 === w.x0 ? p.x0 : null, p.x1 === w.x1 ? p.x1 : null]) if (k !== null) quad(ctx, [[k - 0.02, y + 0.03, g0], [k + 0.02, y + 0.03, g0], [k + 0.02, y + 0.03, g1], [k - 0.02, y + 0.03, g1]], '#cbbda8')
+        quad(ctx, [[p.x0, y - 0.02, g1], [p.x1, y - 0.02, g1], [p.x1, y + 0.03, g1 + 0.035], [p.x0, y + 0.03, g1 + 0.035]], '#DADAD6')
+        for (let k = Math.ceil(p.x0); k <= p.x1; k++) if (k - p.x0 > 0.05 && p.x1 - k > 0.05) quad(ctx, [[k - 0.015, y + 0.02, g0], [k + 0.015, y + 0.02, g0], [k + 0.015, y + 0.02, g1], [k - 0.015, y + 0.02, g1]], '#E2E2DE')
+        if (p.x1 === w.x1 || p.x0 === w.x0) for (const k of [p.x0 === w.x0 ? p.x0 : null, p.x1 === w.x1 ? p.x1 : null]) if (k !== null) quad(ctx, [[k - 0.02, y + 0.03, g0], [k + 0.02, y + 0.03, g0], [k + 0.02, y + 0.03, g1], [k - 0.02, y + 0.03, g1]], '#D6D6D2')
         // 玻璃反光
         ctx.save(); ctx.globalAlpha = 0.5
         quad(ctx, [[p.x0 + 0.1, y, g0 + 0.1], [p.x0 + 0.25, y, g0 + 0.1], [p.x0 + 0.45, y, g1 - 0.05], [p.x0 + 0.3, y, g1 - 0.05]], 'rgba(255,255,255,.35)')
@@ -453,9 +485,9 @@ export class StudioRenderer {
       } else {
         const x = p.x0
         quad(ctx, [[x, p.y0, g0], [x, p.y1, g0], [x, p.y1, g1], [x, p.y0, g1]], tint)
-        quad(ctx, [[x - 0.02, p.y0, g1], [x + 0.03, p.y0, g1 + 0.035], [x + 0.03, p.y1, g1 + 0.035], [x - 0.02, p.y1, g1]], '#c8bba6')
-        for (let k = Math.ceil(p.y0); k <= p.y1; k++) if (k - p.y0 > 0.05 && p.y1 - k > 0.05) quad(ctx, [[x + 0.02, k - 0.015, g0], [x + 0.02, k + 0.015, g0], [x + 0.02, k + 0.015, g1], [x + 0.02, k - 0.015, g1]], '#cfc2ae')
-        for (const k of [p.y0 === w.y0 ? p.y0 : null, p.y1 === w.y1 ? p.y1 : null]) if (k !== null) quad(ctx, [[x + 0.03, k - 0.02, g0], [x + 0.03, k + 0.02, g0], [x + 0.03, k + 0.02, g1], [x + 0.03, k - 0.02, g1]], '#cbbda8')
+        quad(ctx, [[x - 0.02, p.y0, g1], [x + 0.03, p.y0, g1 + 0.035], [x + 0.03, p.y1, g1 + 0.035], [x - 0.02, p.y1, g1]], '#DADAD6')
+        for (let k = Math.ceil(p.y0); k <= p.y1; k++) if (k - p.y0 > 0.05 && p.y1 - k > 0.05) quad(ctx, [[x + 0.02, k - 0.015, g0], [x + 0.02, k + 0.015, g0], [x + 0.02, k + 0.015, g1], [x + 0.02, k - 0.015, g1]], '#E2E2DE')
+        for (const k of [p.y0 === w.y0 ? p.y0 : null, p.y1 === w.y1 ? p.y1 : null]) if (k !== null) quad(ctx, [[x + 0.03, k - 0.02, g0], [x + 0.03, k + 0.02, g0], [x + 0.03, k + 0.02, g1], [x + 0.03, k - 0.02, g1]], '#D6D6D2')
       }
     }
   }
@@ -471,8 +503,7 @@ export class StudioRenderer {
       const p = iso((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2)
       ctx.translate(p.x, p.y); ctx.transform(1, 0, Math.sin(age * 22) * 0.12 * (1 - age / 0.8), 1, 0, 0); ctx.translate(-p.x, -p.y)
     }
-    if (hov) ctx.filter = 'brightness(1.1) drop-shadow(0 0 3px rgba(255,255,255,.95))'
-    if (it.hit === 'bossDesk' && f.state.inbox.some((i) => i.type === 'approval' && i.state === 'pending')) ctx.filter = 'brightness(1.06) drop-shadow(0 0 4px rgba(245,170,40,.9))'
+    if (hov) ctx.filter = 'drop-shadow(0 0 2px rgba(17,17,17,.35))'
     drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale, 1, it.tint)
     ctx.restore()
     if (it.light === 'screen') {
@@ -491,24 +522,25 @@ export class StudioRenderer {
     }
   }
 
-  private drawOrnament(gx: number, gy: number, color: string) {
+  /** 每张桌上的小盆栽（白盆 + 灰绿叶） */
+  private drawOrnament(gx: number, gy: number) {
     const h = 0.384
-    box(this.ctx, gx, gy, gx + 0.07, gy + 0.07, h, h + 0.07, color)
-    box(this.ctx, gx + 0.015, gy + 0.015, gx + 0.055, gy + 0.055, h + 0.07, h + 0.11, '#5fae6a')
+    box(this.ctx, gx, gy, gx + 0.07, gy + 0.07, h, h + 0.07, '#F4F4F2')
+    box(this.ctx, gx + 0.015, gy + 0.015, gx + 0.055, gy + 0.055, h + 0.07, h + 0.11, '#8E9C88')
   }
 
   private drawInbox(f: Frame) {
     const { ctx } = this
     const n = f.state.inbox.filter((i) => i.type === 'approval' && i.state === 'pending').length
-    box(ctx, 2.7, 8.62, 2.95, 8.8, 0.384, 0.43, '#c79a6b')
-    box(ctx, 2.72, 8.64, 2.93, 8.78, 0.43, 0.43 + 0.015 * Math.min(n + 1, 4), '#fbf7ee')
+    box(ctx, 2.7, 8.62, 2.95, 8.8, 0.384, 0.43, '#D6D6D2')
+    box(ctx, 2.72, 8.64, 2.93, 8.78, 0.43, 0.43 + 0.015 * Math.min(n + 1, 4), '#FFFFFF')
     const p = toView(this.cam, iso(2.82, 8.7, 0.45))
     const s = this.cam.zoom
     this.hits.push({ id: 'inbox', x: p.x - 26 * s, y: p.y - 26 * s, w: 52 * s, h: 40 * s })
     if (n) {
       const q = iso(2.82, 8.7, 0.62)
       ctx.save()
-      ctx.fillStyle = TONE.wait; ctx.beginPath(); ctx.arc(q.x, q.y, 11, 0, Math.PI * 2); ctx.fill()
+      ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(q.x, q.y, 11, 0, Math.PI * 2); ctx.fill()
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke()
       ctx.fillStyle = '#fff'; ctx.font = '700 12px "PingFang SC",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(n), q.x, q.y + 0.5)
       ctx.restore()
@@ -547,12 +579,12 @@ export class StudioRenderer {
       lc.fillStyle = gr; lc.beginPath(); lc.arc(0, 0, R, 0, Math.PI * 2); lc.fill(); lc.restore()
     }
     const lamps = L.lamps
-    for (const [x, y] of CEILING_LIGHTS) glow(x, y, 0, 3.4, [255, 214, 165], 0.62 * lamps)
+    for (const [x, y] of CEILING_LIGHTS) glow(x, y, 0, 3.4, [255, 255, 250], 0.55 * lamps)
     for (const it of ITEMS) {
-      if (it.light === 'lamp' && !(it.hit && f.lampsOff.has(it.hit))) glow((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, 0, 1.6, [255, 196, 120], 0.7 * lamps)
+      if (it.light === 'lamp' && !(it.hit && f.lampsOff.has(it.hit))) glow((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, 0, 1.6, [255, 255, 248], 0.5 * lamps)
       if (it.light === 'screen') {
         const on = it.owner && f.director.actors.get(it.owner)?.act === 'type'
-        if (on || (it.owner === 'boss' && lamps > 0.5)) glow(it.x0, it.y0, 0.4, 1.1, [140, 185, 255], 0.55 * Math.max(0.35, lamps))
+        if (on || (it.owner === 'boss' && lamps > 0.5)) glow(it.x0, it.y0, 0.4, 1.1, [240, 244, 250], 0.4 * lamps)
       }
     }
     const ctx = this.ctx
@@ -570,7 +602,7 @@ export class StudioRenderer {
         gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(0,0,0,0)')
         ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill()
       }
-      for (const it of ITEMS) if (it.light === 'lamp' && !(it.hit && f.lampsOff.has(it.hit))) halo((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, it.top - 0.08, 34, `rgba(255,190,110,${0.55 * lamps})`)
+      for (const it of ITEMS) if (it.light === 'lamp' && !(it.hit && f.lampsOff.has(it.hit))) halo((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, it.top - 0.08, 34, `rgba(255,255,250,${0.35 * lamps})`)
       ctx.restore()
     }
   }
@@ -582,18 +614,18 @@ export class StudioRenderer {
       const head = iso(a.x, a.y, a.lift + BUDDY_TOP + 0.12)
       const act = a.flash?.act ?? a.act
       if (!f.reduced && act === 'nap') {
-        ctx.save(); ctx.fillStyle = '#6b7690'; ctx.font = '700 14px sans-serif'
+        ctx.save(); ctx.fillStyle = '#8E8E8E'; ctx.font = '600 14px sans-serif'
         for (let i = 0; i < 3; i++) { const t = ((f.now / 1400 + i / 3) % 1); ctx.globalAlpha = 1 - t; ctx.fillText('z', head.x + 10 + t * 16, head.y - t * 30) }
         ctx.restore()
       }
-      if (act === 'think') { ctx.save(); ctx.font = '18px "Noto Color Emoji",sans-serif'; ctx.fillText('💡', head.x + 6, head.y - 8 - Math.sin(f.now / 200) * 2); ctx.restore() }
+      if (act === 'think') { ctx.save(); ctx.fillStyle = '#C9C9C9'; const bob = f.reduced ? 0 : Math.sin(f.now / 200) * 2; [[10, -4, 3], [18, -14, 4], [28, -28, 5.5]].forEach(([dx, dy, r]) => { ctx.beginPath(); ctx.arc(head.x + dx, head.y + dy - bob, r, 0, Math.PI * 2); ctx.fill() }); ctx.restore() }
       if (!f.reduced && a.fxAt && f.now - a.fxAt < 2600) confetti(ctx, head, (f.now - a.fxAt) / 1000, a.id)
     }
     // 咖啡机出咖啡：冒热气
     const cup = f.pokes.get('coffee')
     if (cup && f.now - cup < 3000) {
       const p = iso(8.8, 0.24, 0.7)
-      ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 2
+      ctx.save(); ctx.strokeStyle = 'rgba(160,160,160,.7)'; ctx.lineWidth = 2
       for (let i = 0; i < 3; i++) { const t = ((f.now - cup) / 900 + i / 3) % 1; ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.moveTo(p.x - 6 + i * 6, p.y - t * 26); ctx.quadraticCurveTo(p.x - 2 + i * 6, p.y - 8 - t * 26, p.x - 6 + i * 6, p.y - 16 - t * 26); ctx.stroke() }
       ctx.restore()
     }
@@ -604,9 +636,9 @@ export class StudioRenderer {
     const h = f.drag?.hint
     const zone = (x0: number, y0: number, x1: number, y1: number, on: boolean, ok: boolean) => {
       groundPath(ctx, x0, y0, x1, y1, 0.07)
-      ctx.fillStyle = on ? (ok ? 'rgba(60,190,110,.38)' : 'rgba(220,70,60,.32)') : 'rgba(90,160,240,.16)'
+      ctx.fillStyle = on ? (ok ? 'rgba(17,17,17,.10)' : 'rgba(229,72,77,.10)') : 'rgba(17,17,17,.04)'
       ctx.fill()
-      ctx.strokeStyle = on ? (ok ? 'rgba(40,160,90,.95)' : 'rgba(210,60,50,.9)') : 'rgba(90,160,240,.5)'
+      ctx.strokeStyle = on ? (ok ? 'rgba(17,17,17,.75)' : 'rgba(229,72,77,.8)') : 'rgba(17,17,17,.22)'
       ctx.setLineDash([8, 6]); ctx.lineWidth = 2; ctx.stroke(); ctx.setLineDash([])
     }
     for (const e of f.employees) { const d = DESKS[e.id]; if (d) zone(d.x - 0.45, d.y - 0.35, d.x + 0.45, d.y + 0.75, h?.zone === 'desk' && h.id === e.id, !!h?.ok) }
@@ -720,8 +752,9 @@ const GLASS_TOP = 1.02
 /** 工作室底色（深色主题也不反色） */
 export const STUDIO_BG = '#FAFAF8'
 
+/** 成果缩略图：灰度（不同类型只差深浅） */
 const OUT_COL: Record<string, [string, string]> = {
-  card: ['#6f7fd8', '#a5b1f0'], text: ['#4fb894', '#9fdcc5'], image: ['#e3bd52', '#f19a7a'], video: ['#9a80e8', '#e0708f'], audio: ['#4f9fd8', '#9a80e8'], file: ['#a39c90', '#d7cfc2'],
+  card: ['#E4E4E1', '#F4F4F2'], text: ['#ECECE9', '#F8F8F6'], image: ['#D6D6D2', '#EFEFEC'], video: ['#CFCFCB', '#E9E9E6'], audio: ['#DEDEDA', '#F2F2EF'], file: ['#E8E8E5', '#F6F6F4'],
 }
 
 function depthOf(it: Item) {
@@ -769,7 +802,7 @@ function inPoly(poly: Pt[], x: number, y: number) {
   return ins
 }
 function confetti(ctx: CanvasRenderingContext2D, p: Pt, t: number, seed: string) {
-  const cols = ['#e0708f', '#e3bd52', '#4fb894', '#6f7fd8', '#4f9fd8']
+  const cols = ['#C9C9C9', '#8E8E8E', '#E0E0DD', '#B5B5B2', '#6B6B6B']
   let s = [...seed].reduce((n, c) => n + c.charCodeAt(0), 0)
   const r = () => ((s = (s * 9301 + 49297) % 233280) / 233280)
   ctx.save()
