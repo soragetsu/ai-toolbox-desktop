@@ -1,5 +1,7 @@
 import clsx from 'clsx'
+import { motion } from 'framer-motion'
 import { useAppearance } from '../../lib/appearance'
+import { EASE } from '../../lib/motion'
 import idleLight from '../../assets/cangcang/state-idle-light.svg'
 import idleDark from '../../assets/cangcang/state-idle-dark.svg'
 import thinkLight from '../../assets/cangcang/state-think-light.svg'
@@ -39,5 +41,7 @@ const EXPERTS = {
 export function Cangcang({ state = 'idle', expert, size = 96, className }: { state?: CangcangState; expert?: CangcangExpert; size?: number; className?: string }) {
   const { resolved } = useAppearance()
   const source = expert ? EXPERTS[expert] : STATES[state]
-  return <img src={source[resolved]} width={size} height={size} alt="" draggable={false} className={clsx('cangcang shrink-0', className)} />
+  return <motion.img key={source[resolved]} src={source[resolved]} width={size} height={size} alt="" draggable={false}
+    initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.15, ease: EASE }}
+    className={clsx('cangcang shrink-0', className)} />
 }

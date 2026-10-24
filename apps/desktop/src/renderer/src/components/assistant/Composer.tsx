@@ -87,7 +87,7 @@ export const Composer = forwardRef<ComposerHandle, {
     <div ref={root} className="relative">
       <AnimatePresence>
         {pk && options.length > 0 && (
-          <motion.div initial={{ opacity: 0, y: 6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.2, ease: EASE }}
+          <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.16, ease: EASE }}
             className="glass-pop absolute bottom-[calc(100%+8px)] left-3 z-10 w-60 rounded-2xl p-1.5">
             <div className="px-2 pb-1.5 pt-1 text-[11px] text-faint">点名专家</div>
             {options.map((e, i) => (
@@ -103,9 +103,8 @@ export const Composer = forwardRef<ComposerHandle, {
         {chips.map((id) => {
           const e = byId(id)
           return (
-            <motion.span key={id} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 26 }}
-              className="inline-flex h-[26px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[13px] pl-[3px] pr-2.5 text-[12.5px] font-semibold text-ink"
-              style={{ background: `color-mix(in srgb, ${e?.color ?? '#888'} 18%, transparent)` }}>
+            <motion.span key={id} initial={{ y: 2, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.15, ease: EASE }}
+              className="inline-flex h-[26px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[13px] bg-[var(--bg-sunken)] pl-[3px] pr-2.5 text-[12.5px] font-semibold text-ink">
               <Avatar expert={e} size={20} />{e?.name ?? id}
             </motion.span>
           )
@@ -127,7 +126,7 @@ export const Composer = forwardRef<ComposerHandle, {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() }
           }}
           className="h-10 min-w-0 flex-1 bg-transparent focus-visible:outline-none text-[15px] text-ink outline-none placeholder:text-faint" />
-        <motion.button whileTap={{ scale: 0.9 }} onClick={submit} disabled={!canSend} title="发送" aria-label="发送"
+        <motion.button whileTap={{ scale: 0.96 }} transition={{ duration: 0.12 }} onClick={submit} disabled={!canSend} title="发送" aria-label="发送"
           className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition disabled:opacity-25">
           <ArrowUp size={16} strokeWidth={2.4} />
         </motion.button>

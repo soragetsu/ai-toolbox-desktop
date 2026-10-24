@@ -41,9 +41,12 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): 
   const assets = useAssets(8)
   const leads = useNewLeads(localMode)
   const [preview, setPreview] = useState<number | null>(null)
-  const running = Object.values(state.tasks).filter((t) => !['done', 'canceled', 'failed'].includes(t.status))
+  const tasks = Object.values(state.tasks)
+  const running = tasks.filter((t) => !['done', 'canceled', 'failed'].includes(t.status))
+  const latestDone = !running.length && tasks.some((t) => t.status === 'done')
+  const mascotState = busy || running.length ? 'work' : latestDone ? 'done' : 'idle'
   const approvals = state.inbox.filter((i) => i.type === 'approval' && i.state === 'pending').length
-  const status = localMode ? '离线体验 · 本地功能可在专业模式使用' : busy ? '仓仓和专家团队正在处理你的任务' : running.length ? `办公室有 ${running.length} 个任务正在推进` : '仓仓在待命 · 今天还没开工'
+  const status = localMode ? '离线体验 · 本地功能可在专业模式使用' : busy ? '仓仓和专家团队正在处理你的任务' : running.length ? `办公室有 ${running.length} 个任务正在推进` : latestDone ? '最近任务已完成 · 产出已就绪' : '仓仓在待命 · 今天还没开工'
   const shown = all ? TEMPLATES : category === '推荐' ? TEMPLATES.slice(0, 3) : TEMPLATES.filter((t) => t.category === category)
   useEffect(() => {
     const focus = () => { setDraft(''); input.current?.focus() }
@@ -54,7 +57,7 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): 
   return (
     <div className="home-page mx-auto w-full max-w-[var(--content-max)] px-1 pb-8 pt-7 text-ink">
       <section className="flex items-center gap-6">
-        <div className="home-mascot relative shrink-0"><Cangcang state={busy || running.length ? 'work' : 'idle'} size={148} className="relative z-[1] h-[148px] w-[148px] object-contain" /></div>
+        <div className="home-mascot relative shrink-0"><Cangcang state={mascotState} size={148} className="relative z-[1] h-[148px] w-[148px] object-contain" /></div>
         <div className="min-w-0">
           <div className="text-[13px] font-medium text-[var(--ink-3)]">仓仓 · Hela 营销小同事</div>
           <h1 className="mt-2 text-[30px] font-semibold leading-[1.25] tracking-[-.02em]">{greet()}，今天想做点什么？</h1>
@@ -62,7 +65,7 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): 
         </div>
       </section>
 
-      <section className="mt-5 flex min-h-[128px] flex-col rounded-[18px] bg-[var(--bg-card)] px-5 pb-4 pt-5 shadow-[0_0_0_1px_var(--line-input),var(--shadow-raise)]" data-testid="home-composer">
+      <section className="mt-5 flex min-h-[128px] flex-col rounded-[18px] bg-[var(--bg-card)] px-5 pb-4 pt-5 shadow-[0_0_0_1px_var(--line-input),var(--shadow-raise)] transition-shadow duration-200" data-testid="home-composer">
         <textarea ref={input} value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} aria-label="任务内容" data-testid="home-task-input"
           placeholder={localMode ? '离线体验下，可从左侧专业模式使用本地功能' : '告诉仓仓你要什么，比如「给新品扫地机做一套 618 主图」'}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
