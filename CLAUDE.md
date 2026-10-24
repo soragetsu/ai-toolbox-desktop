@@ -54,6 +54,7 @@
 | `feat/ui-home-chat` | 重做第一期 · 新首页 + 对话页（UI-REVAMP-PLAN §4.1 §4.2）：`pages/Home.tsx`、`components/assistant/`（ExpertHall 浮层改对话页、任务卡、执行栏、审批合并卡）、`lib/mock.ts` 对应预览（基于 feat/ui-shell） | 未开始 |
 | `feat/office-studio-calm` | 重做第一期 · 任务 C 第 1 步办公室黑白白色工作室化（docs/OFFICE-CALM-PLAN.md、docs/office-mockups/calm/）：`components/office/`（只留室内、去色白灰场景、仓仓立牌替换小屏仔、白卡气泡 / 单胶囊控制 / v3 浮层）、`packages/office` 员工 `decor` → `prop`、`docs/ui-calm/mascot-cangcang` 补导演与文案道具 | 进行中（PR 待合并） |
 | `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 未开始 |
+| `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
