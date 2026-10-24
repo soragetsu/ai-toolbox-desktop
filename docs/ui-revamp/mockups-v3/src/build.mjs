@@ -1,7 +1,8 @@
-// 生成 UI 重做第一期示例图 v2：node docs/ui-revamp/mockups-v2/src/build.mjs
+// 生成 UI 重做第一期示例图 v3：node docs/ui-revamp/mockups-v3/src/build.mjs
 // 1) 把仓仓定稿 SVG（docs/ui-calm/mascot-cangcang/svg）、风车 mark.svg、线性图标拼成一个 <symbol> 雪碧图；
 // 2) 把 sidebar.html 片段塞进 home.html / chat.html；
-// 3) Playwright 截 1440×900 的 1x 与 2x。浏览器路径可用 CHROMIUM_PATH 指定（默认用 Playwright 自带的）。
+// 3) 产品图（assets/，AI 生成，无品牌）内联成 data URI；
+// 4) Playwright 截 1440×900 的 1x 与 2x。浏览器路径可用 CHROMIUM_PATH 指定（默认用 Playwright 自带的）。
 import fs from 'node:fs'; import path from 'node:path'; import { chromium } from 'playwright'
 const SRC = path.dirname(new URL(import.meta.url).pathname), OUT = path.resolve(SRC, '..'), ROOT = path.resolve(SRC, '../../../..')
 const read = (p) => fs.readFileSync(path.resolve(ROOT, p), 'utf8')
@@ -56,6 +57,7 @@ ${vac}</svg>`
 const page = (name) => fs.readFileSync(path.join(SRC, `${name}.html`), 'utf8')
   .replace('<!--@sprite-->', sprite)
   .replace(/<!--@include (\S+)-->/g, (_, f) => fs.readFileSync(path.join(SRC, f), 'utf8'))
+  .replace(/assets\/([\w@.-]+\.jpg)/g, (_, f) => `data:image/jpeg;base64,${fs.readFileSync(path.join(SRC, 'assets', f)).toString('base64')}`)
   .replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, f) => `<style>${fs.readFileSync(path.join(SRC, f), 'utf8')}</style>`)
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {})
