@@ -5,7 +5,7 @@
 import type { Employee, OfficeState } from '@toolbox/office'
 import type { Actor, Director } from '../shared/actors'
 import { bubbleFor, currentStep, STEP_TXT, TONE, type BubbleInfo } from '../shared/format'
-import { BUDDY_TOP, drawBuddy, rr } from './buddy'
+import { BUDDY_TOP, CANG_H, drawCang, rr, warmCang } from './cangcang'
 import { HH, HW, VV, floorPlane, groundPath, iso, toView, unIso, wallPlane, type Camera, type Pt } from './iso'
 import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, PAINTINGS, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
 import type { Light } from './lighting'
@@ -50,6 +50,7 @@ export class StudioRenderer {
   constructor(public canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d')!
     preload(new Set(ITEMS.map((i) => i.key)))
+    warmCang(['bowtie', 'megaphone', 'glasses', 'beret', 'clapper', 'magnifier', 'headset'])
     this.home(true)
   }
 
@@ -549,14 +550,14 @@ export class StudioRenderer {
 
   private drawActor(a: Actor, e: Employee, f: Frame) {
     const t = (f.now - a.actAt) / 1000
-    drawBuddy(this.ctx, this.base, {
-      gx: a.x, gy: a.y, lift: a.lift, dir: a.act === 'spin' || a.flash?.act === 'spin' ? (Math.floor(f.now / 120) % 4) as 0 : a.dir,
-      act: a.flash && !a.path.length ? a.flash.act : a.act, t, stride: a.stride, face: a.face, color: e.color, decor: e.decor, prop: a.prop,
+    drawCang(this.ctx, {
+      gx: a.x, gy: a.y, lift: a.lift, dir: a.dir,
+      act: a.flash && !a.path.length ? a.flash.act : a.act, t, face: a.face, prop: e.prop, carry: a.prop,
       now: f.now, highlight: f.hover === `actor:${a.id}` || f.selected === a.id, ghost: a.dragging,
     })
     const p = toView(this.cam, iso(a.x, a.y, a.lift))
     const s = this.cam.zoom
-    this.hits.push({ id: `actor:${a.id}`, x: p.x - 0.36 * HW * s, y: p.y - (BUDDY_TOP + 0.12) * VV * s, w: 0.72 * HW * s, h: (BUDDY_TOP + 0.24) * VV * s })
+    this.hits.push({ id: `actor:${a.id}`, x: p.x - 0.42 * HW * s, y: p.y - (CANG_H * 0.9) * VV * s, w: 0.84 * HW * s, h: (CANG_H * 0.9 + 0.08) * VV * s })
   }
 
   private drawLighting(f: Frame) {
