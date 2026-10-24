@@ -32,14 +32,14 @@ const states=`<style>${css}</style><body style="width:1600px;background:#fff;pad
  <div style="margin:52px 0 18px;font-size:22px;font-weight:600;color:#141414">小尺寸可读性</div>
  <div style="display:flex;gap:24px">${sizes('light')}${sizes('dark')}</div></body>`
 // ---- experts ----
-const tile=(e)=>`<div style="width:264px"><div style="background:#F6F6F6;border-radius:28px;padding:22px">${svg(e.svg,'light',220,CROP,220)}</div>
- <div style="margin-top:18px;display:flex;align-items:baseline;gap:10px"><span style="font-size:26px;font-weight:600;color:#141414">${e.name}</span><span style="font-size:18px;color:#8E8E8E">${e.role}</span></div>
- <div style="margin-top:6px;font-size:17px;color:#5A5A5A">道具：${e.prop}</div></div>`
+const tile=(e)=>`<div style="width:196px"><div style="background:#F6F6F6;border-radius:24px;padding:16px">${svg(e.svg,'light',164,CROP,164)}</div>
+ <div style="margin-top:18px;display:flex;align-items:baseline;gap:10px"><span style="font-size:22px;font-weight:600;color:#141414">${e.name}</span><span style="font-size:15px;color:#8E8E8E">${e.role}</span></div>
+ <div style="margin-top:6px;font-size:15px;color:#5A5A5A">道具：${e.prop}</div></div>`
 const experts=`<style>${css}</style><body style="width:1600px;background:#fff;padding:64px 72px 56px">
  <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:36px"><div style="font-size:34px;font-weight:600;color:#141414">专家团 · 同一只仓仓，换灰阶道具</div>${brand('light')}</div>
  <div style="display:flex;justify-content:space-between">${M.EXPERTS.map(tile).join('')}</div>
- <div style="margin-top:40px;background:${P.dark.bg};border-radius:28px;padding:26px 40px;display:flex;align-items:center;gap:0;justify-content:space-between">
-  ${M.EXPERTS.map(e=>`<div style="display:flex;align-items:center;gap:14px">${svg(e.svg,'dark',64,CROP,64)}${svg(e.svg,'dark',40,CROP,40)}${svg(e.svg,'light',40,CROP,40).replace('<svg','<svg style="background:#fff;border-radius:10px"')}<span style="color:#8E8E8E;font-size:15px">${e.name}</span></div>`).join('')}
+ <div style="margin-top:40px;background:${P.dark.bg};border-radius:28px;padding:22px 28px;display:flex;align-items:center;gap:0;justify-content:space-between">
+  ${M.EXPERTS.map(e=>`<div style="display:flex;align-items:center;gap:8px">${svg(e.svg,'dark',48,CROP,48)}${svg(e.svg,'light',32,CROP,32).replace('<svg','<svg style="background:#fff;border-radius:10px"')}<span style="color:#8E8E8E;font-size:15px">${e.name}</span></div>`).join('')}
  </div></body>`
 fs.mkdirSync(OUT+'/src/html',{recursive:true})
 const ONLY=process.argv[2]; const pages=Object.fromEntries(Object.entries({main:[main,900],states:[states,0],experts:[experts,0]}).filter(([k])=>!ONLY||k===ONLY))
