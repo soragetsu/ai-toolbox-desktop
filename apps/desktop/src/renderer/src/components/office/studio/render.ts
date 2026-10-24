@@ -5,11 +5,12 @@
 import type { Employee, OfficeState } from '@toolbox/office'
 import type { Actor, Director } from '../shared/actors'
 import { bubbleFor, currentStep, STEP_TXT, TONE, type BubbleInfo } from '../shared/format'
-import { BUDDY_TOP, CANG_H, drawCang, rr, warmCang } from './cangcang'
+import { BUDDY_TOP, CANG_H, SIT_SINK, drawCang, drawCangPaws, isSitPose, poseOf, rr, warmCang, type CangPose } from './cangcang'
 import { HH, HW, VV, floorPlane, groundPath, iso, toView, unIso, wallPlane, type Camera, type Pt } from './iso'
 import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, PAINTINGS, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
 import type { Light } from './lighting'
 import { drawSprite, preload, spriteRect } from './sprites'
+import { Seating, seatOf } from './seating'
 
 export type DropZone = 'desk' | 'board' | 'meeting' | 'door' | 'none'
 export interface DropHint { zone: DropZone; id?: string; ok: boolean; label: string }
@@ -32,7 +33,11 @@ export interface Frame {
 }
 
 type Hit = { id: string; x: number; y: number; w: number; h: number; poly?: Pt[] }
-type Drawable = { key: number; draw: () => void }
+/** box = 占地框（世界坐标）+ 顶高：和仓仓做遮挡判断用；没有 box 的只按 key 排 */
+type Box = { x0: number; x1: number; y0: number; y1: number; top: number }
+type Drawable = { key: number; draw: () => void; box?: Box; onTop?: boolean; seat?: boolean }
+/** 仓仓脚下的占地半宽（排遮挡用） */
+const FOOT_R = 0.16
 
 /** 白色工作室：地板暖灰木纹，会议室浅灰地毯，茶水间白瓷砖；墙白到浅灰 */
 const FLOOR: Record<string, [string, string]> = { wood: ['#E6DCCF', '#E1D6C8'], oak: ['#E6DCCF', '#E1D6C8'], carpet: ['#EDEDEA', '#E6E6E2'], tile: ['#F6F6F3', '#E8E8E4'] }
@@ -110,8 +115,8 @@ export class StudioRenderer {
   /** 浮层锚点（视图坐标） */
   anchor(target: string, f: Pick<Frame, 'director'>): (Pt & { r?: number }) | null {
     // side:<id> = 仓仓身侧（腰部高度），r 是半个身宽：审批卡从这里弹出，指向线连到身侧
-    if (target.startsWith('side:')) { const a = f.director.actors.get(target.slice(5)); return a ? { ...this.project(a.x, a.y, a.lift + CANG_H * 0.42), r: 0.27 * HW * this.cam.zoom } : null }
-    if (target.startsWith('actor:')) { const a = f.director.actors.get(target.slice(6)); return a ? this.project(a.x, a.y, a.lift + BUDDY_TOP + 0.1) : null }
+    if (target.startsWith('side:')) { const a = f.director.actors.get(target.slice(5)); return a ? { ...this.project(a.x, a.y, this.headLift(a) + CANG_H * 0.42), r: 0.27 * HW * this.cam.zoom } : null }
+    if (target.startsWith('actor:')) { const a = f.director.actors.get(target.slice(6)); return a ? this.project(a.x, a.y, this.headLift(a) + BUDDY_TOP + 0.1) : null }
     if (target === 'board') return this.project(WHITEBOARD.gx + WHITEBOARD.w / 2, 0.3, WHITEBOARD.top - 0.2)
     if (target === 'chalk') return this.project(0.3, CHALKBOARD.gy - CHALKBOARD.w / 2, CHALKBOARD.top - 0.2)
     if (target === 'inbox' || target === 'bossDesk') return this.project(2.6, 8.7, 0.5)
@@ -135,6 +140,15 @@ export class StudioRenderer {
   }
 
   // ───── 画 ─────
+  /** 坐下 / 起身的表现（StudioScene 在 director.update 前后调 before / after） */
+  readonly seating = new Seating()
+  private sitK = new Map<string, number>()
+
+  /** 画面上的离地高度：在座位上一律落回地面（坐姿靠下沉 + 桌子遮挡表现），被拎起 / 沙发照旧 */
+  visLift(a: Actor) { return seatOf(a) || this.seating.rising(a.id) ? 0 : a.lift }
+  /** 头顶的高度（气泡、思考点挂这里）：坐下后跟着往下沉 */
+  headLift(a: Actor) { return this.visLift(a) - (SIT_SINK * (this.sitK.get(a.id) ?? 0)) / VV }
+
   draw(f: Frame) {
     const { ctx, cam } = this
     this.hits = []
@@ -150,24 +164,38 @@ export class StudioRenderer {
     this.drawBackWalls(f)
 
     const list: Drawable[] = []
-    for (const it of ITEMS) if (!it.floor) list.push({ key: depthOf(it), draw: () => this.drawItem(it, f) })
-    for (const w of WALLS) if (w.kind !== 'outer') for (const piece of split(w)) list.push({ key: (piece.x0 + piece.x1) / 2 + (piece.y0 + piece.y1) / 2 + 0.02, draw: () => this.drawWall(piece, w) })
+    for (const it of ITEMS) if (!it.floor) list.push({ key: ITEM_KEY.get(it)!, draw: () => this.drawItem(it, f), box: { x0: it.x0, x1: it.x1, y0: it.y0, y1: it.y1, top: it.top }, onTop: it.h > 0, seat: /^(chair|stool)/.test(it.key) })
+    for (const w of WALLS) if (w.kind !== 'outer') for (const piece of split(w)) {
+      const t = 0.06
+      list.push({ key: (piece.x0 + piece.x1) / 2 + (piece.y0 + piece.y1) / 2 + 0.02, draw: () => this.drawWall(piece, w), box: { x0: Math.min(piece.x0, piece.x1) - t, x1: Math.max(piece.x0, piece.x1) + t, y0: Math.min(piece.y0, piece.y1) - t, y1: Math.max(piece.y0, piece.y1) + t, top: w.h } })
+    }
     // 房间牌和墙一样切成小段排深度：墙后的人先画、墙前的人后画，不会被墙后的人压住
     for (const r of ROOMS) if (r.plaque) {
       const pq = r.plaque, len = this.plaqueLen(r.name), a0 = pq.dir > 0 ? pq.from : pq.from - len, n = Math.ceil(len / 0.25)
       for (let i = 0; i < n; i++) {
-        const c = a0 + (len * (i + 0.5)) / n
-        list.push({ key: c + pq.line + 0.08, draw: () => this.drawPlaque(r.name, pq.axis, pq.line, a0, f.hover === `room:${r.id}`, GLASS_TOP, [i / n, (i + 1) / n]) })
+        const c0 = a0 + (len * i) / n, c1 = a0 + (len * (i + 1)) / n, c = (c0 + c1) / 2
+        const box = pq.axis === 'x' ? { x0: c0, x1: c1, y0: pq.line, y1: pq.line + 0.08, top: GLASS_TOP } : { x0: pq.line, x1: pq.line + 0.08, y0: c0, y1: c1, top: GLASS_TOP }
+        list.push({ key: c + pq.line + 0.08, box, draw: () => this.drawPlaque(r.name, pq.axis, pq.line, a0, f.hover === `room:${r.id}`, GLASS_TOP, [i / n, (i + 1) / n]) })
       }
     }
     // 每个工位上的个人小摆件（主色）
     for (const e of f.employees) { const d = DESKS[e.id]; if (d) list.push({ key: d.x + d.y + 1.4, draw: () => this.drawOrnament(d.x + 0.2, d.y + 0.33) }) }
     list.push({ key: 2.3 + 8.7 + 1.5, draw: () => this.drawInbox(f) })
+    const boxed = list.filter((d) => d.box)
     for (const a of f.director.actors.values()) {
       if (!a.visible) continue
       const e = f.employees.find((x) => x.id === a.id)
       if (!e) continue
-      list.push({ key: a.x + a.y + (a.lift > 0.15 ? 0.2 : 0.12) + (a.dragging ? 3 : 0), draw: () => this.drawActor(a, e, f) })
+      const k = this.seating.amount(a, f.now, f.reduced)
+      this.sitK.set(a.id, k)
+      const key = a.dragging ? a.x + a.y + 3 : actorKey(a.x, a.y, a.x + a.y + (a.lift > 0.15 ? 0.2 : 0.12), boxed)
+      const pose = this.cangPose(a, e, f, k)
+      list.push({ key, draw: () => this.drawActor(a, pose) })
+      // 坐好了：爪子单独一层，画在面前那张桌子之后（搭在桌面上），笔记本之前
+      if (k >= 0.5 && isSitPose(poseOf(pose.act, pose.face, pose.carry, pose.t, pose.now, false, true, pose.still).pose)) {
+        const desk = frontOf(a, boxed)
+        list.push({ key: desk ? desk.key + 0.004 : key + 0.001, draw: () => drawCangPaws(this.ctx, pose) })
+      }
     }
     list.sort((p, q) => p.key - q.key)
     for (const d of list) d.draw()
@@ -519,7 +547,7 @@ export class StudioRenderer {
     const poke = it.hit ? f.pokes.get(it.hit) : undefined
     const age = poke ? (f.now - poke) / 1000 : 99
     ctx.save()
-    if (age < 0.8 && (it.hit === 'plant' || it.hit === 'tree')) {
+    if (!f.reduced && age < 0.8 && (it.hit === 'plant' || it.hit === 'tree')) {
       // 植物被点：晃两下
       const p = iso((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2)
       ctx.translate(p.x, p.y); ctx.transform(1, 0, Math.sin(age * 22) * 0.12 * (1 - age / 0.8), 1, 0, 0); ctx.translate(-p.x, -p.y)
@@ -531,7 +559,7 @@ export class StudioRenderer {
       // 显示器亮屏：主人在工位上工作时亮，蓝光
       const working = it.owner && f.director.actors.get(it.owner)?.act === 'type'
       if (working || (it.owner === 'boss' && f.light.lamps > 0.5)) {
-        ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.35 + Math.sin(f.now / 160) * 0.08
+        ctx.save(); ctx.globalCompositeOperation = 'screen'; ctx.globalAlpha = 0.35 + (f.reduced ? 0 : Math.sin(f.now / 160) * 0.08)
         drawSprite(ctx, it.key, it.gx, it.gy, it.h, it.scale, 1, it.tint)
         ctx.restore()
       }
@@ -568,14 +596,19 @@ export class StudioRenderer {
     }
   }
 
-  private drawActor(a: Actor, e: Employee, f: Frame) {
-    const t = (f.now - a.actAt) / 1000
-    drawCang(this.ctx, {
-      gx: a.x, gy: a.y, lift: a.lift, dir: a.dir,
-      act: a.flash && !a.path.length ? a.flash.act : a.act, t, face: a.face, prop: e.prop, carry: a.prop,
-      now: f.now, highlight: f.hover === `actor:${a.id}` || f.selected === a.id, ghost: a.dragging,
-    })
-    const p = toView(this.cam, iso(a.x, a.y, a.lift))
+  private cangPose(a: Actor, e: Employee, f: Frame, sit: number): CangPose {
+    const rising = this.seating.rising(a.id)
+    return {
+      gx: a.x, gy: a.y, lift: this.visLift(a), dir: a.dir,
+      // 起身那一下还在座位上：别迈腿
+      act: rising ? 'stand' : a.flash && !a.path.length ? a.flash.act : a.act, t: (f.now - a.actAt) / 1000, face: a.face, prop: e.prop, carry: a.prop,
+      now: f.now, highlight: f.hover === `actor:${a.id}` || f.selected === a.id, ghost: a.dragging, sit, still: f.reduced,
+    }
+  }
+
+  private drawActor(a: Actor, pose: CangPose) {
+    drawCang(this.ctx, pose)
+    const p = toView(this.cam, iso(a.x, a.y, this.headLift(a)))
     const s = this.cam.zoom
     this.hits.push({ id: `actor:${a.id}`, x: p.x - 0.42 * HW * s, y: p.y - (CANG_H * 0.9) * VV * s, w: 0.84 * HW * s, h: (CANG_H * 0.9 + 0.08) * VV * s })
   }
@@ -632,11 +665,12 @@ export class StudioRenderer {
     const { ctx } = this
     for (const a of f.director.actors.values()) {
       if (!a.visible) continue
-      const head = iso(a.x, a.y, a.lift + BUDDY_TOP + 0.12)
+      const head = iso(a.x, a.y, this.headLift(a) + BUDDY_TOP + 0.12)
       const act = a.flash?.act ?? a.act
-      if (!f.reduced && act === 'nap') {
+      if (act === 'nap') {
+        // 减少动画：Zz 定住不飘（状态仍然看得见）
         ctx.save(); ctx.fillStyle = '#8E8E8E'; ctx.font = '600 14px sans-serif'
-        for (let i = 0; i < 3; i++) { const t = ((f.now / 1400 + i / 3) % 1); ctx.globalAlpha = 1 - t; ctx.fillText('z', head.x + 10 + t * 16, head.y - t * 30) }
+        for (let i = 0; i < 3; i++) { const t = f.reduced ? 0.15 + i * 0.3 : ((f.now / 1400 + i / 3) % 1); ctx.globalAlpha = 1 - t; ctx.fillText('z', head.x + 10 + t * 16, head.y - t * 30) }
         ctx.restore()
       }
       if (act === 'think') { ctx.save(); ctx.fillStyle = '#C9C9C9'; const bob = f.reduced ? 0 : Math.sin(f.now / 200) * 2; [[10, -4, 3], [18, -14, 4], [28, -28, 5.5]].forEach(([dx, dy, r]) => { ctx.beginPath(); ctx.arc(head.x + dx, head.y + dy - bob, r, 0, Math.PI * 2); ctx.fill() }); ctx.restore() }
@@ -647,7 +681,7 @@ export class StudioRenderer {
     if (cup && f.now - cup < 3000) {
       const p = iso(8.8, 0.24, 0.7)
       ctx.save(); ctx.strokeStyle = 'rgba(160,160,160,.7)'; ctx.lineWidth = 2
-      for (let i = 0; i < 3; i++) { const t = ((f.now - cup) / 900 + i / 3) % 1; ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.moveTo(p.x - 6 + i * 6, p.y - t * 26); ctx.quadraticCurveTo(p.x - 2 + i * 6, p.y - 8 - t * 26, p.x - 6 + i * 6, p.y - 16 - t * 26); ctx.stroke() }
+      for (let i = 0; i < 3; i++) { const t = f.reduced ? 0.2 + i * 0.25 : ((f.now - cup) / 900 + i / 3) % 1; ctx.globalAlpha = 1 - t; ctx.beginPath(); ctx.moveTo(p.x - 6 + i * 6, p.y - t * 26); ctx.quadraticCurveTo(p.x - 2 + i * 6, p.y - 8 - t * 26, p.x - 6 + i * 6, p.y - 16 - t * 26); ctx.stroke() }
       ctx.restore()
     }
   }
@@ -761,8 +795,57 @@ const OUT_COL: Record<string, [string, string]> = {
   card: ['#E4E4E1', '#F4F4F2'], text: ['#ECECE9', '#F8F8F6'], image: ['#D6D6D2', '#EFEFEC'], video: ['#CFCFCB', '#E9E9E6'], audio: ['#DEDEDA', '#F2F2EF'], file: ['#E8E8E5', '#F6F6F4'],
 }
 
+/** 家具的深度：占地框中心的 gx+gy；放在桌面上的东西（h>0）排在它下面那张桌子之后 */
 function depthOf(it: Item) {
-  return (it.x0 + it.x1) / 2 + (it.y0 + it.y1) / 2 + (it.h > 0 ? 1.0 : 0)
+  const c = (it.x0 + it.x1) / 2 + (it.y0 + it.y1) / 2
+  if (it.h <= 0) return c
+  const cx = (it.x0 + it.x1) / 2, cy = (it.y0 + it.y1) / 2
+  const under = ITEMS.filter((u) => !u.floor && u.h <= 0 && cx >= u.x0 && cx <= u.x1 && cy >= u.y0 && cy <= u.y1)
+  return Math.max(c + 0.05, ...under.map((u) => (u.x0 + u.x1) / 2 + (u.y0 + u.y1) / 2 + 0.02))
+}
+const ITEM_KEY = new Map(ITEMS.map((it) => [it, depthOf(it)]))
+
+/** 两个框在屏幕上大致会不会重叠（立牌按 ±0.45 格宽、CANG_H 高估） */
+function screenNear(ax: number, ay: number, b: Box) {
+  const sx = ax - ay, bx0 = b.x0 - b.y1, bx1 = b.x1 - b.y0
+  if (sx + 0.5 < bx0 || sx - 0.5 > bx1) return false
+  const footY = (ax + ay) * HH, topY = footY - CANG_H * VV
+  const by0 = (b.x0 + b.y0) * HH - b.top * VV, by1 = (b.x1 + b.y1) * HH
+  return !(footY < by0 || topY > by1)
+}
+
+/**
+ * 仓仓的深度：先按脚下 gx+gy，再和屏幕上会重叠的家具 / 墙逐个做分离轴判断——
+ * 整个人在框的 +gx 或 +gy 一侧 → 必须画在它之后；在 -gx 或 -gy 一侧 → 必须画在它之前。
+ * 这样走过桌前不会被桌子盖住，走过桌后也不会压到桌面上。
+ */
+function actorKey(x: number, y: number, base: number, boxed: Drawable[]) {
+  let lo = -Infinity, hi = Infinity
+  for (const d of boxed) {
+    const b = d.box!
+    if (!screenNear(x, y, b)) continue
+    // 人正坐进 / 离开这把椅子：椅子算在身后（椅背被身子挡住），不让椅子从身上穿过去
+    if (d.seat && x > b.x0 - 0.14 && x < b.x1 + 0.14 && y > b.y0 - 0.14 && y < b.y1 + 0.14) { lo = Math.max(lo, d.key); continue }
+    const front = x - FOOT_R >= b.x1 - 0.02 || y - FOOT_R >= b.y1 - 0.02
+    const behind = x + FOOT_R <= b.x0 + 0.02 || y + FOOT_R <= b.y0 + 0.02
+    if (front && !behind) lo = Math.max(lo, d.key)
+    else if (behind && !front) hi = Math.min(hi, d.key)
+  }
+  if (lo < hi) return Math.min(hi - 0.001, Math.max(lo + 0.001, base))
+  return lo > -Infinity ? lo + 0.001 : base
+}
+
+/** 坐着的人面前那张桌子（朝向一侧 0.7 格内、和人对齐的家具；不含桌上的小物件） */
+function frontOf(a: Actor, boxed: Drawable[]) {
+  let best: Drawable | null = null
+  for (const d of boxed) {
+    const b = d.box!
+    if (d.onTop || b.top < 0.3 || b.top > 0.9) continue
+    const ok = a.dir === 1 ? b.y0 >= a.y - 0.05 && b.y0 - a.y < 0.7 && b.x0 < a.x + 0.2 && b.x1 > a.x - 0.2
+      : a.dir === 0 ? b.x0 >= a.x - 0.05 && b.x0 - a.x < 0.7 && b.y0 < a.y + 0.2 && b.y1 > a.y - 0.2 : false
+    if (ok && (!best || d.key > best.key)) best = d
+  }
+  return best
 }
 function split(w: Wall): Wall[] {
   const out: Wall[] = []

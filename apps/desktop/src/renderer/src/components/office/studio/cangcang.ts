@@ -13,10 +13,15 @@ export const CANG_H = 1.0
 export const BUDDY_TOP = CANG_H * 0.86
 
 export type Pose = 'idle' | 'type' | 'coffee' | 'file' | 'done' | 'nap' | 'think' | 'walk' | 'sad' | 'surprised'
+  | 'sit' | 'sitType' | 'sitThink' | 'sitCoffee' | 'sitHappy' | 'sitSad'
+/** 坐姿：画在桌子后面，脚收起来，两只爪子单独一层画在桌面上（SIT_PAWS） */
+export const isSitPose = (p: Pose) => p.startsWith('sit')
 export const POSES: { pose: Pose; label: string }[] = [
   { pose: 'idle', label: '待命' }, { pose: 'type', label: '敲键盘' }, { pose: 'coffee', label: '端咖啡' }, { pose: 'file', label: '拿文件 / 等审批' },
   { pose: 'done', label: '完成' }, { pose: 'nap', label: '打盹' }, { pose: 'walk', label: '走路' }, { pose: 'think', label: '思考' },
   { pose: 'sad', label: '被拒' }, { pose: 'surprised', label: '被拎起来' },
+  { pose: 'sit', label: '坐着看屏幕' }, { pose: 'sitType', label: '坐着敲键盘' }, { pose: 'sitThink', label: '坐着想' },
+  { pose: 'sitCoffee', label: '坐着喝咖啡' }, { pose: 'sitHappy', label: '坐着开心' }, { pose: 'sitSad', label: '坐着委屈' },
 ]
 
 const C = { ink: '#141414', belly: '#E4E4E4', eyeW: '#FFFFFF', pupil: '#141414', nose: '#BDBDBD', blush: '#F3C4C4', p1: '#C9C9C9', p2: '#8E8E8E', p3: '#FFFFFF' }
@@ -24,7 +29,7 @@ const C = { ink: '#141414', belly: '#E4E4E4', eyeW: '#FFFFFF', pupil: '#141414',
 // ---------- 身体（移植自 cangcang.mjs body()） ----------
 type EyeMode = 'open' | 'happy' | 'closed' | 'wide'
 type Paws = 'rest' | 'hold' | 'chin' | 'none' | 'run'
-interface BodyOpts { look?: [number, number]; eyeMode?: EyeMode; blush?: number; paws?: Paws; cheeks?: boolean; feet?: 'sit' | 'run' | 'run2' }
+interface BodyOpts { look?: [number, number]; eyeMode?: EyeMode; blush?: number; paws?: Paws; cheeks?: boolean; feet?: 'sit' | 'run' | 'run2' | 'none' }
 const EY = 97, EX = [82, 118]
 function eyes(look: [number, number], mode: EyeMode) {
   let s = ''
@@ -88,8 +93,18 @@ const paper = (rot: number) =>
 const star = (x: number, y: number, r: number) =>
   `<path d="M${x} ${y - r}Q${x + r * 0.18} ${y - r * 0.18} ${x + r} ${y}Q${x + r * 0.18} ${y + r * 0.18} ${x} ${y + r}Q${x - r * 0.18} ${y + r * 0.18} ${x - r} ${y}Q${x - r * 0.18} ${y - r * 0.18} ${x} ${y - r}Z" fill="${C.p2}"/>`
 
+/** 坐姿时搭在桌面上的两只爪子（viewBox 坐标）：敲键盘两帧交替，看屏幕时平放 */
+export const SIT_PAWS: Record<'sit' | 'sitType', [[number, number], [number, number]][]> = {
+  sit: [[[80, 150], [112, 152]]],
+  sitType: [[[78, 148], [110, 153]], [[78, 153], [110, 148]]],
+}
+const sitPaws = (pose: Pose, frame: number) => {
+  const set = SIT_PAWS[pose as 'sit' | 'sitType']
+  return set ? set[frame % set.length].map(([x, y]) => paw(x, y)).join('') : ''
+}
+
 /** 一帧仓仓的 SVG 内部（viewBox 0 0 200 200） */
-export function cangSvg(prop: EmployeeProp, pose: Pose, frame = 0): string {
+export function cangSvg(prop: EmployeeProp, pose: Pose, frame = 0, withPaws = true): string {
   const wear = WEAR[prop] ?? ''
   const tuck = TUCK[prop] ?? ''
   const hand = HAND[prop]
@@ -114,14 +129,36 @@ export function cangSvg(prop: EmployeeProp, pose: Pose, frame = 0): string {
       return tuck + `<g transform="translate(0 ${frame ? 0 : -3})">` + body({ feet: frame ? 'run2' : 'run', paws: 'run', look: [4, -1] }) + wear + '</g>'
     case 'sad':
       return tuck + body({ look: [0, 4], paws: 'hold' }) + wear + `<path d="M154 66q-6 9 0 12q6-3 0-12Z" fill="${C.p1}"/>`
+    case 'sit': case 'sitType':
+      return tuck + body({ paws: 'none', feet: 'none', look: pose === 'sitType' ? [-4, 3] : [-3, 0] }) + wear + (withPaws ? sitPaws(pose, frame) : '')
+    case 'sitThink':
+      return tuck + body({ cheeks: true, look: [-3, -5], paws: 'chin', feet: 'none' }) + wear
+    case 'sitCoffee':
+      return tuck + body({ paws: 'none', feet: 'none', look: [3, -1] }) + wear + cup(122, 120, frame * 3) + paw(89, 127) + paw(116, 130)
+    case 'sitHappy':
+      return tuck + body({ paws: 'none', feet: 'none', eyeMode: 'happy', blush: 1 }) + wear + paw(46, 84 - frame * 4) + paw(154, 84 - (1 - frame) * 4)
+    case 'sitSad':
+      return tuck + body({ look: [0, 4], paws: 'hold', feet: 'none' }) + wear + `<path d="M154 66q-6 9 0 12q6-3 0-12Z" fill="${C.p1}"/>`
     case 'surprised':
       return tuck + body({ eyeMode: 'wide', look: [0, 0], paws: 'none' }) + wear + paw(48, 92) + paw(152, 92) + `<g stroke="${C.p2}" stroke-width="3" stroke-linecap="round"><path d="M100 30V20M78 36L72 28M122 36L128 28"/></g>`
   }
 }
 
 /** 动作 / 表情 → 姿势与帧 */
-export function poseOf(act: Act, face: Face, prop: string | null, t: number, now: number, ghost: boolean): { pose: Pose; frame: number } {
+export function poseOf(act: Act, face: Face, prop: string | null, t: number, now: number, ghost: boolean, seated = false, still = false): { pose: Pose; frame: number } {
+  const r = poseOf0(act, face, prop, t, now, ghost, seated)
+  return still ? { pose: r.pose, frame: 0 } : r
+}
+function poseOf0(act: Act, face: Face, prop: string | null, t: number, now: number, ghost: boolean, seated: boolean): { pose: Pose; frame: number } {
   const blink = (hz: number) => (Math.floor(t * hz) % 2) as 0 | 1
+  if (seated && !ghost) {
+    if (act === 'type') return { pose: 'sitType', frame: blink(6) }
+    if (act === 'think' || face === 'think') return { pose: 'sitThink', frame: 0 }
+    if (act === 'coffee' || act === 'water') return { pose: 'sitCoffee', frame: blink(1.5) }
+    if (act === 'jump' || act === 'wave' || act === 'selfie' || face === 'done' || face === 'happy') return { pose: 'sitHappy', frame: blink(3) }
+    if (act === 'sad' || face === 'sad' || face === 'fail' || act === 'scratch') return { pose: 'sitSad', frame: 0 }
+    return { pose: 'sit', frame: 0 }
+  }
   if (ghost || face === 'surprised') return { pose: 'surprised', frame: 0 }
   if (act === 'walk') return { pose: 'walk', frame: blink(5) }
   if (face === 'wait' || act === 'give' || act === 'hang' || prop === 'file' || prop === 'frame') return { pose: 'file', frame: 0 }
@@ -139,11 +176,13 @@ export function poseOf(act: Act, face: Face, prop: string | null, t: number, now
 const RES = 300 // 栅格边长（px），对应 viewBox 200
 const cache = new Map<string, HTMLImageElement>()
 export function cangImage(prop: EmployeeProp, pose: Pose, frame: number): HTMLImageElement | null {
+  // 坐姿的爪子由场景单独画在桌面那一层，位图里不带
+  if (pose === 'sit' || pose === 'sitType') frame = 0
   const key = `${prop}|${pose}|${frame}`
   let img = cache.get(key)
   if (!img) {
     img = new Image()
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="${RES}" height="${RES}">${cangSvg(prop, pose, frame)}</svg>`
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="${RES}" height="${RES}">${cangSvg(prop, pose, frame, false)}</svg>`
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
     cache.set(key, img)
   }
@@ -151,30 +190,58 @@ export function cangImage(prop: EmployeeProp, pose: Pose, frame: number): HTMLIm
 }
 /** 预热：所有员工 × 常用姿势 */
 export function warmCang(props: EmployeeProp[]) {
-  for (const p of props) for (const { pose } of POSES) { cangImage(p, pose, 0); if (pose === 'type' || pose === 'walk' || pose === 'done' || pose === 'coffee' || pose === 'nap') cangImage(p, pose, 1) }
+  for (const p of props) for (const { pose } of POSES) { cangImage(p, pose, 0); if (pose === 'type' || pose === 'walk' || pose === 'done' || pose === 'coffee' || pose === 'nap' || pose === 'sitCoffee' || pose === 'sitHappy') cangImage(p, pose, 1) }
 }
 
 export interface CangPose {
   gx: number; gy: number; lift: number; dir: Dir
   act: Act; t: number; face: Face; prop: EmployeeProp; carry: string | null; now: number
   highlight?: boolean; ghost?: boolean
+  /** 0 = 站着，1 = 坐好；中间是坐下 / 起身的过程（身子往下沉，过半换坐姿） */
+  sit?: number
+  /** 减少动画：不弹跳、不呼吸，动作只取第一帧 */
+  still?: boolean
 }
+
+/** 坐好时立牌往下沉多少（世界像素，缩放 1）：让桌面挡住身子下半截 */
+export const SIT_SINK = 20
+const SIZE = (CANG_H * VV * 200) / 156 // viewBox 里身体（耳尖 47 → 脚底 190）约占 143/200，再留一点道具余量
+
+function cangPose(p: CangPose) {
+  const sit = p.sit ?? 0
+  return poseOf(p.act, p.face, p.carry, p.t, p.now, !!p.ghost, sit >= 0.5, !!p.still)
+}
+const sink = (p: CangPose) => SIT_SINK * Math.min(1, Math.max(0, p.sit ?? 0))
 
 /** 在世界坐标（缩放 1 的像素）里画一只仓仓立牌；脚底对准 (gx, gy, lift) */
 export function drawCang(ctx: CanvasRenderingContext2D, p: CangPose) {
-  const { pose, frame } = poseOf(p.act, p.face, p.carry, p.t, p.now, !!p.ghost)
+  const { pose, frame } = cangPose(p)
   const img = cangImage(p.prop, pose, frame)
   if (!img) return
   const foot = iso(p.gx, p.gy, p.lift)
-  const size = (CANG_H * VV * 200) / 156 // viewBox 里身体（耳尖 47 → 脚底 190）约占 143/200，再留一点道具余量
   const flip = pose === 'walk' && (p.dir === 1 || p.dir === 2)
-  const hop = pose === 'done' ? Math.abs(Math.sin(p.t * 5.2)) * 0.12 * VV : pose === 'idle' ? Math.sin(p.now / 520) * 0.008 * VV : 0
+  const hop = p.still ? 0 : pose === 'done' ? Math.abs(Math.sin(p.t * 5.2)) * 0.12 * VV : pose === 'idle' ? Math.sin(p.now / 520) * 0.008 * VV : 0
   ctx.save()
-  ctx.translate(foot.x, foot.y - hop)
+  ctx.translate(foot.x, foot.y - hop + sink(p))
   if (flip) ctx.scale(-1, 1)
   if (p.ghost) ctx.globalAlpha = 0.95
   if (p.highlight) ctx.filter = 'drop-shadow(0 0 3px rgba(20,20,20,.35))'
-  ctx.drawImage(img, -size / 2, -size * (190 / 200), size, size)
+  ctx.drawImage(img, -SIZE / 2, -SIZE * (190 / 200), SIZE, SIZE)
+  ctx.restore()
+}
+
+/** 坐姿的爪子：画在桌子之后（搭在桌面上），和身体同一套变换 */
+export function drawCangPaws(ctx: CanvasRenderingContext2D, p: CangPose) {
+  const { pose, frame } = cangPose(p)
+  const set = SIT_PAWS[pose as 'sit' | 'sitType']
+  if (!set) return
+  const foot = iso(p.gx, p.gy, p.lift)
+  const k = SIZE / 200
+  ctx.save()
+  ctx.translate(foot.x - SIZE / 2, foot.y + sink(p) - SIZE * (190 / 200))
+  ctx.scale(k, k)
+  ctx.fillStyle = C.ink
+  for (const [x, y] of set[frame % set.length]) { ctx.beginPath(); ctx.ellipse(x, y, 8.5, 7.5, 0, 0, Math.PI * 2); ctx.fill() }
   ctx.restore()
 }
 

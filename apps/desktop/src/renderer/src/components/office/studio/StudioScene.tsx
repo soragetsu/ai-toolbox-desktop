@@ -69,7 +69,12 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
       const dt = Math.min(0.1, (t - last) / 1000); last = t
       const u = uiRef.current
       const state = store.get()
+      // 减少动画（?noanim / 设置 / 系统 prefers-reduced-motion）：走路一律瞬移到终点——包括切换前已经在走的人
+      if (u.reduced) for (const a of store.director.actors.values()) if (a.path.length > 1 && !a.dragging) { const end = a.path[a.path.length - 1]; a.x = end.x; a.y = end.y; a.path = [end] }
+      r.seating.before(store.director)
       store.director.update(u.paused ? 0 : dt, state, t, u.reduced)
+      r.seating.after(store.director, t, u.reduced)
+      if (u.reduced) for (const a of store.director.actors.values()) if (a.path.length && !a.dragging) { const end = a.path[a.path.length - 1]; a.x = end.x; a.y = end.y; a.path = [end] }
       if (u.follow && u.selected && !drag.current) {
         const a = store.director.actors.get(u.selected)
         if (a?.visible) { const p = iso(a.x, a.y, 0.3); r.target.x = p.x; r.target.y = p.y; r.clamp() }
