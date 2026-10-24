@@ -1,0 +1,54 @@
+/* Hela · UI 重做第一期示例图 v3 · 设计变量（浅色）
+   黑白为主。v3 原则：冷中性灰、少描边（只给输入框）、靠「背景差 + 柔和阴影」分层；圆角整体放大；字少而大。
+   feat/ui-calm 落 styles/themes.css 时可直接照抄这一组变量名。 */
+:root {
+  /* 灰阶：冷中性灰，侧栏与主区拉开对比 */
+  --canvas:      #E6E7EA;   /* 示例图桌面背景，不进产品 */
+  --bg-sidebar:  #F3F4F6;   /* 侧栏、右侧执行栏 */
+  --bg-app:      #FFFFFF;   /* 主区 */
+  --bg-card:     #FFFFFF;   /* 卡片（在灰底上靠背景差，在白底上靠阴影） */
+  --bg-sunken:   #F5F6F8;   /* 预览底、合计行、用户气泡、次级按钮 */
+  --bg-hover:    #ECEDF0;
+
+  /* 文字：拉高对比 */
+  --ink:    #0B0B0C;
+  --ink-2:  #3D3F44;        /* 正文次一级（描述、表格） */
+  --ink-3:  #6E7178;        /* 辅助，只在必要处出现 */
+  --ink-4:  #A3A6AD;        /* 占位 */
+
+  /* 描边：只给输入框和极少数分隔 */
+  --line-input: #E2E3E7;
+  --divider:    #EEEFF2;
+
+  /* 阴影：中性冷灰，低不透明度；第一层 0.5px 轮廓代替描边 */
+  --shadow-card: 0 0 0 .5px rgba(15,17,21,.07), 0 1px 2px rgba(15,17,21,.04), 0 6px 16px -6px rgba(15,17,21,.08);
+  --shadow-raise: 0 0 0 .5px rgba(15,17,21,.08), 0 2px 4px rgba(15,17,21,.04), 0 16px 36px -12px rgba(15,17,21,.16);
+  --shadow-item: 0 0 0 .5px rgba(15,17,21,.06), 0 1px 3px rgba(15,17,21,.06);
+  --shadow-window: 0 0 0 .5px rgba(15,17,21,.14), 0 4px 10px rgba(15,17,21,.04), 0 30px 70px -20px rgba(15,17,21,.28), 0 60px 120px -60px rgba(15,17,21,.20);
+  --ring-focus: 0 0 0 4px rgba(11,11,12,.06);
+
+  /* 圆角：整体放大 */
+  --r-window: 20px;
+  --r-xl: 18px;   /* 大卡片、大输入框、审批卡、执行栏卡片 */
+  --r-lg: 16px;   /* 普通卡片 */
+  --r-md: 14px;   /* 缩略图、预览 */
+  --r-sm: 10px;   /* 按钮、侧栏条目、chip */
+  --r-xs: 8px;    /* 标签、小缩略图 */
+
+  /* 字体：中文 HarmonyOS Sans SC，西文与数字 Inter（tnum）；都没有时回落 Noto Sans SC */
+  --font: 'Inter Variable', 'Inter', 'HarmonyOS Sans SC', 'MiSans', 'Noto Sans SC', 'PingFang SC', sans-serif;
+  /* 字号：6 档，最小 12，且 12 只给极少的辅助信息 */
+  --fs-display: 30px; --fs-title: 16px; --fs-body: 14px; --fs-lead: 15px; --fs-meta: 13px; --fs-micro: 12px;
+  --fs-num: 34px;
+  --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
+  --lh-body: 1.6; --lh-title: 1.25; --tracking-display: -.02em; --tracking-title: -.01em;
+
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+  --sidebar-w: 240px; --rail-w: 312px; --content-max: 880px; --titlebar-h: 36px;
+
+  /* 状态色：只作 6–8px 圆点 */
+  --dot-run: #3B82F6; --dot-ok: #22A06B; --dot-wait: #E5A000; --dot-idle: #C9CBD0;
+  --blush: #F3C4C4;  /* 仅「完成」 */
+
+  --icon: 16px; --icon-stroke: 1.6;
+}

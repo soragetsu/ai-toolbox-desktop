@@ -1,6 +1,7 @@
 # UI 简约化方案（黑白 · 两套主题 · 品牌形象）
 
-> 交接文档：给接手 `feat/ui-calm` 的智能体。自包含，按本文分步实施即可。
+> **实施基线优先级（2026-10-24）**：第一期全局 UI 以 [`ui-revamp/mockups-v3/README.md`](ui-revamp/mockups-v3/README.md) 和 [`src/tokens.css`](ui-revamp/mockups-v3/src/tokens.css) 为视觉基线；v3 覆盖本文旧的暖灰、小圆角、无阴影和字号规定。信息架构以 `UI-REVAMP-PLAN.md` 已拍板内容为准；办公室外框同样跟随 v3，室内场景按 `OFFICE-CALM-PLAN.md` 的特例执行。
+> 交接文档：给接手 `feat/ui-calm` 的智能体。设计变量先照抄 v3 token，再按下述步骤实施。
 > 参考气质：https://marvis.qq.com/ —— 一个角色 + 大留白 + 一句话，克制。
 > 品牌：Helabogen（简称 Hela），图标为风车。名字出自《诡秘之主》中“知识与智慧之神”教会的神祇（用户声明）。
 
@@ -19,22 +20,23 @@
 ## 2. 设计规范（黑白）
 | 项 | 浅色 light | 深色 dark |
 |---|---|---|
-| 背景 | `#FAFAF8` | `#141414` |
-| 面板/卡片 | `#FFFFFF` | `#1C1C1C` |
-| 主文字（墨） | `#111111` | `#F2F2F2` |
-| 次文字 | `#6B6B6B` | `#9A9A9A` |
-| 描边/分隔线 | `#E8E8E4`（1px） | `#2A2A2A`（1px） |
+| 侧栏背景 | `#F3F4F6`（`--bg-sidebar`） | `#141414` |
+| 主区 / 面板 / 卡片 | `#FFFFFF`（`--bg-app` / `--bg-card`） | `#1C1C1C` |
+| 次级填充 | `#F5F6F8` / `#ECEDF0`（`--bg-sunken` / `--bg-hover`） | `#242424` |
+| 主文字（墨） | `#0B0B0C`（`--ink`） | `#F2F2F2` |
+| 正文 / 辅助文字 | `#3D3F44` / `#6E7178` / `#A3A6AD` | `#9A9A9A` |
+| 输入框描边 / 分隔线 | `#E2E3E7` / `#EEEFF2` | `#2A2A2A` |
 | 主按钮 | 黑底白字 | 白底黑字 |
 
-- 强调色只有黑/白。状态色（成功/警告/错误）**只用 6px 小圆点 + 灰字**，不给大色块。
-- 卡片：实色底 + 1px 描边，**无阴影、无毛玻璃**。侧栏实色 + 右侧分隔线。
-- 删除：Wallpaper 光斑、`--win-filter` / `--card-filter` / backdrop-filter、所有渐变、装饰球。
-- 圆角：卡片 12 / 按钮 8 / 标签 6。
-- 字号 3 级：标题 20–24 / 正文 14 / 辅助 12；数字 28–32px、字重 500–600（不要 800+）。
+- 浅色色值与共用变量以 v3 `src/tokens.css` 为准；深色沿用上表已拍板色值。强调色只有黑/白。状态色（成功/警告/错误）**只用 6–8px 小圆点 + 灰字**，不给大色块。
+- 卡片：实色底，使用 v3 的 `--shadow-card` / `--shadow-raise` 柔和阴影与 0.5px 半透明轮廓分层，**无毛玻璃**；不要恢复旧的整圈 1px 卡片描边。输入框保留 `--line-input`，表格行和页头可用 `--divider`。
+- 删除：Wallpaper 光斑、`--win-filter` / `--card-filter` / backdrop-filter、装饰球。全局 UI 不使用渐变；v3 柔和阴影不再视为禁用项。
+- 圆角：窗口 20 / 大卡片与大输入框 18 / 普通卡片 16 / 缩略图 14 / 按钮、侧栏条目与 chip 10 / 标签 8，对应 `--r-window` 至 `--r-xs`。
+- 字号：问候语 30 / 标题 16 / 引导 15 / 正文 14 / 辅助 13 / 极少辅助 12；数字 34px、字重 600。只用 400 / 500 / 600，大字字距与行高按 v3 token。
 - 动效：仅 150–200ms 透明度/位移；风车图标在"工作中"时缓慢旋转是唯一的品牌动效。
 
 ## 3. 主题收成两套
-- `styles/themes.css`：只定义 `light` / `dark` 两组变量（按 §2）。
+- `styles/themes.css`：只定义 `light` / `dark` 两组变量（按 §2 与 v3 token）。
 - `lib/appearance.tsx` 的 `THEMES`：设置里只列 light/dark；其余 5 套**从设置隐藏，不删代码**。
 - 迁移：老用户设置里是 mist/dawn/mint/paper → `light`；graphite/night/ink → `dark`。在 `main/settings.ts` 读取时做映射（或 `main/appearance.ts`），保证 preload 暴露的主题 id 类型同步收窄。
 - 可保留"跟随系统"选项。
@@ -89,10 +91,10 @@
 1. **设计变量**：themes.css 两套变量、THEMES 收窄 + 旧 id 迁移、Wallpaper 纯色、去毛玻璃。
 2. **组件统一**：`components/ui.tsx`（Card/Button/Tag/Badge）、`Sidebar.tsx`、`ToolCard.tsx` 按 §2 改。
 3. **页面**：工作台按 §4 重排，登录页、设置外观页。
-4. **角色**：用户选定 A/B/C 后出正式 SVG（状态表情若干），替换 BrandMark/头像/空状态。
+4. **角色**：使用 §5.0 已定稿的仓仓 SVG，替换 BrandMark/头像/空状态。
 
 ## 7. 验收
 - `pnpm -r --no-bail typecheck && pnpm build` 通过。
 - 浅/深两主题下工作台、登录、设置截图放 `docs/screenshots/ui-calm/`。
-- 全局搜索无 `backdrop-filter`、无渐变残留（品牌插画除外）；彩色仅出现在状态小圆点。
+- 全局搜索无 `backdrop-filter`、无渐变残留（品牌插画除外）；除状态小圆点与仓仓完成态腮红外无界面彩色，阴影符合 v3 token。
 - 旧主题用户启动后自动落到 light/dark，不报错。
