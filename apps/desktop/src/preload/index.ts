@@ -113,6 +113,20 @@ export interface GrsaiSettingsInput {
   apiKey?: string
 }
 
+/** 联网搜索（爆款导演 web.search / web.fetch）：官方云端（默认）或自己的 DeepSeek Key 直连；Key 只返回掩码，见 main/search.ts */
+export interface SearchSettingsView {
+  mode: 'cloud' | 'own'
+  baseUrl?: string
+  hasKey: boolean
+  keyMasked: string
+}
+/** search:save / search:test 输入：apiKey 不传=不修改，空串=清除 */
+export interface SearchSettingsInput {
+  mode?: SearchSettingsView['mode']
+  baseUrl?: string
+  apiKey?: string
+}
+
 /** Agent 内核状态：默认直连；高级模式且已安装组件时用 dsh，出错自动降级（compat） */
 export interface AgentStatusInfo {
   adapter: string
@@ -250,6 +264,12 @@ const api = {
     save: (input: GrsaiSettingsInput): Promise<GrsaiSettingsView> => ipcRenderer.invoke('grsai:save', input),
     /** 测试连接（查询一个不存在的任务，不产生费用） */
     test: (input?: GrsaiSettingsInput): Promise<{ ok: boolean; error?: string; base?: string }> => ipcRenderer.invoke('grsai:test', input),
+  },
+  search: {
+    get: (): Promise<{ settings: SearchSettingsView; encryption: boolean }> => ipcRenderer.invoke('search:get'),
+    save: (input: SearchSettingsInput): Promise<SearchSettingsView> => ipcRenderer.invoke('search:save', input),
+    /** 测试：真实搜索一次（自用 Key 按 DeepSeek 单价计费） */
+    test: (input?: SearchSettingsInput): Promise<{ ok: boolean; error?: string; route?: 'cloud' | 'own'; results?: number; base?: string }> => ipcRenderer.invoke('search:test', input),
   },
   llm: {
     list: (): Promise<{ providers: LlmProviderView[]; encryption: boolean }> => ipcRenderer.invoke('llm:list'),

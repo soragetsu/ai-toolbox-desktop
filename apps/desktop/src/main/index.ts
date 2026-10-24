@@ -7,6 +7,8 @@ import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
+import analyzePlugin from '@toolbox/plugin-analyze'
+import webPlugin from '@toolbox/plugin-web'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
@@ -20,6 +22,7 @@ import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
 import { initOffice, officeSessionTools, registerOfficeIpc } from './office'
+import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
 // 老用户的 settings.json、登录状态（auth.bin）、各类 Key、素材、localStorage 都在这里。须在 ready 前、任何 getPath('userData') 之前调用
@@ -115,6 +118,8 @@ async function initCore() {
   bindSpeechSettings(ctx.settings, () => userSettings)
   // 生图 / 生视频 · grsai 自有 Key：同上，直连 grsai 时插件从这里取 Key
   bindGrsaiSettings(ctx.settings, () => userSettings)
+  // 联网搜索 · 自用 DeepSeek Key：同上（爆款导演的 web.search / web.fetch）
+  bindSearchSettings(ctx.settings, () => userSettings)
   // Agent 内核：默认直连 DeepSeek（经云端中转）。
   // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
   // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
@@ -133,7 +138,7 @@ async function initCore() {
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
-  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin]) await core.use(p)
+  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin]) await core.use(p)
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连
@@ -196,6 +201,7 @@ ipcMain.handle('settings:set', (_e, patch: Record<string, unknown>) => {
 registerLlmIpc(llmHost)
 registerSpeechIpc(llmHost)
 registerGrsaiIpc(llmHost)
+registerSearchIpc(llmHost)
 ipcMain.handle('settings:testComfy', (_e, url?: string) => comfyFor(ctx, { mode: 'local', comfyUrl: url || userSettings.comfyUrl }).stats())
 ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
   const base = (url || userSettings.cloudUrl).replace(/\/+$/, '')
