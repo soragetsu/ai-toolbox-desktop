@@ -1,31 +1,34 @@
 /**
- * AI 办公室（成人版等距 2.5D）：场景 + 贴着物件弹出的浮层 + 角落控制条。
+ * AI 办公室（成人版等距 2.5D）：场景 + 贴着物件弹出的浮层 + 角落控制条 + 右侧可收起轻数据栏（UI-REVAMP §4.3）。
  * 数据只来自 OfficeApi 事件 + reduce()（shared/useOffice）；场景文件里没有业务逻辑。
+ * 预览参数：?open=board|chalk|inbox|dispatch|brief|approval|ops:<id>（chalk / inbox 映射到栏内分区）、?tab=team、?task=<id>|active、?rail=open|closed。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { activeTask, pendingApprovals, type ApprovalDecision, type Step } from '@toolbox/office'
-import { useNav } from '../../lib/nav'
 import { StudioScene, type SceneHandle } from './studio/StudioScene'
 import type { DropHint, DropZone } from './studio/render'
 import type { TimeMode } from './studio/lighting'
 import { useOffice, usePrefersReduced } from './shared/useOffice'
-import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, InboxList, OperationWindow, OutputPreview, StatsCard, TaskBoard } from './shared/overlays'
+import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, OperationWindow, OutputPreview, TaskBoard } from './shared/overlays'
 import { ControlBar, SHADOW_CARD } from './shared/ControlBar'
+import { OfficeRail, type RailActions, type RailSection, type RailTab } from './shared/OfficeRail'
+import { ExpertEditor } from '../assistant/ExpertEditor'
+import type { Expert } from '../assistant/types'
 import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 
 type Open =
   | { kind: 'approval'; id: string }
   | { kind: 'ops'; id: string }
-  | { kind: 'board' } | { kind: 'chalk' } | { kind: 'inbox' } | { kind: 'dispatch' }
+  | { kind: 'board' } | { kind: 'dispatch' }
   | { kind: 'output'; id: string; slot: number }
   | { kind: 'brief'; id: string }
   | { kind: 'assign'; emp: string; steps: string[]; initial?: string }
 
-const PRO: { id: 'image' | 'video' | 'editor' | 'service' | 'leads'; label: string }[] = [
-  { id: 'image', label: 'AI 生图' }, { id: 'video', label: 'AI 生视频' }, { id: 'editor', label: '信息流剪辑' }, { id: 'service', label: '自动客服' }, { id: 'leads', label: '抖音获客' },
-]
 const q = new URLSearchParams(location.search)
+/** 窗口宽度 < 1200 时右栏默认收起成 40px 竖条（UI-REVAMP §4.3） */
+const RAIL_BREAK = 1200
+const wide = () => innerWidth >= RAIL_BREAK
 
 export function OfficePage() {
   if (q.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
@@ -34,7 +37,6 @@ export function OfficePage() {
 
 function Office() {
   const { store, state, demo } = useOffice()
-  const { go } = useNav()
   const scene = useRef<SceneHandle>(null)
   const sysReduced = usePrefersReduced()
   const [reduced, setReduced] = useState(sysReduced || q.has('noanim'))
@@ -43,10 +45,26 @@ function Office() {
   const [selected, setSelected] = useState<string | null>(null)
   const [open, setOpen] = useState<Open | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [railOpen, setRailOpen] = useState(() => (q.get('rail') === 'open' ? true : q.get('rail') === 'closed' ? false : wide()))
+  const [tab, setTab] = useState<RailTab>(q.get('tab') === 'team' ? 'team' : 'overview')
+  const [focus, setFocus] = useState<string | null>(null)
+  const [flash, setFlash] = useState<{ section: RailSection; n: number } | null>(null)
+  const [experts, setExperts] = useState<Expert[] | null>(null)
+  const [editing, setEditing] = useState<Partial<Expert> | null>(null)
   const employees = store.employees
   const task = activeTask(state)
   const src = store.src
 
+  // 跨过 1200 宽度时跟着展开 / 收起（同一侧内用户手动切换的结果保留）
+  useEffect(() => {
+    let was = wide()
+    const f = () => { const w = wide(); if (w !== was) { was = w; setRailOpen(w) } }
+    addEventListener('resize', f); return () => removeEventListener('resize', f)
+  }, [])
+  const reloadExperts = useCallback(() => { window.toolbox?.agent?.experts().then(setExperts).catch(() => setExperts([])) }, [])
+  useEffect(() => { if (tab === 'team' && experts === null) reloadExperts() }, [tab, experts, reloadExperts])
+  /** 原「今日明细」「老板收件箱」浮层改成栏内常驻：展开栏、切到概览、滚到对应分区闪一下 */
+  const reveal = useCallback((section: RailSection) => { setRailOpen(true); setTab('overview'); setFocus(null); setFlash((f) => ({ section, n: (f?.n ?? 0) + 1 })) }, [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t) }, [toast])
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(null); setSelected(null) } }
@@ -56,17 +74,22 @@ function Office() {
   useEffect(() => {
     if (open?.kind === 'approval' && !pendingApprovals(state).some((a) => a.id === open.id)) setOpen(null)
   }, [state, open])
-  // 截图 / 调试：?open=board|chalk|inbox|dispatch|ops:<id>|approval（第一个待批）
+  // 截图 / 调试：?open=board|chalk|inbox|dispatch|ops:<id>|approval（第一个待批）；chalk / inbox 映射到栏内
   const auto = useRef(q.get('open'))
+  const autoTask = useRef(q.get('task'))
   useEffect(() => {
+    const t = autoTask.current
+    if (t) { const id = t === 'active' ? state.activeTaskId : t; if (id && state.tasks[id]) { setFocus(id); setTab('overview'); autoTask.current = null } }
     const o = auto.current
     if (!o) return
+    if (o === 'chalk' || o === 'inbox') { reveal(o === 'chalk' ? 'stats' : 'inbox'); auto.current = null; return }
+    if (o === 'team') { setRailOpen(true); setTab('team'); auto.current = null; return }
     if (o === 'approval') { const a = pendingApprovals(state)[0]; if (a) { setOpen({ kind: 'approval', id: a.id }); auto.current = null } return }
     if (o.startsWith('ops:')) setOpen({ kind: 'ops', id: o.slice(4) }), setSelected(o.slice(4))
     else if (o === 'brief') { const b = Object.keys(state.briefs)[0]; if (!b) return; setOpen({ kind: 'brief', id: b }) }
     else setOpen({ kind: o } as Open)
     auto.current = null
-  }, [state])
+  }, [state, reveal])
   // 离线预览：?play 直接开始演示脚本
   useEffect(() => { if (q.has('play') && src.kind === 'demo' && !activeTask(store.get())) void src.createTask({ goal: q.get('goal') || '' }) }, [src, store])
 
@@ -74,7 +97,7 @@ function Office() {
   useEffect(() => {
     if (src.kind !== 'demo') return
     const w = window as unknown as { __officeUi?: unknown }
-    w.__officeUi = { store, open: (o: Open | null) => setOpen(o), select: setSelected, scene: () => scene.current, setTime, setFollow }
+    w.__officeUi = { store, open: (o: Open | null) => setOpen(o), select: setSelected, scene: () => scene.current, setTime, setFollow, rail: { setOpen: setRailOpen, setTab, setFocus } }
     return () => { delete w.__officeUi }
   }, [src, store])
 
@@ -88,21 +111,25 @@ function Office() {
       const id = hit.slice(6)
       setSelected((cur) => (cur === id && open?.kind === 'ops' ? null : id))
       setOpen((cur) => (cur?.kind === 'ops' && cur.id === id ? null : { kind: 'ops', id }))
+      // 点到手上有活的员工：栏里聚焦到他那条任务
+      const tid = s.employees[id]?.taskId
+      if (tid && s.tasks[tid] && tab === 'overview') setFocus(tid)
       return
     }
     if (hit.startsWith('approval:')) { setOpen({ kind: 'approval', id: hit.slice(9) }); return }
     if (hit.startsWith('gallery:')) { const n = Number(hit.slice(8)); const o = s.outputs[n - 1]; if (o) setOpen({ kind: 'output', id: o.id, slot: n }); return }
-    if (hit === 'inbox') { const p = pendingApprovals(s); setOpen(p.length === 1 ? { kind: 'approval', id: p[0].id } : { kind: 'inbox' }); return }
+    if (hit === 'inbox') { const p = pendingApprovals(s); if (p.length === 1) setOpen({ kind: 'approval', id: p[0].id }); else reveal('inbox'); return }
     if (hit === 'bossDesk') {
       const t = activeTask(s)
       const p = pendingApprovals(s)
-      if (p.length) setOpen({ kind: 'inbox' })
+      if (p.length) reveal('inbox')
       else if (t && s.briefs[t.id]) setOpen({ kind: 'brief', id: t.id })
       else setOpen({ kind: 'dispatch' })
       return
     }
-    if (hit === 'board' || hit === 'chalk') { setOpen({ kind: hit }); return }
-  }, [store, open])
+    if (hit === 'chalk') { reveal('stats'); return }
+    if (hit === 'board') { setOpen({ kind: hit }); return }
+  }, [store, open, tab, reveal])
 
   /** 拖拽派活：能不能放（只做判断，不改状态） */
   const movable = (empId: string): Step[] => {
@@ -149,9 +176,7 @@ function Office() {
       case 'ops': return `actor:${o.id}`
       case 'assign': return `actor:${o.emp}`
       case 'board': return 'board'
-      case 'chalk': return 'chalk'
       case 'output': return `gallery:${o.slot}`
-      case 'inbox': return 'inbox'
       default: return 'bossDesk'
     }
   }
@@ -174,10 +199,6 @@ function Office() {
         <OperationWindow id={e.id} state={state} employees={employees} />, 380, undefined, e.role)
     } else if (open.kind === 'board') {
       overlay = box(task ? `白板 · ${task.title}` : '任务白板', <TaskBoard task={task} employees={employees} onResume={() => task && src.resumeTask(task.id).catch(err)} onCancel={() => task && src.cancelTask(task.id).catch(err)} />, 440, undefined, task ? TASK_TXT[task.status] : undefined)
-    } else if (open.kind === 'chalk') {
-      overlay = box('今日明细', <StatsCard state={state} employees={employees} />, 340)
-    } else if (open.kind === 'inbox') {
-      overlay = box('老板收件箱', <InboxList state={state} employees={employees} onOpen={(t) => setOpen(t.kind === 'approval' ? { kind: 'approval', id: t.id } : { kind: 'brief', id: t.id })} />, 320)
     } else if (open.kind === 'dispatch') {
       overlay = box('下达任务', <DispatchCard busy={task && ['draft', 'quoted', 'running', 'waiting_approval'].includes(task.status) ? task : null} onSubmit={(goal) => { src.createTask({ goal }).catch(err); setOpen(null); scene.current?.home() }} />, 360, undefined, '写一句你想要的结果，交给管家')
     } else if (open.kind === 'output') {
@@ -196,23 +217,44 @@ function Office() {
     }
   }
 
+  /** 镜头带到员工身边：只拉近到能看清人和工位的中景，不贴脸 */
+  const flyTo = (id: string) => { setSelected(id); const a = store.director.actors.get(id); if (a) scene.current?.focus(a.x, a.y, 0.55) }
+  const act: RailActions = {
+    openApproval: (id) => { const a = pendingApprovals(store.get()).find((x) => x.id === id); if (!a) return; setFocus(a.taskId); flyTo(a.employeeId); setOpen({ kind: 'approval', id }) },
+    openBrief: (id) => { setOpen({ kind: 'brief', id }) },
+    openOutput: (id) => { const s = store.get(); const n = s.outputs.findIndex((o) => o.id === id); if (n >= 0) setOpen({ kind: 'output', id, slot: n + 1 }) },
+    flyTo,
+    openOps: (id) => setOpen({ kind: 'ops', id }),
+    cancelTask: (id) => { src.cancelTask(id).catch(err) },
+    resumeTask: (id) => { src.resumeTask(id).catch(err) },
+    dispatch: () => setOpen({ kind: 'dispatch' }),
+    editExpert: (d) => setEditing(d),
+  }
+  const deleteExpert = async (id: string) => {
+    try { const list = await window.toolbox.agent.deleteExpert(id); setExperts(list); setToast('已删除角色') } catch (e) { err(e) }
+  }
+
   // 审批卡打开时，那只仓仓的气泡收起（保持递纸姿势，卡片替它说话）
   const muted = open?.kind === 'approval' ? pendingApprovals(state).find((x) => x.id === open.id)?.employeeId ?? null : null
   const ui = { selected, follow, reduced, time, muted }
   const idle = !task || ['done', 'canceled', 'failed'].includes(task.status)
   return (
-    <div className="relative h-full min-h-[600px] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[#FAFAF8]" data-testid="office-page">
-      <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} />
-      <div className="pointer-events-none absolute inset-0">
-        {idle && !open && <Sign getPos={() => scene.current?.anchor('bossDesk') ?? null} text={task?.status === 'done' ? '简报在老板桌上 · 点桌子查看或再下达一个任务' : '点老板桌，下达任务'} />}
-        {overlay}
-        {toast && <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-[#0B0B0C] px-3.5 py-1.5 text-[12px] text-white shadow-[0_8px_24px_-8px_rgba(15,17,21,.35)]">{toast}</div>}
-        <div onPointerDown={(e) => e.stopPropagation()} className={`pointer-events-auto absolute right-4 top-4 z-10 flex items-center gap-0.5 rounded-[14px] bg-white p-1 text-[12px] text-[#3D3F44] ${SHADOW_CARD}`}>
-          <span className="px-2 text-[#A3A6AD]">专业模式</span>
-          {PRO.map((p) => <button key={p.id} onClick={() => go(p.id)} className="h-7 rounded-[8px] px-2 hover:bg-[#ECEDF0]">{p.label}</button>)}
+    <div className="relative flex h-full min-h-[600px] overflow-hidden rounded-[18px] border border-[var(--line)] bg-[#FAFAF8]" data-testid="office-page">
+      <div className="relative min-w-0 flex-1" data-testid="office-scene">
+        <StudioScene ref={scene} store={store} ui={ui} onPick={pick} judge={judge} onDrop={drop} />
+        <div className="pointer-events-none absolute inset-0">
+          {idle && !open && <Sign getPos={() => scene.current?.anchor('bossDesk') ?? null} text={task?.status === 'done' ? '简报在老板桌上 · 点桌子查看或再下达一个任务' : '点老板桌，下达任务'} />}
+          {overlay}
+          {toast && <div className="absolute left-1/2 top-4 z-30 -translate-x-1/2 rounded-full bg-[#0B0B0C] px-3.5 py-1.5 text-[12px] text-white shadow-[0_8px_24px_-8px_rgba(15,17,21,.35)]">{toast}</div>}
+          <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} onHome={() => scene.current?.home()} onZoom={(f) => scene.current?.zoomBy(f)} />
         </div>
-        <ControlBar demo={demo} reduced={reduced} setReduced={setReduced} time={time} setTime={setTime} follow={follow} setFollow={setFollow} onHome={() => scene.current?.home()} onZoom={(f) => scene.current?.zoomBy(f)} />
       </div>
+      <OfficeRail state={state} employees={employees} open={railOpen} setOpen={setRailOpen} tab={tab} setTab={setTab} focus={focus} setFocus={setFocus} flash={flash}
+        experts={experts} onDeleteExpert={deleteExpert} act={act} />
+      {editing && (
+        <ExpertEditor key={editing.id ?? 'new'} draft={editing} onCancel={() => setEditing(null)}
+          onSaved={(e) => { setEditing(null); setToast(`已保存「${e.name}」`); reloadExperts() }} />
+      )}
     </div>
   )
 }
