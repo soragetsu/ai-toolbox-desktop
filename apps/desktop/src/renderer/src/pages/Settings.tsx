@@ -1,10 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download, Palette, Monitor, Server, Wand2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Sparkles, Download, Palette, Server, Wand2 } from 'lucide-react'
 import clsx from 'clsx'
-import { motion } from 'framer-motion'
 import { Button, Card, CardTitle, ChoiceCard, Chip, Disclosure, Notice, PageHeader, Label, Stagger, StatusDot, Switch, TestLine, inputCls } from '../components/ui'
-import { THEMES, useAppearance, type ThemeId } from '../lib/appearance'
-import { SPRING } from '../lib/motion'
+import { THEMES, useAppearance, type ThemeSetting } from '../lib/appearance'
 import { ModelSettings } from '../components/ModelSettings'
 import type { Settings, AgentStatusInfo } from '../../../preload'
 import { SpeechSettingsCard } from '../components/SpeechSettings'
@@ -161,85 +159,42 @@ export function SettingsPage() {
   )
 }
 
-/** 外观：五套主题（缩略预览）+ 跟随系统 + 减少透明度 + 原生毛玻璃 */
 function AppearanceCard() {
-  const { theme, resolved, reduceTransparency, nativeGlass, material, update } = useAppearance()
-  const follow = theme === 'system'
-  const graphite = resolved === 'graphite'
+  const { theme, resolved, update } = useAppearance()
+  const options: { id: ThemeSetting; name: string; desc: string }[] = [
+    { id: 'light', name: '浅色', desc: '清爽明亮' },
+    { id: 'dark', name: '深色', desc: '柔和低亮度' },
+    { id: 'system', name: '跟随系统', desc: '自动切换浅色或深色' },
+  ]
   return (
     <Card hover={false} className="space-y-5">
       <div>
-        <CardTitle extra={<span>当前：{THEMES.find((t) => t.id === resolved)?.name}{follow ? '（跟随系统）' : ''}</span>}><Palette size={15} />外观</CardTitle>
-        <p className="mt-1 text-xs text-sub">选择主题后整个窗口会平滑过渡；也可以点标题栏右侧的色点快速切换</p>
+        <CardTitle extra={<span>当前：{THEMES.find((t) => t.id === resolved)?.name}{theme === 'system' ? '（跟随系统）' : ''}</span>}><Palette size={15} />外观</CardTitle>
+        <p className="mt-1 text-[13px] text-sub">选择适合的界面明暗，设置会自动保存</p>
       </div>
-      <div className="grid grid-cols-5 gap-3">
-        {THEMES.map((t) => <ThemeTile key={t.id} t={t} on={!follow && theme === t.id} dim={follow && resolved === t.id} onClick={() => update({ theme: t.id as ThemeId })} />)}
-      </div>
-      <div className="divide-y divide-line overflow-hidden rounded-[18px] bg-fill">
-        <Row title="跟随系统" desc="系统浅色时用「晨雾」，深色时用「夜幕」">
-          <Switch checked={follow} onChange={(v) => update({ theme: v ? 'system' : resolved })} label="跟随系统" />
-        </Row>
-        <Row title="减少透明度" desc="关闭毛玻璃模糊、提高面板不透明度，低配电脑更流畅、文字更清晰">
-          <Switch checked={reduceTransparency} onChange={(v) => update({ reduceTransparency: v })} label="减少透明度" />
-        </Row>
-        <Row title={<span className="flex items-center gap-2"><Monitor size={13} />原生窗口毛玻璃<Chip tone={material?.supported ? 'ok' : 'mid'} round>{material?.supported ? (material.kind === 'acrylic' ? 'Windows 11 Acrylic' : material.kind === 'vibrancy' ? 'macOS Vibrancy' : '可用') : '不可用'}</Chip></span>}
-          desc={<NativeGlassDesc graphite={graphite} reduce={reduceTransparency} on={nativeGlass} />}>
-          <Switch checked={nativeGlass} disabled={!material?.supported || graphite} onChange={(v) => update({ nativeGlass: v })} label="原生窗口毛玻璃" />
-        </Row>
+      <div className="grid grid-cols-3 gap-3">
+        {options.map((option) => {
+          const preview = THEMES.find((t) => t.id === (option.id === 'system' ? resolved : option.id))!
+          const on = theme === option.id
+          return (
+            <button key={option.id} type="button" aria-pressed={on} onClick={() => update({ theme: option.id })} className="text-left">
+              <div className={clsx('relative aspect-[4/3] overflow-hidden rounded-[var(--r-md)] transition-shadow duration-150', on ? 'shadow-[0_0_0_2px_var(--bg-card),0_0_0_4px_var(--ink)]' : 'shadow-[var(--shadow-card)]')} style={{ background: preview.wall }}>
+                <div className="absolute inset-y-[10%] left-[7%] w-[24%] rounded-[6px]" style={{ background: preview.side }}>
+                  {[0, 1, 2].map((i) => <i key={i} className="mx-[14%] mt-[18%] block h-[5%] rounded-full" style={{ background: preview.ink, opacity: i === 0 ? 0.7 : 0.25 }} />)}
+                </div>
+                <div className="absolute left-[36%] right-[7%] top-[10%] h-[36%] rounded-[6px] shadow-[var(--shadow-card)]" style={{ background: preview.card }} />
+                <div className="absolute bottom-[10%] left-[36%] right-[7%] top-[52%] rounded-[6px] shadow-[var(--shadow-card)]" style={{ background: preview.card }} />
+                {on && <span className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-primary text-on-primary"><Check size={12} /></span>}
+              </div>
+              <div className="mt-2 px-0.5">
+                <div className="text-[14px] font-medium text-ink">{option.name}</div>
+                <div className="truncate text-[12px] text-sub">{option.desc}</div>
+              </div>
+            </button>
+          )
+        })}
       </div>
     </Card>
-  )
-}
-
-/** 原生毛玻璃说明：切换即时生效；不可用时显示原因；少数机器未透出时提供「重启应用」 */
-function NativeGlassDesc({ graphite, reduce, on }: { graphite: boolean; reduce: boolean; on: boolean }) {
-  const { material } = useAppearance()
-  if (!material?.supported) return <span>不可用：{material?.reason ?? '当前系统不支持'}。已回退为应用内背景色块。</span>
-  if (graphite) return <span>石墨主题始终使用不透明窗口</span>
-  if (on && reduce) return <span>已开启「减少透明度」，原生毛玻璃暂停</span>
-  if (on && material.active) return (
-    <span>已生效：窗口背后的桌面会模糊透出，切换即时生效。若未透出，可
-      <button className="no-drag mx-1 font-medium text-info hover:underline" onClick={() => window.toolbox.win.relaunch()}>重启应用</button>
-      再试；开启 Windows「节能模式」或关闭「透明效果」时系统会改为纯色。
-    </span>
-  )
-  return <span>让窗口背后的桌面透出模糊效果（实验性，默认关闭），切换即时生效</span>
-}
-
-function Row({ title, desc, children }: { title: ReactNode; desc: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-center gap-4 px-4 py-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-[13px] font-medium text-ink">{title}</div>
-        <div className="mt-0.5 text-[11.5px] leading-relaxed text-sub">{desc}</div>
-      </div>
-      {children}
-    </div>
-  )
-}
-
-/** 主题缩略图：迷你窗口（壁纸色块 + 侧栏 + 两张卡片） */
-function ThemeTile({ t, on, dim, onClick }: { t: (typeof THEMES)[number]; on: boolean; dim: boolean; onClick: () => void }) {
-  const [a, b, c, d] = t.blobs
-  return (
-    <motion.button whileHover={{ y: -3 }} whileTap={{ scale: 0.97 }} transition={SPRING} onClick={onClick} className="group text-left" aria-pressed={on}>
-      <div className={clsx('relative aspect-[4/3] overflow-hidden rounded-[14px] transition-shadow duration-200',
-        on ? 'shadow-[0_0_0_2px_rgb(var(--c-canvas)),0_0_0_4px_rgb(var(--c-accent))]' : dim ? 'shadow-[0_0_0_2px_rgb(var(--c-accent)/0.4)]' : 'shadow-[0_0_0_1px_var(--line)]')}
-        style={{ background: t.id === 'graphite' ? t.wall : `radial-gradient(60% 70% at 15% 10%, ${a}, transparent 70%), radial-gradient(60% 70% at 90% 15%, ${b}, transparent 70%), radial-gradient(60% 60% at 70% 95%, ${c}, transparent 70%), radial-gradient(50% 50% at 20% 90%, ${d}, transparent 70%), ${t.wall}` }}>
-        <div className="absolute inset-y-[10%] left-[7%] w-[24%] rounded-[6px]" style={{ background: t.side, border: `1px solid ${t.dark ? 'rgba(255,255,255,.08)' : 'rgba(255,255,255,.6)'}` }}>
-          {[0, 1, 2].map((i) => <i key={i} className="mx-[14%] mt-[18%] block h-[5%] rounded-full" style={{ background: t.ink, opacity: i === 0 ? 0.7 : 0.25 }} />)}
-        </div>
-        <div className="absolute left-[36%] right-[7%] top-[10%] h-[36%] rounded-[6px]" style={{ background: t.card }}>
-          <i className="absolute bottom-[18%] left-[10%] block h-[22%] w-[38%] rounded-[3px]" style={{ background: t.ink, opacity: 0.85 }} />
-        </div>
-        <div className="absolute bottom-[10%] left-[36%] right-[7%] top-[52%] rounded-[6px]" style={{ background: t.card }} />
-        {on && <motion.span layoutId="theme-check" transition={SPRING} className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent text-[#fff]"><Check size={12} /></motion.span>}
-      </div>
-      <div className="mt-2 px-0.5">
-        <div className={clsx('text-[13px] font-semibold', on ? 'text-ink' : 'text-ink-2')}>{t.name}</div>
-        <div className="truncate text-[11px] text-sub">{t.desc}</div>
-      </div>
-    </motion.button>
   )
 }
 

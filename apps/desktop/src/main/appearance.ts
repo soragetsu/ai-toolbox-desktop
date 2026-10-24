@@ -1,16 +1,18 @@
 import { nativeTheme, type BrowserWindow } from 'electron'
 import { execFileSync } from 'node:child_process'
 import { release } from 'node:os'
-import type { UserSettings } from './settings'
+import { normalizeTheme, type UserSettings } from './settings'
 
-/** 各主题的窗口底色：创建窗口时使用，避免首屏白闪 / 黑闪（与 renderer/styles/themes.css 的 --wall 一致） */
-const WALL: Record<string, string> = { mist: '#DCE3F2', dawn: '#F6E3DA', mint: '#DDF0EA', night: '#0A0A12', graphite: '#16161A', paper: '#EFE8DC', ink: '#121213' }
-const DARK = new Set(['night', 'graphite', 'ink'])
+/** 窗口底色与 renderer 首帧主题一致，避免旧主题设置导致白闪 / 黑闪。 */
+const WALL = { light: '#FFFFFF', dark: '#1C1C1C' }
+const DARK = new Set(['dark'])
 /** 原生材质下窗口底色必须全透明，否则会盖住 acrylic */
 export const CLEAR = '#00000000'
 
-export const resolveTheme = (theme: UserSettings['theme']) =>
-  theme === 'system' || !WALL[theme] ? (nativeTheme.shouldUseDarkColors ? 'night' : 'mist') : theme
+export const resolveTheme = (theme: UserSettings['theme']) => {
+  const normalized = normalizeTheme(theme)
+  return normalized === 'system' ? (nativeTheme.shouldUseDarkColors ? 'dark' : 'light') : normalized
+}
 
 export const wallColor = (s: UserSettings) => WALL[resolveTheme(s.theme)]
 
@@ -46,8 +48,8 @@ export function materialSupport(): MaterialSupport {
   return (cached = { supported: false, kind: 'none', reason: '当前系统不支持窗口毛玻璃' })
 }
 
-/** 设置是否要求原生材质（石墨主题 / 减少透明度时一律不用） */
-export const wantsMaterial = (s: UserSettings) => Boolean(s.nativeGlass) && !s.reduceTransparency && resolveTheme(s.theme) !== 'graphite'
+/** 保留旧设置字段；减少透明度时仍禁用原生材质。 */
+export const wantsMaterial = (s: UserSettings) => Boolean(s.nativeGlass) && !s.reduceTransparency
 
 /** 创建窗口时的材质相关选项：开启时直接以 acrylic + 全透明底色创建，避免首帧不透明 */
 export function initialWindowOptions(s: UserSettings) {

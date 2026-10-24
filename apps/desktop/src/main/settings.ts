@@ -3,8 +3,14 @@ import { join } from 'node:path'
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs'
 import { DEFAULT_SELECTION, migrateLlmSettings, normalizeFeatureSelections, normalizeSelection, type LlmFeatureSelections, type LlmProviderConfig, type LlmSelection } from '@toolbox/agent'
 
-export const THEMES = ['system', 'mist', 'dawn', 'mint', 'night', 'graphite', 'paper', 'ink'] as const
+export const THEMES = ['system', 'light', 'dark'] as const
 export type ThemeSetting = (typeof THEMES)[number]
+
+export function normalizeTheme(theme: unknown): ThemeSetting {
+  if (theme === 'light' || theme === 'mist' || theme === 'dawn' || theme === 'mint' || theme === 'paper') return 'light'
+  if (theme === 'dark' || theme === 'graphite' || theme === 'night' || theme === 'ink') return 'dark'
+  return 'system'
+}
 
 /** 用户可编辑的设置（持久化到 userData/settings.json） */
 export interface UserSettings {
@@ -28,9 +34,9 @@ export interface UserSettings {
   llmAssistant?: LlmSelection
   /** 旧版智能客服 · 获客的模型：只读，同上 */
   llmService?: LlmSelection
-  /** 外观主题：跟随系统（浅色→晨雾，深色→夜幕）或指定主题 */
+  /** 外观主题：浅色 / 深色 / 跟随系统 */
   theme: ThemeSetting
-  /** 减少透明度：关闭 backdrop-filter，玻璃层改为接近不透明 */
+  /** 减少透明度：保留旧设置字段，原生材质开启时禁用 */
   reduceTransparency: boolean
   /** 原生毛玻璃：Win11 acrylic / macOS vibrancy，不支持时自动回退 CSS 背景 */
   nativeGlass: boolean
@@ -72,6 +78,7 @@ export function loadSettings(): UserSettings {
     saved = { llmDefault: s.llmDefault }
   }
   if (!Array.isArray(s.llmProviders)) s.llmProviders = []
+  s.theme = normalizeTheme(saved.theme)
   // 统一模型 / 按板块细分：没有 llmDefault 的旧设置按 llmAssistant / llmService 迁移（各板块实际用的模型不变）
   const { llmDefault, llmFeatures } = migrateLlmSettings(saved, s.llmProviders)
   s.llmDefault = llmDefault
@@ -102,7 +109,7 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   // 旧字段 llmAssistant / llmService 不再接受写入
   if (patch.llmDefault !== undefined) out.llmDefault = normalizeSelection(patch.llmDefault, current.llmProviders)
   if (patch.llmFeatures !== undefined) out.llmFeatures = normalizeFeatureSelections(patch.llmFeatures, current.llmProviders)
-  if (typeof patch.theme === 'string' && (THEMES as readonly string[]).includes(patch.theme)) out.theme = patch.theme as ThemeSetting
+  if (typeof patch.theme === 'string') out.theme = normalizeTheme(patch.theme)
   if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
   if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
   return out

@@ -25,18 +25,16 @@ const clipOf = (r: DOMRect | null, H: DOMRect) => {
   return `inset(${c(r.top - H.top)}px ${c(H.right - r.right)}px ${c(H.bottom - r.bottom)}px ${c(r.left - H.left)}px round ${ROUND}px)`
 }
 /** 大厅只覆盖主区域：侧栏宽 224 + 主区 p-3 的 12，上下右各 12 */
-const HALL_LEFT = 236
+const HALL_LEFT = 240
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /**
- * AI 助手「专家团」大厅：从侧栏入口卡展开，盖在主区域上（侧栏保持可见）。
+ * AI 助手「专家团」大厅：任务 A 暂时保留，首页只把文字带入草稿，不直接发送。
  * 大厅左栏是专家，主区是 Grok 式群聊；点头像可看偏好提示词、@TA 或进入私聊。
- * 会话状态由 App 提供，侧栏入口卡和大厅读的是同一份。
  */
-export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, threads, busy, working, send, forward, reset }: {
+export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, threads, busy, working, send, forward, reset, draft, onDraftConsumed }: {
   open: boolean
   onOpenChange(open: boolean): void
-  /** 侧栏入口卡：大厅从它的位置展开，收起时回到它 */
   origin: React.RefObject<HTMLElement>
   experts: Expert[]
   reload(): Promise<void>
@@ -47,21 +45,12 @@ export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, 
   send(tid: ThreadId, text: string, mentions?: string[]): Promise<void>
   forward(expert: string, item: Item): void
   reset(): void
+  draft?: string
+  onDraftConsumed?(): void
 }) {
   // 已删除的自建角色：会话还在内存里，旧消息按删除前的名字和头像显示
   const [retired, setRetired] = useState<Record<string, ExpertSnapshot>>({})
   const shown = useMemo(() => withRetired(experts, retired), [experts, retired])
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault()
-        onOpenChange(!open)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onOpenChange])
 
   return (
     <>
@@ -72,7 +61,7 @@ export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, 
         )}
         {open && (
           <Hall key="hall" experts={experts} shown={shown} reload={reload} host={host} origin={origin} threads={threads} busy={busy} working={working}
-            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)}
+            send={send} forward={forward} reset={reset} onClose={() => onOpenChange(false)} draft={draft} onDraftConsumed={onDraftConsumed}
             onRetire={(e) => setRetired((r) => ({ ...r, [e.id]: snapshotExpert(e) }))} />
         )}
       </AnimatePresence>
@@ -80,7 +69,7 @@ export function ExpertHall({ open, onOpenChange, origin, experts, reload, host, 
   )
 }
 
-function Hall({ experts, shown, reload, host, origin, threads, busy, working, send, forward, reset, onClose, onRetire }: {
+function Hall({ experts, shown, reload, host, origin, threads, busy, working, send, forward, reset, onClose, onRetire, draft, onDraftConsumed }: {
   experts: Expert[]
   /** 消息列表用：当前名单 + 已删除角色的展示信息 */
   shown: Expert[]
@@ -96,6 +85,8 @@ function Hall({ experts, shown, reload, host, origin, threads, busy, working, se
   forward(expert: string, item: Item): void
   reset(): void
   onClose(): void
+  draft?: string
+  onDraftConsumed?(): void
 }) {
   const { localMode } = useAccount()
   const hall = useRef<HTMLDivElement>(null)
@@ -131,6 +122,7 @@ function Hall({ experts, shown, reload, host, origin, threads, busy, working, se
     ], { duration: 620, delay: 60, easing: 'cubic-bezier(.2,.8,.2,1)', fill: 'backwards' })
     composer.current?.focus()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (draft) onDraftConsumed?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -259,7 +251,7 @@ function Hall({ experts, shown, reload, host, origin, threads, busy, working, se
             </motion.div>
           )}
           <motion.div layout="position" transition={{ duration: 0.5, ease: EASE }} className={clsx('mx-auto w-full px-[22px]', chatting ? 'max-w-[804px] pb-4 pt-1.5' : 'max-w-[724px]')}>
-            <Composer ref={composer} experts={experts} busy={busy.group} onSend={sendGroup} onSense={setSensed} />
+            <Composer ref={composer} experts={experts} busy={busy.group} onSend={sendGroup} onSense={setSensed} initialText={draft} />
           </motion.div>
           {!chatting && (
             <div className="flex flex-col items-center gap-4 px-5 pt-3">

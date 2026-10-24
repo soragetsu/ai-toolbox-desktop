@@ -1,235 +1,133 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'framer-motion'
-import { ArrowRight, Cpu, ImageIcon, MessageCircle, Plus, Search, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ArrowRight, ArrowUp, AtSign, ImageIcon, MessageCircle, Paperclip, Play, Scissors, Video } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, CardTitle, Chip, CountUp, EmptyState, Segmented, Stagger, Stripes } from '../components/ui'
-import { AccountSheet } from '../components/AccountBadge'
+import { Cangcang, type CangcangExpert } from '../components/ui/Cangcang'
 import { AssetPreview, assetUrl } from '../components/AssetPreview'
 import { useAccount } from '../lib/account'
 import { useNav } from '../lib/nav'
-import { BOUNCE, rowIn, stagger } from '../lib/motion'
+import { useOffice } from '../components/office/shared/useOffice'
 import type { Asset } from '../../../preload'
+import vacTop from '../assets/home/vac-top-black.jpg'
+import vacSide from '../assets/home/vac-side-black.jpg'
+import vacDock from '../assets/home/vac-dock-white.jpg'
+import sceneLiving from '../assets/home/scene-living.jpg'
+import sceneSofa from '../assets/home/scene-sofa-9x16.jpg'
+import sceneReading from '../assets/home/scene-reading.jpg'
 
-type Lead = { id: string; user: string; text: string; score: number; status: string; time: number; kind: 'comment' | 'message' }
-type Comfy = { state: 'busy' | 'ok' | 'error'; device?: string; vram?: number; mode?: string; error?: string }
-
+type Lead = { id: string; user: string; text: string; score: number; status: string }
+type Template = {
+  id: string; category: string; title: string; desc: string; prompt: string
+  experts: CangcangExpert[]; owner: string; cost: number; visual: 'product' | 'video' | 'comments' | 'image' | 'edit' | 'service'
+}
+const TEMPLATES: Template[] = [
+  { id: 'product', category: '电商主图', title: '新品主图一套', desc: '3 张白底主图 + 2 张居家场景图，电商风', prompt: '给新品扫地机做一套 618 主图：3 张白底主图和 2 张居家场景图，先等我确认方向再生成。', experts: ['ya'], owner: '小雅', cost: 36, visual: 'product' },
+  { id: 'video', category: '短视频', title: '15 秒种草视频', desc: '居家生活感，结尾露出到手价', prompt: '做一条 15 秒扫地机种草视频，居家生活感，结尾露出到手价。先给我脚本和分镜。', experts: ['ya', 'jian'], owner: '小雅、阿剪', cost: 80, visual: 'video' },
+  { id: 'leads', category: '获客', title: '评论区找意向客户', desc: '按意向打分，引导私信', prompt: '分析扫地机相关视频评论区，找出高意向客户并按意向打分，先不要发送任何私信。', experts: ['tuo'], owner: '阿拓', cost: 10, visual: 'comments' },
+  { id: 'scene', category: '电商主图', title: '白底图变场景图', desc: '保留产品结构，换成真实居家环境', prompt: '选一张我的产品白底图，生成自然居家场景图，保持产品外观和结构不变。', experts: ['ya'], owner: '小雅', cost: 20, visual: 'image' },
+  { id: 'mix', category: '混剪投放', title: '素材混剪三个版本', desc: '不同开场与文案，方便对比投放', prompt: '用我的素材混剪 3 个 15 秒竖屏版本，分别测试不同开场和卖点文案。', experts: ['jian'], owner: '阿剪', cost: 60, visual: 'edit' },
+  { id: 'service', category: '客服', title: '整理客服 FAQ', desc: '从产品资料整理常见问题和回答', prompt: '根据我的产品资料整理一份客服 FAQ，覆盖价格、售后、使用方法和常见问题。', experts: ['nuan'], owner: '暖暖', cost: 10, visual: 'service' },
+]
+const CATEGORIES = ['推荐', '电商主图', '短视频', '混剪投放', '客服', '获客']
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好' }
-const DAY = 86_400_000
-const ago = (t: number) => { const m = Math.max(1, Math.round((Date.now() - t) / 60000)); return m < 60 ? `${m} 分钟前` : m < 1440 ? `${Math.round(m / 60)} 小时前` : `${Math.round(m / 1440)} 天前` }
 
-/** 工作台：bento 布局（积分 / 本周产出 / 本地显卡 + 最近作品 / 抖音新线索） */
-export function HomePage() {
+export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): void; onExperts(): void; busy: boolean }) {
   const { go } = useNav()
-  const [q, setQ] = useState('')
-  const [ref, w] = useWidth<HTMLDivElement>()
-  /** 内容区 ≥ 820px 用参考稿比例；更窄时（小窗口 / 打开助手）自动换行，整页滚动 */
-  const wide = w === 0 || w >= 820
-  return (
-    <Stagger ref={ref} className="flex min-h-full flex-col gap-4">
-      <motion.header variants={rowIn} className="flex items-center gap-3 px-1">
-        <div className="min-w-0">
-          <h1 className="truncate text-[26px] font-bold leading-tight tracking-[-0.02em]">{greet()}，欢迎回来</h1>
-          <p className="mt-0.5 truncate text-xs text-sub">一句话交给 AI 助手，或从左侧选择模块开始。</p>
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <form className="relative" onSubmit={(e) => { e.preventDefault(); if (q.trim()) go('image') }}>
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索作品、线索、功能" className="field !h-9 w-44 !rounded-full !pl-8 xl:w-60" />
-          </form>
-          <Button onClick={() => go('image')}><Plus size={15} />新建任务</Button>
-        </div>
-      </motion.header>
-      <div className="grid shrink-0 auto-rows-[250px] gap-4" style={{ gridTemplateColumns: wide ? '1.05fr 1fr .9fr' : 'repeat(auto-fit, minmax(240px, 1fr))' }}>
-        <CreditsCard />
-        <OutputCard />
-        <GpuCard onGo={() => go('image')} />
-      </div>
-      <div className="grid min-h-[300px] flex-1 gap-4" style={{ gridTemplateColumns: wide ? 'minmax(0,1.6fr) minmax(0,1fr)' : 'minmax(0,1fr)', gridAutoRows: wide ? undefined : 'minmax(320px, auto)' }}>
-        <RecentCard onGo={() => go('image')} />
-        <LeadsCard onGo={() => go('leads')} />
-      </div>
-    </Stagger>
-  )
-}
-
-function CreditsCard() {
-  const { user, localMode } = useAccount()
-  const [tab, setTab] = useState<'bal' | 'used' | 'log'>('bal')
-  const [open, setOpen] = useState(false)
-  const credits = user?.credits ?? 0
-  return (
-    <Card className="flex flex-col">
-      <CardTitle extra={<Segmented size="sm" inline value={tab} onChange={setTab} options={[{ value: 'bal', label: '余额' }, { value: 'used', label: '本月消耗' }, { value: 'log', label: '充值记录' }]} />}>积分</CardTitle>
-      <div className="mt-auto">
-        {localMode ? (
-          <>
-            <div className="big text-[44px] text-faint">—</div>
-            <p className="mt-2 text-xs text-sub">离线体验模式不消耗积分，本地显卡生图免费。</p>
-          </>
-        ) : tab === 'bal' ? (
-          <>
-            <CountUp value={credits} className="text-[52px]" suffix=" 分" />
-            <p className="mt-2 text-xs text-sub">{user?.vip ? '会员 · ' : ''}云端生图约 10 分/张，本地显卡不扣积分</p>
-          </>
-        ) : (
-          <>
-            <div className="big text-[44px] text-faint">—</div>
-            <p className="mt-2 text-xs text-sub">{tab === 'used' ? '消耗明细' : '充值记录'}可在账号菜单中查看</p>
-          </>
-        )}
-      </div>
-      <div className="mt-4 flex gap-2">
-        <Button size="sm" onClick={() => setOpen(true)}>{localMode ? '连接云端' : '充值 / 兑换卡密'}</Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(true)}>账号</Button>
-      </div>
-      <AccountSheet open={open} onClose={() => setOpen(false)} />
-    </Card>
-  )
-}
-
-function useAssets(limit = 200) {
-  const [list, setList] = useState<Asset[] | null>(null)
-  useEffect(() => { window.toolbox.assets.list({ limit }).then(setList).catch(() => setList([])) }, [limit])
-  return list
-}
-
-function OutputCard() {
-  const [range, setRange] = useState<'d' | 'w' | 'm'>('w')
-  const list = useAssets()
-  const { img, vid, total } = useMemo(() => {
-    const span = range === 'd' ? DAY : range === 'w' ? 7 * DAY : 30 * DAY
-    const recent = (list ?? []).filter((a) => Date.now() - a.mtime < span)
-    const img = recent.filter((a) => a.kind === 'image').length
-    return { img, vid: recent.length - img, total: recent.length }
-  }, [list, range])
-  const pct = list?.length ? Math.max(6, Math.round((total / list.length) * 100)) : 6
-  return (
-    <Card className="flex flex-col">
-      <CardTitle extra={<Segmented size="sm" inline value={range} onChange={setRange} options={[{ value: 'd', label: '日' }, { value: 'w', label: '周' }, { value: 'm', label: '月' }]} />}>
-        {range === 'd' ? '今日' : range === 'w' ? '本周' : '本月'}产出
-      </CardTitle>
-      <div className="mt-auto flex items-end justify-between gap-3">
-        <div>
-          <CountUp key={range} value={total} className="text-[52px]" suffix=" 件" />
-          <div className="mt-2 flex gap-3 text-xs text-sub"><span>图片 <b className="text-ink-2">{img}</b></span><span>视频 <b className="text-ink-2">{vid}</b></span></div>
-        </div>
-        <Stripes count={7} />
-      </div>
-      <div className="mt-4 h-2 overflow-hidden rounded-full bg-fill">
-        <motion.div key={range} className="bar-solid h-full rounded-full" initial={{ width: 0 }} animate={{ width: `${pct}%` }} transition={{ duration: 0.9, delay: 0.3, ease: BOUNCE }} />
-      </div>
-    </Card>
-  )
-}
-
-function GpuCard({ onGo }: { onGo: () => void }) {
-  const [c, setC] = useState<Comfy>({ state: 'busy' })
-  useEffect(() => {
-    let alive = true
-    window.toolbox.settings.get().then(async (s) => {
-      const r = await window.toolbox.settings.testComfy()
-      if (alive) setC(r.ok ? { state: 'ok', device: r.device, vram: r.vramTotal, mode: s.imageMode } : { state: 'error', error: r.error, mode: s.imageMode })
-    }).catch((e) => alive && setC({ state: 'error', error: String(e?.message ?? e) }))
-    return () => { alive = false }
-  }, [])
-  const gb = c.vram ? `${(c.vram / 1024 ** 3).toFixed(0)} GB` : ''
-  return (
-    <Card className="flex flex-col overflow-hidden">
-      <motion.div aria-hidden className="orb pointer-events-none absolute -bottom-14 -right-12 h-44 w-44 rounded-full opacity-75 blur-[2px]"
-        animate={{ y: [0, 10, 0], x: [0, -6, 0] }} transition={{ duration: 6, repeat: Infinity, ease: 'easeInOut' }} />
-      <CardTitle extra={<Chip tone={c.state === 'ok' ? 'ok' : c.state === 'busy' ? 'mid' : 'warn'} round>{c.state === 'ok' ? '已就绪' : c.state === 'busy' ? '检测中' : '未连接'}</Chip>}>本地显卡</CardTitle>
-      <div className="relative mt-auto">
-        <Cpu size={20} className="text-sub" />
-        <div className="mt-2 truncate text-[17px] font-semibold tracking-tight">{c.state === 'ok' ? (c.device ?? 'ComfyUI') : c.state === 'busy' ? '正在检测 ComfyUI…' : 'ComfyUI 未启动'}</div>
-        <p className="mt-1 truncate text-xs text-sub">{c.state === 'ok' ? `${gb ? gb + ' 显存 · ' : ''}本地生图不扣积分` : c.state === 'busy' ? '127.0.0.1:8188' : '可在设置中修改地址，或切换云端生图'}</p>
-      </div>
-      <Button size="sm" className="relative mt-4 self-start" onClick={onGo}><Sparkles size={13} />去生图</Button>
-    </Card>
-  )
-}
-
-/** 按卡片宽度决定缩略图列数，窗口变窄 / 打开助手时不溢出 */
-function useWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null)
-  const [w, setW] = useState(0)
-  useEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const ro = new ResizeObserver(([e]) => setW(e.contentRect.width))
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
-  return [ref, w] as const
-}
-
-function RecentCard({ onGo }: { onGo: () => void }) {
-  const list = useAssets(24)
-  const [ref, w] = useWidth<HTMLDivElement>()
-  const cols = w >= 520 ? 3 : 2
-  const all = (list ?? []).filter((a) => a.kind === 'image')
-  const items = all.slice(0, cols * 2)
-  const [idx, setIdx] = useState<number | null>(null)
-  return (
-    <Card className="flex min-h-0 min-w-0 flex-col">
-      <CardTitle extra={<button onClick={onGo} className="flex items-center gap-1 text-xs text-sub transition hover:text-ink">全部作品<ArrowRight size={12} /></button>}>最近作品</CardTitle>
-      <div ref={ref} className="mt-4 flex min-h-0 flex-1 flex-col">
-        {list && items.length === 0 ? (
-          <EmptyState className="flex-1" icon={<ImageIcon size={22} />} title="还没有作品" desc="生成的图片会自动保存到素材库" action={<Button size="sm" onClick={onGo}>去生图</Button>} />
-        ) : (
-          <motion.div variants={stagger(0.25, 0.06)} initial="hidden" animate="show" className="grid min-h-0 flex-1 gap-x-3 gap-y-3"
-            style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))`, gridTemplateRows: 'repeat(2, minmax(0,1fr))' }}>
-            {items.map((a, i) => {
-              const name = a.meta?.prompt ?? a.name.replace(/\.[^.]+$/, '')
-              return (
-                <motion.button key={a.path} variants={rowIn} onClick={() => setIdx(i)} title={name} className="group flex min-h-0 min-w-0 flex-col gap-1.5 text-left">
-                  <span className="relative block min-h-0 w-full flex-1 overflow-hidden rounded-[18px] bg-fill">
-                    <img src={assetUrl(a.path)} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.06]" />
-                  </span>
-                  <span className="flex w-full min-w-0 items-baseline gap-2 px-1 text-[12px] leading-tight">
-                    <span className="min-w-0 flex-1 truncate font-medium text-ink-2">{name}</span>
-                    <span className="shrink-0 text-[11px] text-sub">{ago(a.mtime)}</span>
-                  </span>
-                </motion.button>
-              )
-            })}
-          </motion.div>
-        )}
-      </div>
-      <AssetPreview items={items} index={idx} onClose={() => setIdx(null)} onIndex={setIdx} />
-    </Card>
-  )
-}
-
-function LeadsCard({ onGo }: { onGo: () => void }) {
   const { localMode } = useAccount()
-  const [leads, setLeads] = useState<Lead[] | null>(null)
-  const [err, setErr] = useState('')
+  const { state } = useOffice()
+  const [draft, setDraft] = useState('')
+  const [category, setCategory] = useState('推荐')
+  const [all, setAll] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
+  const assets = useAssets(8)
+  const leads = useNewLeads(localMode)
+  const [preview, setPreview] = useState<number | null>(null)
+  const running = Object.values(state.tasks).filter((t) => !['done', 'canceled', 'failed'].includes(t.status))
+  const approvals = state.inbox.filter((i) => i.type === 'approval' && i.state === 'pending').length
+  const status = localMode ? '离线体验 · 本地功能可在专业模式使用' : busy ? '仓仓和专家团队正在处理你的任务' : running.length ? `办公室有 ${running.length} 个任务正在推进` : '仓仓在待命 · 今天还没开工'
+  const shown = all ? TEMPLATES : category === '推荐' ? TEMPLATES.slice(0, 3) : TEMPLATES.filter((t) => t.category === category)
   useEffect(() => {
-    window.toolbox.tools.invoke('leads.list', {}).then((r: any) => setLeads((r?.leads ?? []) as Lead[])).catch((e) => { setErr(String(e?.message ?? e)); setLeads([]) })
+    const focus = () => { setDraft(''); input.current?.focus() }
+    window.addEventListener('hela:new-task', focus)
+    return () => window.removeEventListener('hela:new-task', focus)
   }, [])
-  const rows = (leads ?? []).filter((l) => l.status === 'new').sort((a, b) => b.score - a.score).slice(0, 4)
+  const submit = () => { if (!localMode && draft.trim()) onDraft(draft.trim()) }
   return (
-    <Card className="flex min-h-0 flex-col">
-      <CardTitle extra={<button onClick={onGo} className="flex items-center gap-1 text-xs text-sub transition hover:text-ink">线索看板<ArrowRight size={12} /></button>}>抖音新线索</CardTitle>
-      {leads && rows.length === 0 ? (
-        <EmptyState className="flex-1" icon={<MessageCircle size={22} />} title={localMode || err ? '暂不可用' : '暂无新线索'}
-          desc={localMode ? '离线体验模式无法同步抖音线索' : err ? '线索服务连接失败，稍后再试' : '授权企业号后，高意向评论和私信会出现在这里'} />
-      ) : (
-        <motion.ul variants={stagger(0.3, 0.07)} initial="hidden" animate="show" className="mt-3 min-h-0 flex-1 space-y-1 overflow-y-auto">
-          {rows.map((l) => (
-            <motion.li key={l.id} variants={rowIn}>
-              <button onClick={onGo} className="flex w-full items-center gap-3 rounded-[14px] px-2 py-2 text-left transition hover:bg-fg/[0.05]">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-fill text-xs font-semibold text-ink-2">{l.user.slice(0, 1)}</span>
-                <span className="min-w-0 flex-1">
-                  <b className="block truncate text-[13px] font-semibold">{l.user}</b>
-                  <span className="block truncate text-[11.5px] text-sub">{l.text}</span>
-                </span>
-                <Chip tone={l.score >= 80 ? 'ok' : l.score >= 50 ? 'warn' : 'mid'} round className={clsx('shrink-0')}>{l.score >= 80 ? '高意向' : l.score >= 50 ? '跟进' : '低意向'}</Chip>
-              </button>
-            </motion.li>
-          ))}
-        </motion.ul>
-      )}
-    </Card>
+    <div className="home-page mx-auto w-full max-w-[var(--content-max)] px-1 pb-8 pt-7 text-ink">
+      <section className="flex items-center gap-6">
+        <div className="home-mascot relative shrink-0"><Cangcang state={busy || running.length ? 'work' : 'idle'} size={148} className="relative z-[1] h-[148px] w-[148px] object-contain" /></div>
+        <div className="min-w-0">
+          <div className="text-[13px] font-medium text-[var(--ink-3)]">仓仓 · Hela 营销小同事</div>
+          <h1 className="mt-2 text-[30px] font-semibold leading-[1.25] tracking-[-.02em]">{greet()}，今天想做点什么？</h1>
+          <div className="mt-3 flex items-center gap-2.5 text-[14px] text-[var(--ink-2)]"><span className={clsx('h-[7px] w-[7px] shrink-0 rounded-full', busy || running.length ? 'bg-[var(--dot-run)]' : 'bg-[var(--dot-idle)]')} />{status}</div>
+        </div>
+      </section>
+
+      <section className="mt-5 flex min-h-[128px] flex-col rounded-[18px] bg-[var(--bg-card)] px-5 pb-4 pt-5 shadow-[0_0_0_1px_var(--line-input),var(--shadow-raise)]" data-testid="home-composer">
+        <textarea ref={input} value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} aria-label="任务内容" data-testid="home-task-input"
+          placeholder={localMode ? '离线体验下，可从左侧专业模式使用本地功能' : '告诉仓仓你要什么，比如「给新品扫地机做一套 618 主图」'}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
+          className="min-h-[52px] w-full resize-none bg-transparent text-[16px] leading-relaxed text-ink outline-none placeholder:text-[var(--ink-4)]" />
+        <div className="mt-auto flex items-center gap-2">
+          <button onClick={() => go('image', 'view=library')} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)]"><Paperclip size={15} />素材</button>
+          <button onClick={onExperts} disabled={localMode} title={localMode ? '离线体验模式无法使用专家团' : '选择成员'} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)] disabled:opacity-45"><AtSign size={15} />成员</button>
+          <span className="ml-auto mr-2 text-[13px] tabular-nums text-[var(--ink-4)]">{localMode ? '暂不计积分' : '约 0 积分'}</span>
+          <button onClick={submit} disabled={localMode || !draft.trim()} aria-label="进入对话草稿" title={localMode ? '离线体验模式无法使用专家团' : '进入对话草稿，不会直接发送'} data-testid="home-task-submit"
+            className="grid h-9 w-9 place-items-center rounded-full bg-[var(--ink)] text-[var(--bg-app)] shadow-sm transition disabled:bg-[var(--bg-hover)] disabled:text-[var(--ink-4)] disabled:shadow-none"><ArrowUp size={17} /></button>
+        </div>
+      </section>
+
+      <div className="mt-8 flex items-center gap-1 overflow-x-auto">
+        {CATEGORIES.map((c) => <button key={c} onClick={() => { setCategory(c); setAll(false) }} className={clsx('h-8 shrink-0 rounded-full px-3.5 text-[14px] transition', !all && category === c ? 'bg-[var(--ink)] font-medium text-[var(--bg-app)]' : 'text-[var(--ink-3)] hover:bg-[var(--bg-sunken)]')}>{c}</button>)}
+        <button onClick={() => setAll((v) => !v)} className="ml-auto flex shrink-0 items-center gap-1 pl-3 text-[13px] font-medium text-[var(--ink-2)]">{all ? '收起' : '全部模板'}<ArrowRight size={13} /></button>
+      </div>
+
+      <section className={clsx('mt-4 grid gap-4', all ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1 md:grid-cols-4')} data-testid="template-grid">
+        {shown.map((t, i) => <TemplateCard key={t.id} template={t} big={!all && category === '推荐' && i === 0} disabled={localMode} onClick={() => { setDraft(t.prompt); input.current?.focus() }} />)}
+      </section>
+
+      {(approvals > 0 || leads > 0 || assets.length > 0) && <section className="mt-7 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-[var(--divider)] pt-5 text-[13px] text-[var(--ink-2)]">
+        {approvals > 0 && <button onClick={() => go('office')} className="flex items-center gap-2"><span className="h-[7px] w-[7px] rounded-full bg-[var(--dot-wait)]" /><b className="font-semibold text-ink">{approvals}</b>个审批待确认</button>}
+        {leads > 0 && <button onClick={() => go('leads')}><b className="font-semibold text-ink">{leads}</b> 条新线索</button>}
+        {assets.length > 0 && <div className="ml-auto flex items-center gap-2"><span className="mr-1 text-[var(--ink-3)]">最近产出</span>{assets.slice(0, 4).map((a, i) => <button key={a.path} onClick={() => setPreview(i)} className="h-11 w-11 overflow-hidden rounded-lg bg-[var(--bg-sunken)] shadow-[var(--shadow-item)]">{a.kind === 'image' ? <img src={assetUrl(a.path)} alt={a.meta?.prompt ?? a.name} className="h-full w-full object-cover" /> : <Video size={16} className="m-auto" />}</button>)}<button onClick={() => go('image', 'view=library')} aria-label="查看全部产出" className="pl-1 text-[var(--ink-3)] hover:text-ink"><ArrowRight size={15} /></button></div>}
+      </section>}
+      <AssetPreview items={assets} index={preview} onClose={() => setPreview(null)} onIndex={setPreview} />
+    </div>
   )
+}
+
+function TemplateCard({ template: t, big, disabled, onClick }: { template: Template; big: boolean; disabled: boolean; onClick(): void }) {
+  return <button onClick={onClick} disabled={disabled} title={disabled ? '此模板需要登录云端账号' : '填入输入框，不会直接发送'} data-template={t.id}
+    className={clsx('group flex min-w-0 flex-col rounded-[16px] bg-[var(--bg-card)] p-2 text-left shadow-[var(--shadow-card)] transition duration-200 hover:-translate-y-0.5 hover:shadow-[var(--shadow-raise)] disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:translate-y-0', big && 'md:col-span-2')}>
+    <TemplateVisual kind={t.visual} />
+    <div className="flex w-full min-w-0 flex-1 flex-col px-2 pb-2 pt-3.5">
+      <h3 className="text-[16px] font-semibold leading-snug">{t.title}{disabled && <span className="ml-2 text-[12px] font-normal text-[var(--ink-3)]">需登录</span>}</h3>
+      <p className="mt-1 truncate text-[13px] text-[var(--ink-2)]">{t.desc}</p>
+      <div className="mt-3 flex items-center gap-2 text-[12px] text-[var(--ink-2)]"><span className="flex">{t.experts.map((e) => <span key={e} className="-mr-1 rounded-full bg-[var(--bg-card)]"><Cangcang expert={e} size={24} className="h-6 w-6 object-contain" /></span>)}</span><span className="truncate">{t.owner}</span><span className="ml-auto shrink-0 font-medium tabular-nums text-ink">{disabled ? '需登录' : `约 ${t.cost} 积分`}</span></div>
+    </div>
+  </button>
+}
+
+function TemplateVisual({ kind }: { kind: Template['visual'] }) {
+  if (kind === 'product') return <div className="grid h-[164px] grid-cols-[1.3fr_1fr_1fr] grid-rows-2 gap-1.5 overflow-hidden rounded-[14px] bg-[var(--bg-sunken)]"><PreviewImage src={vacTop} className="row-span-2" /><PreviewImage src={vacSide} /><PreviewImage src={vacDock} /><PreviewImage src={sceneLiving} /><PreviewImage src={sceneSofa} /></div>
+  if (kind === 'video') return <div className="relative h-[164px] overflow-hidden rounded-[14px] bg-[var(--bg-sunken)]"><img src={sceneReading} alt="居家种草视频模板" className="h-full w-full object-cover" /><span className="absolute left-1/2 top-1/2 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white shadow-lg"><Play size={17} fill="currentColor" className="ml-0.5 text-[#0B0B0C]" /></span><span className="absolute bottom-2.5 left-2.5 rounded-md bg-black/60 px-2 py-0.5 text-[12px] text-white">0:15</span></div>
+  if (kind === 'comments') return <div className="flex h-[164px] flex-col justify-center gap-2 rounded-[14px] bg-[var(--bg-sunken)] p-3">{[['多少钱？', '高意向'], ['能扫猫毛吗', '中'], ['有券吗', '高意向'], ['拍得真好看', '—']].map(([text, score], i) => <div key={text} className={clsx('flex items-center gap-2 rounded-[10px] bg-[var(--bg-card)] px-2.5 py-1.5 text-[12px] shadow-sm', i === 3 && 'opacity-50')}><span className="h-4 w-4 rounded-full bg-[var(--bg-hover)]" /><span>{text}</span><b className="ml-auto text-[11px] font-medium">{score}</b></div>)}</div>
+  const Icon = kind === 'edit' ? Scissors : kind === 'service' ? MessageCircle : ImageIcon
+  return <div className="grid h-[140px] place-items-center rounded-[14px] bg-[var(--bg-sunken)] text-[var(--ink-3)]"><Icon size={38} strokeWidth={1.2} /></div>
+}
+function PreviewImage({ src, className }: { src: string; className?: string }) {
+  return <div className={clsx('min-h-0 overflow-hidden bg-white', className)}><img src={src} alt="主图模板示例" className="h-full w-full object-cover mix-blend-multiply" /></div>
+}
+
+function useAssets(limit: number) {
+  const [assets, setAssets] = useState<Asset[]>([])
+  useEffect(() => { window.toolbox.assets.list({ limit }).then(setAssets).catch(() => setAssets([])) }, [limit])
+  return assets
+}
+function useNewLeads(localMode: boolean) {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    if (localMode) { setN(0); return }
+    window.toolbox.tools.invoke('leads.list', {}).then((r: any) => setN((r?.leads ?? []).filter((l: Lead) => l.status === 'new').length)).catch(() => setN(0))
+  }, [localMode])
+  return n
 }

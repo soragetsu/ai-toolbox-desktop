@@ -50,7 +50,7 @@
 | `feat/ui-calm` | UI 简约化实施，按 docs/UI-CALM-PLAN.md 分 4 步（设计变量 → 组件 → 页面 → 角色）：`styles/themes.css`、`lib/appearance.tsx`、`components/Wallpaper.tsx`、`pages/Settings.tsx` 外观页、工作台与登录页、专家团头像 | 未开始（品牌形象已定：仓仓，见 docs/UI-CALM-PLAN.md §5.0） |
 | `docs/ui-revamp` | UI 整体重做方案（参考 Marvis：对话优先首页 + 营销任务模板、新侧栏信息架构、五个工具页统一骨架、办公室右侧轻数据栏、仓仓状态贯穿、积分 / 审批可见）：`docs/UI-REVAMP-PLAN.md`；第一期 = `feat/ui-calm` 设计变量 + `feat/ui-shell` + `feat/ui-home-chat` + 办公室黑白化（`feat/office-studio-calm`）+ `feat/office-rail` | 已合并（#52） |
 | `docs/ui-implementation-baseline` | PR0 统一设计实施基线：带入 `docs/OFFICE-CALM-PLAN.md`、`docs/office-mockups/calm/`、`docs/ui-revamp/mockups-v3/`，以 v3 写回 UI-CALM / UI-REVAMP 视觉规范并明确办公室场景特例 | 进行中（PR 待合并） |
-| `feat/ui-shell` | 重做第一期 · 新侧栏与外壳（UI-REVAMP-PLAN §3.1 §5.3 §5.4）：`components/Sidebar.tsx`、`App.tsx` 路由（`#/chat` 等）、全局仓仓状态源、`Windmill` 风车加载、删标题栏色点与专家团入口卡（基于 feat/ui-calm） | 未开始 |
+| `feat/ui-shell-home` | 重做第一期 · 任务 A 新侧栏 + 新首页：`components/Sidebar.tsx`、`pages/Home.tsx`、`App.tsx` 外壳、双主题与仓仓资源、首页到旧专家大厅的草稿交接；新对话页和执行栏仍属任务 B | 已实现，完成浏览器 mock 截图与交互验收，待 PR |
 | `feat/ui-home-chat` | 重做第一期 · 新首页 + 对话页（UI-REVAMP-PLAN §4.1 §4.2）：`pages/Home.tsx`、`components/assistant/`（ExpertHall 浮层改对话页、任务卡、执行栏、审批合并卡）、`lib/mock.ts` 对应预览（基于 feat/ui-shell） | 未开始 |
 | `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 未开始 |
 
