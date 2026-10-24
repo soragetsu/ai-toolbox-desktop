@@ -1,5 +1,7 @@
 import { AlertTriangle, Check } from 'lucide-react'
 import clsx from 'clsx'
+import { motion } from 'framer-motion'
+import { EASE } from '../../lib/motion'
 import type { Step } from '@toolbox/office'
 import { Windmill } from '../ui/Windmill'
 import { useOffice } from '../office/shared/useOffice'
@@ -27,12 +29,14 @@ export function StepList({ steps }: { steps: Step[] }) {
         return (
           <li key={step.id} data-step-id={step.id} data-step-status={step.status}
             className="relative flex gap-3.5 pb-4 last:pb-1 before:absolute before:bottom-1 before:left-[10.5px] before:top-[26px] before:w-px before:bg-[var(--divider)] last:before:hidden">
-            <StepIcon step={step} />
+            <motion.span key={step.status} className="relative z-[1] h-[22px] shrink-0" initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.15, ease: EASE }}>
+              <StepIcon step={step} />
+            </motion.span>
             <div className="min-w-0 flex-1">
               <div className={clsx('truncate text-[13px] leading-[22px]', dim ? 'text-[var(--ink-3)]' : 'font-medium text-ink')} title={step.title}>{step.title}</div>
               {sub && <div className={clsx('truncate text-[12px] tabular-nums', step.status === 'failed' ? 'text-[var(--dot-wait)]' : 'text-[var(--ink-3)]')} title={sub}>{sub}</div>}
               {step.status === 'running' && <div className="mt-2 h-[3px] w-[150px] max-w-full overflow-hidden rounded-full bg-[var(--bg-hover)]" aria-label={`进度 ${Math.round(step.progress)}%`}>
-                <i className="block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(0, Math.min(100, step.progress))}%` }} />
+                <i className="execution-progress block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(0, Math.min(100, step.progress))}%` }} />
               </div>}
             </div>
             <span className={clsx('shrink-0 text-[12px] leading-[22px] tabular-nums', dim ? 'text-[var(--ink-3)]' : 'text-[var(--ink-2)]')}>{stepCredits(step)}</span>

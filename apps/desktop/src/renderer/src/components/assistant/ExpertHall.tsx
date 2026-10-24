@@ -187,7 +187,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
 
   return (
     <section aria-label="专家团对话" data-testid="chat-page" data-busy={busy.group ? 'group' : undefined}
-      className="flex h-full min-h-0 min-w-0 overflow-hidden rounded-[16px] bg-[var(--bg-app)] text-ink shadow-[var(--shadow-card)]">
+      className="chat-page flex h-full min-h-0 min-w-0 overflow-hidden rounded-[16px] bg-[var(--bg-app)] text-ink shadow-[var(--shadow-card)]">
       <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
         <header className="flex min-h-[64px] shrink-0 items-center gap-3 border-b border-[var(--divider)] px-4 py-3">
           <div className="min-w-0 flex-1">
@@ -231,7 +231,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-5 text-center" data-testid="chat-empty">
-            <Cangcang state="idle" size={96} className="h-24 w-24 object-contain" />
+            <Cangcang state={busy.group ? 'work' : execution?.task.status === 'done' ? 'done' : 'idle'} size={96} className="h-24 w-24 object-contain" />
             <h2 className="mt-3 text-[24px] font-semibold tracking-[-.02em] text-ink">今天想做点什么？</h2>
             <p className="mt-2 text-[13px] text-[var(--ink-3)]">说需求就行，也可以 @ 某位成员</p>
             <div className="mt-5 flex max-w-[680px] flex-wrap justify-center gap-2">
