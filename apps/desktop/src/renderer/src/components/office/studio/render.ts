@@ -7,7 +7,7 @@ import type { Actor, Director } from '../shared/actors'
 import { bubbleFor, currentStep, STEP_TXT, TONE, type BubbleInfo } from '../shared/format'
 import { BUDDY_TOP, drawBuddy, rr } from './buddy'
 import { HH, HW, VV, floorPlane, groundPath, iso, toView, unIso, wallPlane, type Camera, type Pt } from './iso'
-import { BLOCKS, BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, PATCH, ROADS, ROOMS, STREET_LIGHTS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
+import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
 import type { Light } from './lighting'
 import { drawSprite, preload, spriteRect } from './sprites'
 
@@ -61,7 +61,7 @@ export class StudioRenderer {
   // ───── 镜头 ─────
   minZoom() {
     const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y0), c = iso(WORLD.x0, WORLD.y0), d = iso(WORLD.x1, WORLD.y1)
-    return Math.max(0.2, Math.min(this.cam.w / (b.x - a.x), this.cam.h / (d.y - c.y)) * 1.02)
+    return Math.max(0.12, Math.min(0.3, Math.min(this.cam.w / (b.x - a.x), this.cam.h / (d.y - c.y)) * 1.02, this.fitZoom() * 0.9))
   }
   clamp() {
     const t = this.target
@@ -71,9 +71,17 @@ export class StudioRenderer {
     t.x = Math.min(b.x - hw, Math.max(a.x + hw, t.x)); if (b.x - a.x < hw * 2) t.x = (a.x + b.x) / 2
     t.y = Math.min(d.y - hh, Math.max(c.y + hh, t.y)); if (d.y - c.y < hh * 2) t.y = (c.y + d.y) / 2
   }
-  /** 默认游玩视角：对准工作区和老板门口 */
-  home(snap = false) { const p = iso(7.6, 7.6, 0.3); this.target = { x: p.x, y: p.y, zoom: 0.62 }; this.clamp(); if (snap) this.snap() }
-  overview() { const p = iso((WORLD.x0 + WORLD.x1) / 2, (WORLD.y0 + WORLD.y1) / 2); this.target = { x: p.x, y: p.y, zoom: 0 }; this.clamp() }
+  /** 整层刚好放下的缩放（四周留白） */
+  fitZoom() {
+    const a = iso(BUILDING.x0, BUILDING.y1), b = iso(BUILDING.x1, BUILDING.y0), c = iso(BUILDING.x0, BUILDING.y0, OUTER_H), d = iso(BUILDING.x1, BUILDING.y1)
+    return Math.min((this.cam.w - 48) / (b.x - a.x), (this.cam.h - 96) / (d.y - c.y))
+  }
+  /** 默认视角 = 全景：整层办公室都在画面里（约 0.32） */
+  home(snap = false) {
+    const c = iso((BUILDING.x0 + BUILDING.x1) / 2, (BUILDING.y0 + BUILDING.y1) / 2, 0.55)
+    this.target = { x: c.x, y: c.y + 18, zoom: Math.min(0.34, this.fitZoom()) }; this.clamp(); if (snap) this.snap()
+  }
+  overview() { this.home() }
   focus(gx: number, gy: number, zoom?: number) { const p = iso(gx, gy, 0.3); this.target = { x: p.x, y: p.y, zoom: zoom ?? Math.max(this.target.zoom, 0.85) }; this.clamp() }
   focusRoom(id: string) { const r = ROOMS.find((x) => x.id === id); if (r) this.focus((r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, 0.95) }
   panBy(dx: number, dy: number) { this.target.x -= dx / this.target.zoom; this.target.y -= dy / this.target.zoom; this.clamp(); this.snap() }
@@ -138,8 +146,6 @@ export class StudioRenderer {
     for (const it of ITEMS) if (!it.floor) list.push({ key: depthOf(it), draw: () => this.drawItem(it, f) })
     for (const w of WALLS) if (w.kind !== 'outer') for (const piece of split(w)) list.push({ key: (piece.x0 + piece.x1) / 2 + (piece.y0 + piece.y1) / 2 + 0.02, draw: () => this.drawWall(piece, w) })
     for (const r of ROOMS) if (r.plaque) { const pq = r.plaque; list.push({ key: pq.gx + pq.gy + 0.08, draw: () => this.drawPlaque(r.name, pq.axis, pq.gx, pq.gy, f.hover === `room:${r.id}`) }) }
-    for (const b of BLOCKS) list.push({ key: b.x1 + b.y1 - 0.5, draw: () => this.drawBlock(b) })
-    for (const [x, y] of STREET_LIGHTS) list.push({ key: x + y, draw: () => this.drawStreetLight(x, y, L) })
     // 每个工位上的个人小摆件（主色）
     for (const e of f.employees) { const d = DESKS[e.id]; if (d) list.push({ key: d.x + d.y + 1.4, draw: () => this.drawOrnament(d.x + 0.2, d.y + 0.33, e.color) }) }
     list.push({ key: 2.3 + 8.7 + 1.5, draw: () => this.drawInbox(f) })
@@ -159,36 +165,31 @@ export class StudioRenderer {
     this.drawBubbles(f)
   }
 
+  /** 只有室内：工作室底色 + 楼板（侧边一圈厚度）+ 楼板下的模糊落影 */
   private drawGround(L: Light) {
     const { ctx } = this
-    groundPath(ctx, WORLD.x0, WORLD.y0, WORLD.x1, WORLD.y1)
-    ctx.fillStyle = '#a8cf7c'; ctx.fill()
-    // 割草条纹
-    ctx.fillStyle = 'rgba(255,255,255,.07)'
-    for (let x = WORLD.x0; x < WORLD.x1; x += 4) { groundPath(ctx, x, WORLD.y0, x + 2, WORLD.y1); ctx.fill() }
-    // 世界边缘的土坡
-    ctx.fillStyle = '#8c6b4a'
-    const a = iso(WORLD.x0, WORLD.y1), b = iso(WORLD.x1, WORLD.y1), c = iso(WORLD.x1, WORLD.y0)
-    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(c.x, c.y + 0.5 * VV); ctx.lineTo(b.x, b.y + 0.5 * VV); ctx.lineTo(a.x, a.y + 0.5 * VV); ctx.closePath(); ctx.fill()
-    for (const r of ROADS) {
-      groundPath(ctx, r.x0, r.y0, r.x1, r.y1)
-      ctx.fillStyle = r.kind === 'road' ? '#8f939b' : r.kind === 'walk' ? '#e4dccd' : '#e7d5b2'
-      ctx.fill()
-      if (r.kind === 'road') {
-        ctx.fillStyle = 'rgba(255,255,255,.75)'
-        const horiz = r.x1 - r.x0 > r.y1 - r.y0
-        if (horiz) for (let x = r.x0; x < r.x1; x += 2) { groundPath(ctx, x, (r.y0 + r.y1) / 2 - 0.05, x + 1, (r.y0 + r.y1) / 2 + 0.05); ctx.fill() }
-        else for (let y = r.y0; y < r.y1; y += 2) { groundPath(ctx, (r.x0 + r.x1) / 2 - 0.05, y, (r.x0 + r.x1) / 2 + 0.05, y + 1); ctx.fill() }
-      }
-      if (r.kind === 'path') { ctx.fillStyle = 'rgba(160,130,90,.25)'; for (let y = r.y0; y < r.y1; y += 0.6) { groundPath(ctx, r.x0 + 0.1, y, r.x1 - 0.1, y + 0.35); ctx.fill() } }
+    ctx.save()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.fillStyle = STUDIO_BG; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height)
+    ctx.restore()
+    const T = 0.16 // 楼板厚度（格）
+    const { x0, y0, x1, y1 } = { x0: BUILDING.x0 - 0.12, y0: BUILDING.y0 - 0.12, x1: BUILDING.x1 + 0.12, y1: BUILDING.y1 + 0.12 }
+    const slab = () => {
+      const a = iso(x0, y1, 0), b = iso(x1, y1, 0), c = iso(x1, y0, 0)
+      const p = [iso(x0, y0, 0), c, iso(x1, y0, -T), iso(x1, y1, -T), iso(x0, y1, -T), a]
+      ctx.beginPath(); p.forEach((q, i) => (i ? ctx.lineTo(q.x, q.y) : ctx.moveTo(q.x, q.y))); ctx.lineTo(b.x, b.y); ctx.closePath()
     }
-    // 菜畦
-    groundPath(ctx, PATCH.x0, PATCH.y0, PATCH.x1, PATCH.y1); ctx.fillStyle = '#8a6444'; ctx.fill()
-    ctx.fillStyle = '#7a5538'
-    for (let y = PATCH.y0 + 0.2; y < PATCH.y1; y += 0.5) { groundPath(ctx, PATCH.x0 + 0.1, y, PATCH.x1 - 0.1, y + 0.18); ctx.fill() }
-    // 楼的地基
-    groundPath(ctx, BUILDING.x0 - 0.15, BUILDING.y0 - 0.15, BUILDING.x1 + 0.15, BUILDING.y1 + 0.15, 0.04); ctx.fillStyle = '#d9ccb9'; ctx.fill()
-    void L
+    // 落影：28px（屏幕）模糊，偏向光的反方向
+    ctx.save()
+    ctx.shadowColor = `rgba(20,20,20,${0.10 + 0.04 * (1 - L.lamps)})`
+    ctx.shadowBlur = 28 * this.dpr
+    ctx.shadowOffsetX = 6 * this.dpr; ctx.shadowOffsetY = 14 * this.dpr
+    slab(); ctx.fillStyle = '#F2F2EF'; ctx.fill()
+    ctx.restore()
+    // 两个朝外的侧面
+    quad(ctx, [[x0, y1, 0], [x1, y1, 0], [x1, y1, -T], [x0, y1, -T]], '#ECECE8')
+    quad(ctx, [[x1, y0, 0], [x1, y1, 0], [x1, y1, -T], [x1, y0, -T]], '#E2E2DE')
+    groundPath(ctx, x0, y0, x1, y1, 0.0); ctx.fillStyle = '#F6F6F3'; ctx.fill()
   }
 
   private drawFloors(L: Light) {
@@ -265,7 +266,6 @@ export class StudioRenderer {
       blob((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, w * 0.62, d * 0.62, it.top - it.h, S.alpha * 1.6 * it.shadow)
     }
     for (const a of f.director.actors.values()) if (a.visible) blob(a.x, a.y, 0.22, 0.2, 0.5, (S.alpha * 2.2) / (1 + a.lift * (a.dragging ? 3 : 0.5)))
-    for (const b of BLOCKS) blob((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, (b.x1 - b.x0) * 0.6, 1, b.h, S.alpha)
   }
 
   private drawBackWalls(f: Frame) {
@@ -515,20 +515,6 @@ export class StudioRenderer {
     }
   }
 
-  private drawBlock(b: typeof BLOCKS[number]) {
-    box(this.ctx, b.x0, b.y0, b.x1, b.y1, 0, b.h, b.color)
-    box(this.ctx, b.x0 - 0.1, b.y0 - 0.1, b.x1 + 0.1, b.y1 + 0.1, b.h, b.h + 0.18, b.roof)
-    const { ctx } = this
-    // 窗格
-    ctx.fillStyle = 'rgba(120,150,180,.55)'
-    for (let z = 0.5; z < b.h - 0.3; z += 0.7) for (let x = b.x0 + 0.4; x < b.x1 - 0.3; x += 0.8) quad(ctx, [[x, b.y1 + 0.01, z], [x + 0.4, b.y1 + 0.01, z], [x + 0.4, b.y1 + 0.01, z + 0.35], [x, b.y1 + 0.01, z + 0.35]], 'rgba(120,150,180,.55)')
-  }
-
-  private drawStreetLight(x: number, y: number, L: Light) {
-    box(this.ctx, x - 0.04, y - 0.04, x + 0.04, y + 0.04, 0, 1.6, '#5d6470')
-    box(this.ctx, x - 0.1, y - 0.1, x + 0.1, y + 0.1, 1.6, 1.68, L.lamps > 0.3 ? '#fff1c4' : '#d9dde3')
-  }
-
   private drawActor(a: Actor, e: Employee, f: Frame) {
     const t = (f.now - a.actAt) / 1000
     drawBuddy(this.ctx, this.base, {
@@ -569,9 +555,6 @@ export class StudioRenderer {
         if (on || (it.owner === 'boss' && lamps > 0.5)) glow(it.x0, it.y0, 0.4, 1.1, [140, 185, 255], 0.55 * Math.max(0.35, lamps))
       }
     }
-    for (const [x, y] of STREET_LIGHTS) glow(x, y, 0, 3, [255, 220, 160], 0.75 * lamps)
-    // 夜里窗户透出的暖光（院子里）
-    for (let x = 1; x < 16; x += 2.5) glow(x, 13.6, 0, 1.4, [255, 210, 150], 0.35 * lamps)
     const ctx = this.ctx
     ctx.save()
     ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -588,7 +571,6 @@ export class StudioRenderer {
         ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, rad, 0, Math.PI * 2); ctx.fill()
       }
       for (const it of ITEMS) if (it.light === 'lamp' && !(it.hit && f.lampsOff.has(it.hit))) halo((it.x0 + it.x1) / 2, (it.y0 + it.y1) / 2, it.top - 0.08, 34, `rgba(255,190,110,${0.55 * lamps})`)
-      for (const [x, y] of STREET_LIGHTS) halo(x, y, 1.62, 40, `rgba(255,220,150,${0.6 * lamps})`)
       ctx.restore()
     }
   }
@@ -653,7 +635,7 @@ export class StudioRenderer {
       if (!b) continue
       items.push({ p: toView(this.cam, iso(a.x, a.y, a.lift + BUDDY_TOP + (a.dragging ? 0.45 : 0.14))), b, a, hover })
     }
-    if (z < 0.5) {
+    if (z < 0.2) {
       // 缩到很小：只留状态点和「!」
       for (const it of items) {
         ctx.fillStyle = TONE[it.b.tone]; ctx.beginPath(); ctx.arc(it.p.x, it.p.y - 6, it.b.bang ? 7 : 4, 0, Math.PI * 2); ctx.fill()
@@ -719,10 +701,7 @@ export class StudioRenderer {
     const ox = W / 2 - ((a.x + b.x) / 2) * s, oy = H / 2 - ((c.y + d.y) / 2) * s
     m.setTransform(1, 0, 0, 1, 0, 0); m.clearRect(0, 0, W, H)
     m.setTransform(s, 0, 0, s, ox, oy)
-    groundPath(m, WORLD.x0, WORLD.y0, WORLD.x1, WORLD.y1); m.fillStyle = '#a8cf7c'; m.fill()
-    for (const r of ROADS) { groundPath(m, r.x0, r.y0, r.x1, r.y1); m.fillStyle = r.kind === 'road' ? '#8f939b' : '#e4dccd'; m.fill() }
     for (const r of ROOMS) { groundPath(m, r.x0, r.y0, r.x1, r.y1); m.fillStyle = FLOOR[r.floor][0]; m.fill(); m.strokeStyle = '#b9a88f'; m.lineWidth = 2 / s * 0.8; m.stroke() }
-    for (const bl of BLOCKS) { groundPath(m, bl.x0, bl.y0, bl.x1, bl.y1); m.fillStyle = bl.roof; m.fill() }
     for (const ac of f.director.actors.values()) {
       if (!ac.visible) continue
       const e = f.employees.find((x) => x.id === ac.id)
@@ -738,6 +717,8 @@ export class StudioRenderer {
 }
 
 const GLASS_TOP = 1.02
+/** 工作室底色（深色主题也不反色） */
+export const STUDIO_BG = '#FAFAF8'
 
 const OUT_COL: Record<string, [string, string]> = {
   card: ['#6f7fd8', '#a5b1f0'], text: ['#4fb894', '#9fdcc5'], image: ['#e3bd52', '#f19a7a'], video: ['#9a80e8', '#e0708f'], audio: ['#4f9fd8', '#9a80e8'], file: ['#a39c90', '#d7cfc2'],

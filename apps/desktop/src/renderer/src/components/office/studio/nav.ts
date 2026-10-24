@@ -1,6 +1,6 @@
 /** 成人版寻路：0.25 格的网格 A*（8 方向，不穿墙角），再做视线拉直 */
 import type { SceneNav, NavPoint } from '../shared/actors'
-import { BUILDING, IDLE_SPOTS, ITEMS, WALLS, WORLD, WP, PATCH } from './layout'
+import { BUILDING, IDLE_SPOTS, ITEMS, WALLS, WORLD, WP } from './layout'
 
 const R = 4 // 每格 4 个网格
 const W = (WORLD.x1 - WORLD.x0) * R
@@ -13,10 +13,9 @@ const blockRect = (x0: number, y0: number, x1: number, y1: number) => {
 }
 for (const w of WALLS) blockRect(Math.min(w.x0, w.x1) - 0.12, Math.min(w.y0, w.y1) - 0.12, Math.max(w.x0, w.x1) + 0.08, Math.max(w.y0, w.y1) + 0.08)
 for (const it of ITEMS) if (it.block) blockRect(it.x0 + 0.04, it.y0 + 0.04, it.x1 - 0.06, it.y1 - 0.06)
-blockRect(PATCH.x0, PATCH.y0, PATCH.x1, PATCH.y1)
-// 世界边缘
-blockRect(WORLD.x0, WORLD.y0, WORLD.x1, WORLD.y0 + 0.5); blockRect(WORLD.x0, WORLD.y1 - 0.5, WORLD.x1, WORLD.y1)
-blockRect(WORLD.x0, WORLD.y0, WORLD.x0 + 0.5, WORLD.y1); blockRect(WORLD.x1 - 0.5, WORLD.y0, WORLD.x1, WORLD.y1)
+// 只有室内：楼板外一律不可走
+blockRect(WORLD.x0, WORLD.y0, WORLD.x1, BUILDING.y0 + 0.1); blockRect(WORLD.x0, BUILDING.y1 - 0.1, WORLD.x1, WORLD.y1)
+blockRect(WORLD.x0, WORLD.y0, BUILDING.x0 + 0.1, WORLD.y1); blockRect(BUILDING.x1 - 0.1, WORLD.y0, WORLD.x1, WORLD.y1)
 // 路点所在格一定可走（椅子、沙发座位）
 for (const p of Object.values(WP)) { const [i, j] = cell(p.x, p.y); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const k = (j + dj) * W + i + di; if (k >= 0 && k < grid.length && Math.abs(di) + Math.abs(dj) < 2) grid[k] = 0 } }
 

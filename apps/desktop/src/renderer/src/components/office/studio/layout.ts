@@ -1,6 +1,6 @@
 /**
- * 成人版办公室布局：大世界里的一栋办公楼（房间 id、路点 id 与 OFFICE-DEMO-BRIEF §4 一致），家具全部是 Kenney 等距渲染图。
- * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13，四周是院子、小路、马路和树林。
+ * 成人版办公室布局：白色工作室里的一层办公室（房间 id、路点 id 与 OFFICE-DEMO-BRIEF §4 一致），家具全部是 Kenney 等距渲染图。
+ * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13；只有室内，楼板外是留白（WORLD 只当镜头边界）。
  */
 import type { RoomId } from '@toolbox/office'
 import { meta } from './sprites'
@@ -31,7 +31,8 @@ export interface Room { id: RoomId | 'hall'; name: string; x0: number; y0: numbe
 export interface Wall { x0: number; y0: number; x1: number; y1: number; h: number; kind: 'outer' | 'glass' | 'low'; windows?: [number, number][] }
 
 export const BUILDING = { x0: 0, y0: 0, x1: 16, y1: 13 }
-export const WORLD = { x0: -10, y0: -9, x1: 30, y1: 28 }
+/** 镜头边界：楼板四周留一圈空白 */
+export const WORLD = { x0: -4, y0: -4, x1: 20, y1: 17 }
 
 export const ROOMS: Room[] = [
   { id: 'meeting', name: '会议室', x0: 0, y0: 0, x1: 7, y1: 5, floor: 'carpet', plaque: { axis: 'x', gx: 5.75, gy: 5 } },
@@ -42,7 +43,7 @@ export const ROOMS: Room[] = [
 ]
 
 /** 门洞（在这些区间里不画墙、可通行） */
-const G = { meet: [5.6, 6.8], pantry: [8.6, 9.8], gallery: [13.0, 14.2], boss: [6.0, 7.2], pg: [2.0, 3.2], front: [9.2, 10.6], side: [8.4, 9.6] } as const
+const G = { meet: [5.6, 6.8], pantry: [8.6, 9.8], gallery: [13.0, 14.2], boss: [6.0, 7.2], pg: [2.0, 3.2] } as const
 
 function segs(from: number, to: number, gaps: readonly (readonly [number, number])[]) {
   const out: [number, number][] = []
@@ -62,9 +63,9 @@ export const WALLS: Wall[] = [
   // 后墙（整高，带窗）
   ...wallsY(0, 0, 13, [], OUTER_H, 'outer', [[1.1, 2.3], [2.9, 4.1], [6.0, 7.4], [8.0, 9.4]]),
   ...wallsX(0, 0, 16, [], OUTER_H, 'outer', [[5.3, 6.6], [9.7, 11.1]]),
-  // 前墙：剖切成矮墙 + 玻璃栏，看得见屋里
-  ...wallsX(13, 0, 16, [G.front], 0.32, 'low'),
-  ...wallsY(16, 0, 13, [G.side], 0.32, 'low'),
+  // 前墙：剖切成矮墙 + 玻璃栏，看得见屋里（只有室内，不留通往外面的门）
+  ...wallsX(13, 0, 16, [], 0.32, 'low'),
+  ...wallsY(16, 0, 13, [], 0.32, 'low'),
   // 隔断：下半实墙 + 上半玻璃
   ...wallsX(5, 0, 16, [G.meet, G.pantry, G.gallery], GLASS_H, 'glass'),
   ...wallsY(5, 5, 13, [G.boss], GLASS_H, 'glass'),
@@ -213,71 +214,18 @@ put('pottedPlant_SE', 11.9, 4.4, { hit: 'plant' })
 put('speaker_NE', 15.6, 2.0)
 wp('gallery.view', 13.4, 2.4, 3)
 
-// ───── 院子（楼前）与外面的世界 ─────
-wp('yard.bench', 5.5, 15.6, 3, 0.26)
-wp('yard.tree', 3.0, 16.6, 0)
-wp('yard.patch', 12.4, 16.2, 1)
-wp('yard.lawn', 8.2, 17.6, 3)
-wp('yard.side', 18.2, 6.8, 2)
-put('benchCushion_SW', 5.1, 15.2, { tint: TINT.bench })
-putC('tree_oak_SE', 2.4, 16.4, { hit: 'tree' })
-putC('tree_default_SE', 1.0, 14.6)
-putC('tree_fat_SE', 15.0, 17.4)
-putC('tree_detailed_SE', 18.6, 3.0)
-putC('tree_simple_SE', 19.0, 11.4)
-putC('plant_bushLarge_SE', 7.0, 14.0)
-putC('plant_bush_SE', 12.0, 14.1)
-putC('plant_bushDetailed_SE', 17.1, 1.2)
-putC('flower_redA_SE', 4.0, 14.2, { block: false })
-putC('flower_yellowA_SE', 8.5, 14.1, { block: false })
-putC('flower_purpleA_SE', 16.9, 7.6, { block: false })
-putC('flower_redA_SE', 16.9, 10.4, { block: false })
-// 菜畦
-;[[11.0, 15.6], [11.6, 15.6], [12.2, 15.6], [11.0, 16.6], [11.6, 16.6], [12.2, 16.6]].forEach(([x, y], i) =>
-  putC(['crop_pumpkin_SE', 'crop_carrot_SE', 'crop_turnip_SE'][i % 3], x + 0.3, y + 0.3, { block: false, scale: 1.2 }))
-// 远处的树林（围住大世界）
-const rnd = (() => { let s = 7; return () => ((s = (s * 16807) % 2147483647) / 2147483647) })()
-const TREES = ['tree_default_SE', 'tree_oak_SE', 'tree_pineRoundA_SE', 'tree_pineTallA_SE', 'tree_fat_SE', 'tree_simple_SE']
-for (let i = 0; i < 70; i++) {
-  const side = i % 4
-  const t = rnd()
-  const x = side === 0 ? WORLD.x0 + 1 + rnd() * 4 : side === 1 ? WORLD.x1 - 1 - rnd() * 3 : WORLD.x0 + 1 + t * (WORLD.x1 - WORLD.x0 - 2)
-  const y = side === 2 ? WORLD.y0 + 1 + rnd() * 4 : side === 3 ? WORLD.y1 - 1 - rnd() * 2 : WORLD.y0 + 1 + t * (WORLD.y1 - WORLD.y0 - 2)
-  if (y > 19.8 && y < 23.4) continue // 马路
-  if (x > 22.4 && x < 25.6) continue
-  putC(TREES[Math.floor(rnd() * TREES.length)], x, y, { scale: 1.3 + rnd() * 0.5 })
-}
-;[[-3, 2], [-4.5, 9], [-2, 15.5], [20.5, 16], [27, 6], [26.5, 14.5], [6, -4], [14, -5.5]].forEach(([x, y]) => putC('rock_largeA_SE', x, y, { scale: 1.1 }))
-;[[-1.5, 5.5], [-2.5, 12], [19.6, 14.2], [21, 0.5]].forEach(([x, y]) => putC('stump_round_SE', x, y))
-
-/** 马路 / 小路（地面多边形） */
-export const ROADS = [
-  { x0: WORLD.x0, y0: 20.2, x1: WORLD.x1, y1: 23.0, kind: 'road' as const },
-  { x0: 22.8, y0: WORLD.y0, x1: 25.4, y1: WORLD.y1, kind: 'road' as const },
-  { x0: 9.4, y0: 13, x1: 10.4, y1: 20.2, kind: 'path' as const },
-  { x0: 16, y0: 8.6, x1: 22.8, y1: 9.4, kind: 'path' as const },
-  { x0: -10, y0: 19.4, x1: 22.8, y1: 20.2, kind: 'walk' as const },
-  { x0: 22.0, y0: -9, x1: 22.8, y1: 20.2, kind: 'walk' as const },
-]
-/** 远处的楼（几何体块，非素材） */
-export const BLOCKS = [
-  { x0: 26.2, y0: -6, x1: 29.5, y1: -1.5, h: 3.2, color: '#e9dccb', roof: '#c97b5a' },
-  { x0: 26.2, y0: 1, x1: 29.5, y1: 4.5, h: 2.2, color: '#f1e7d6', roof: '#8aa8c4' },
-  { x0: 26.4, y0: 24, x1: 29.6, y1: 27.5, h: 2.6, color: '#efe2cf', roof: '#9bb67c' },
-  { x0: -9.5, y0: 24, x1: -5.5, y1: 27.5, h: 1.8, color: '#f2e6d4', roof: '#c97b5a' },
-  { x0: 12, y0: 24.2, x1: 17, y1: 27.6, h: 2.4, color: '#ece0ce', roof: '#b9a1d6' },
-]
-/** 菜畦 */
-export const PATCH = { x0: 10.8, y0: 15.4, x1: 13.2, y1: 17.4 }
+// ───── 原来院子里的去处，挪进室内（路点 id 不变） ─────
+wp('yard.bench', 13.05, 3.62, 3, 0.26) // 成果墙前的长凳
+wp('yard.tree', 14.6, 12.2, 0) // 工作区角落的大盆栽旁伸懒腰
+wp('yard.patch', 6.75, 12.35, 2) // 给工作区门口的盆栽浇水
+wp('yard.lawn', 10.2, 12.25, 3) // 工作区前排的空地（庆祝）
+wp('yard.side', 6.2, 3.9, 2) // 会议室窗边打电话
 
 /** 吊灯（夜里开） */
 export const CEILING_LIGHTS: [number, number, RoomId | 'hall'][] = [
   [3.5, 2.6, 'meeting'], [9.2, 2.4, 'pantry'], [13.8, 2.4, 'gallery'], [2.5, 9, 'boss'],
   [8, 8, 'work'], [11.8, 8, 'work'], [8.8, 11.4, 'work'], [12.6, 11.4, 'work'], [15, 9, 'work'],
 ]
-/** 路灯 */
-export const STREET_LIGHTS: [number, number][] = [[2, 19.6], [10.9, 19.6], [19, 19.6], [22.2, 12], [22.2, 2], [22.2, -6]]
-
 export const roomAt = (x: number, y: number): Room | null => ROOMS.find((r) => x >= r.x0 && x < r.x1 && y >= r.y0 && y < r.y1) ?? null
 
 /** 空闲去处 */
