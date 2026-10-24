@@ -138,8 +138,8 @@ html[data-noanim] .windmill-spinning { animation: none; }
 .xp-busy::after { content: ''; position: absolute; inset: -4px; border-radius: 30px; border: 2px solid rgb(var(--c-accent)); opacity: 0.5; animation: xp-breathe 1.6s ease-in-out infinite; pointer-events: none; }
 .xp-hall { background: var(--pop-bg); backdrop-filter: blur(40px) saturate(180%); box-shadow: inset 0 0 0 1px var(--card-ring), 0 40px 80px -30px rgba(10, 10, 40, 0.45); }
 [data-reduce-transparency] .xp-hall, [data-theme='graphite'] .xp-hall { backdrop-filter: none; }
-.xp-composer { background: var(--card-bg); box-shadow: inset 0 0 0 1px var(--card-ring), 0 10px 30px -14px rgba(20, 20, 60, 0.3); transition: box-shadow 0.2s; }
-.xp-composer:focus-within { box-shadow: inset 0 0 0 1px var(--card-ring), 0 0 0 4px rgb(var(--c-accent) / 0.22), 0 10px 30px -14px rgba(20, 20, 60, 0.3); }
+.xp-composer { background: var(--bg-card); box-shadow: 0 0 0 1px var(--line-input), var(--shadow-raise); transition: box-shadow 0.2s; }
+.xp-composer:focus-within { box-shadow: 0 0 0 1px var(--line-input), 0 0 0 4px var(--ring-focus), var(--shadow-raise); }
 .xp-work::before { content: ''; position: absolute; inset: -4px; border-radius: 9999px; border: 2px solid transparent; border-top-color: var(--c); border-right-color: var(--c); animation: xp-spin 0.9s linear infinite; }
 .xp-sense { transform: translateY(-4px) scale(1.06); box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 30%, transparent), 0 8px 22px -4px var(--c); }
 .xp-on { box-shadow: 0 0 0 2px var(--pop-bg), 0 0 0 4px var(--c); }
