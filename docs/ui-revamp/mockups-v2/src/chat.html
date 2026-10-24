@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>Hela · 对话页（v2 示例）</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="shell.css">
+<style>
+.main { flex: 1; display: flex; min-width: 0; }
+.thread { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
+.thead { height: 62px; flex: none; padding: 0 20px 0 28px; display: flex; align-items: center; gap: 12px; border-bottom: 1px solid var(--line); background: var(--bg-app); }
+.thead h2 { font-size: 15px; font-weight: 600; letter-spacing: -.005em; line-height: 1.3; }
+.thead .meta { margin-top: 3px; display: flex; align-items: center; gap: 7px; font-size: var(--fs-meta); color: var(--ink-3); }
+.thead .acts { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.flow { width: 720px; margin: 0 auto; padding-top: 26px; }
+
+.u { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.bubble { max-width: 640px; padding: 11px 16px; border-radius: 14px 14px 6px 14px; background: var(--bg-sunken); box-shadow: inset 0 0 0 1px var(--line); color: var(--ink); line-height: 1.65; }
+.att { height: 34px; padding: 0 12px 0 5px; border-radius: 10px; background: var(--bg-card); box-shadow: var(--shadow-xs), 0 0 0 1px var(--line); display: flex; align-items: center; gap: 8px; font-size: var(--fs-meta); color: var(--ink-2); }
+.att .thumb { width: 24px; height: 24px; border-radius: 6px; }
+.msg { margin-top: 24px; display: flex; gap: 12px; }
+.msg > .avatar { width: 32px; height: 32px; }
+.msg .body { flex: 1; min-width: 0; padding-top: 1px; }
+.msg .nm { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-small); font-weight: 600; line-height: 1.4; }
+.msg .nm span { font-size: var(--fs-micro); color: var(--ink-3); font-weight: 400; }
+.msg .tx { margin-top: 3px; color: var(--ink); }
+
+.task { margin-top: 12px; overflow: hidden; }
+.task .hd { height: 44px; padding: 0 16px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); font-weight: 600; border-bottom: 1px solid var(--line); }
+.task .hd .ok { margin-left: auto; display: flex; align-items: center; gap: 5px; font-weight: 400; font-size: var(--fs-meta); color: var(--ink-3); }
+.task .row { height: 38px; padding: 0 16px; display: flex; align-items: center; gap: 12px; font-size: var(--fs-small); color: var(--ink-2); }
+.task .row + .row { border-top: 1px solid #F0F0EC; }
+.n { width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--line-strong); font-size: 10.5px; color: var(--ink-3); display: grid; place-items: center; flex: none; }
+.task .who { margin-left: auto; width: 96px; display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--ink-2); }
+.task .c { width: 52px; text-align: right; font-size: var(--fs-meta); color: var(--ink-2); }
+.task .ft { height: 42px; padding: 0 16px; display: flex; align-items: center; gap: 8px; background: var(--bg-sunken); border-top: 1px solid var(--line); font-size: var(--fs-small); }
+.task .ft .r { margin-left: auto; font-size: var(--fs-meta); color: var(--ink-3); }
+.shots { margin-top: 12px; display: flex; gap: 10px; }
+.shots .thumb { width: 124px; height: 124px; border-radius: var(--r-md); box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
+.gen { flex-direction: column; gap: 8px; color: var(--ink-3); font-size: var(--fs-meta); background: var(--bg-card) !important; }
+.gen .mk { width: 22px; height: 22px; color: var(--ink-4); transform: rotate(24deg); }
+.gen .bar { width: 64px; height: 3px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; }
+.gen .bar i { display: block; width: 60%; height: 100%; background: var(--ink-3); border-radius: 3px; }
+.note { margin-top: 14px; display: flex; align-items: center; gap: 6px; font-size: var(--fs-meta); color: var(--ink-3); }
+
+.dock { position: absolute; left: 0; right: 0; bottom: 0; padding: 30px 0 22px; background: linear-gradient(rgba(250,250,248,0), var(--bg-app) 40%); }
+.composer { width: 720px; margin: 0 auto; height: 56px; border-radius: var(--r-lg); background: var(--bg-card); box-shadow: var(--shadow-md), 0 0 0 1px var(--line-strong); display: flex; align-items: center; gap: 4px; padding: 0 10px 0 20px; color: var(--ink-4); }
+.composer .ph { flex: 1; }
+
+/* 右侧执行栏 */
+.rail { width: var(--rail-w); flex: none; background: var(--bg-sidebar); border-left: 1px solid var(--line); padding: 48px 20px 20px; display: flex; flex-direction: column; }
+.rh { display: flex; align-items: center; gap: 8px; height: 28px; }
+.rh h3 { font-size: 15px; font-weight: 600; }
+.rh .m { margin-left: auto; font-size: var(--fs-meta); color: var(--ink-3); }
+.panel { background: var(--bg-card); border-radius: var(--r-lg); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); }
+.cost { margin-top: 12px; padding: 16px 18px 14px; }
+.cost .big { display: flex; align-items: baseline; gap: 6px; }
+.cost .big b { font-size: var(--fs-num); font-weight: 500; letter-spacing: -.02em; line-height: 1.1; }
+.cost .big span { font-size: var(--fs-meta); color: var(--ink-3); }
+.meter { margin-top: 12px; height: 4px; border-radius: 4px; background: var(--bg-hover); position: relative; overflow: hidden; }
+.meter i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--ink); }
+.meter em { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(90deg, #CFCFCA 0 3px, transparent 3px 5px); }
+.cost .sub { margin-top: 9px; display: flex; justify-content: space-between; font-size: var(--fs-micro); color: var(--ink-3); }
+
+.steps { margin-top: 20px; position: relative; }
+.step { display: flex; gap: 12px; position: relative; padding-bottom: 16px; }
+.step::before { content: ''; position: absolute; left: 9.5px; top: 22px; bottom: 2px; width: 1px; background: var(--line-strong); }
+.step:last-child::before { display: none; }
+.si { width: 20px; height: 20px; border-radius: 50%; flex: none; display: grid; place-items: center; position: relative; z-index: 1; background: var(--bg-sidebar); }
+.si.done { background: var(--ink); color: #fff; } .si.done .ic { width: 12px; height: 12px; stroke-width: 2.2; }
+.si.run { box-shadow: inset 0 0 0 1.5px var(--ink); } .si.run svg { width: 13px; height: 13px; color: var(--ink); transform: rotate(30deg); }
+.si.wait { box-shadow: inset 0 0 0 1.5px var(--ink); } .si.wait::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--dot-wait); }
+.si.todo { box-shadow: inset 0 0 0 1px var(--line-strong); background: var(--bg-card); }
+.step .t { font-size: var(--fs-small); font-weight: 500; line-height: 20px; }
+.step .t.dim { color: var(--ink-3); font-weight: 400; }
+.step .d { font-size: var(--fs-micro); color: var(--ink-3); margin-top: 1px; }
+.step .mini { margin-top: 7px; width: 132px; height: 3px; border-radius: 3px; background: var(--bg-hover); overflow: hidden; } .step .mini i { display: block; width: 66%; height: 100%; background: var(--ink); }
+.step .avatar { margin-left: auto; width: 24px; height: 24px; }
+
+.sh { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: var(--fs-small); font-weight: 600; }
+.sh .count { background: var(--ink); color: #fff; }
+.sh a { margin-left: auto; font-weight: 400; font-size: var(--fs-meta); color: var(--ink-3); display: flex; align-items: center; gap: 4px; }
+.approve { margin-top: 10px; padding: 14px 16px; box-shadow: var(--shadow-md), 0 0 0 1px var(--ink); }
+.approve .q { font-size: var(--fs-small); font-weight: 500; }
+.approve .li { margin-top: 10px; border-radius: var(--r-sm); background: var(--bg-sunken); padding: 4px 10px; }
+.approve .li div { height: 28px; display: flex; align-items: center; font-size: var(--fs-meta); color: var(--ink-2); }
+.approve .li div span { margin-left: auto; color: var(--ink); font-weight: 500; }
+.approve .btns { margin-top: 12px; display: flex; gap: 8px; align-items: center; }
+.approve .hint { margin-top: 10px; font-size: var(--fs-micro); color: var(--ink-3); }
+.outs { margin-top: 10px; display: flex; gap: 8px; }
+.outs .thumb { width: 60px; height: 60px; box-shadow: 0 0 0 1px var(--line), var(--shadow-xs); }
+</style></head>
+<body class="page-chat"><!--@sprite-->
+<div class="window">
+  <div class="winctl">
+    <span class="b"><svg class="ic" style="width:15px;height:15px;stroke-width:1.5"><use href="#i-bell"/></svg></span><span class="sep"></span>
+    <span class="b"><svg viewBox="0 0 10 10"><path d="M0 5h10"/></svg></span>
+    <span class="b"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9" rx="1.8"/></svg></span>
+    <span class="b"><svg viewBox="0 0 10 10"><path d="M.5.5l9 9M9.5.5l-9 9"/></svg></span>
+  </div>
+  <!--@include sidebar.html-->
+  <main class="main">
+    <section class="thread">
+      <header class="thead">
+        <div><h2>618 主图一套</h2>
+          <div class="meta"><span class="stack"><span class="avatar" style="width:18px;height:18px"><svg><use href="#m-guan"/></svg></span><span class="avatar" style="width:18px;height:18px"><svg><use href="#m-ya"/></svg></span></span>仓仓 · 小雅 参与 · 今天 20:14</div></div>
+        <div class="acts"><span class="btn ghost">在办公室看<svg class="ic s14"><use href="#i-right"/></svg></span><span class="iconbtn"><svg class="ic"><use href="#i-more"/></svg></span></div>
+      </header>
+      <div class="flow">
+        <div class="u">
+          <div class="bubble">给新品扫地机做一套 618 主图：3 张白底主图 + 2 张居家场景图，突出超薄、大吸力。</div>
+          <div class="att"><span class="thumb white"><svg class="vac"><use href="#vac"/></svg></span>扫地机-正面.png<span style="color:var(--ink-4)">· 2.4 MB</span></div>
+        </div>
+        <div class="msg"><span class="avatar"><svg><use href="#m-guan"/></svg></span><div class="body">
+          <div class="nm">仓仓<span>管家</span></div>
+          <div class="tx">收到。我拆成 4 步交给小雅，预计约 36 积分、3 分钟左右。</div>
+          <div class="card task">
+            <div class="hd"><svg class="ic s14"><use href="#i-list"/></svg>任务卡 · 618 主图一套<span class="ok"><svg class="ic s12"><use href="#i-check"/></svg>你已确认 20:15</span></div>
+            <div class="row"><span class="n">1</span>拆解需求，定卖点和构图<span class="who"><span class="avatar" style="width:20px;height:20px"><svg><use href="#m-guan"/></svg></span>仓仓</span><span class="c num">0</span></div>
+            <div class="row"><span class="n">2</span>白底主图 ×3<span class="who"><span class="avatar" style="width:20px;height:20px"><svg><use href="#m-ya"/></svg></span>小雅</span><span class="c num">约 18</span></div>
+            <div class="row"><span class="n">3</span>居家场景图 ×2<span class="who"><span class="avatar" style="width:20px;height:20px"><svg><use href="#m-ya"/></svg></span>小雅</span><span class="c num">约 12</span></div>
+            <div class="row"><span class="n">4</span>4K 放大 + 存入素材库<span class="who"><span class="avatar" style="width:20px;height:20px"><svg><use href="#m-ya"/></svg></span>小雅</span><span class="c num">约 6</span></div>
+            <div class="ft">合计<b class="num" style="font-weight:600">约 36 积分</b><span class="r num">余额 1,000 · 以实际扣费为准</span></div>
+          </div>
+        </div></div>
+        <div class="msg"><span class="avatar"><svg><use href="#m-ya"/></svg></span><div class="body">
+          <div class="nm">小雅<span>视觉设计师</span></div>
+          <div class="tx">白底主图出好 2 张了，第 3 张在做。</div>
+          <div class="shots">
+            <span class="thumb white"><svg class="vac"><use href="#vac"/></svg></span>
+            <span class="thumb white"><svg class="vac" style="transform:rotate(-8deg)"><use href="#vac"/></svg></span>
+            <span class="thumb gen"><svg class="mk"><use href="#mark"/></svg>生成中<span class="bar"><i></i></span></span>
+          </div>
+          <div class="note"><svg class="ic s14"><use href="#i-info"/></svg>场景图和 4K 放大要扣积分，已合成 1 次确认，放在右侧</div>
+        </div></div>
+      </div>
+      <div class="dock"><div class="composer"><span class="ph">继续说，或 @ 某位成员</span>
+        <span class="iconbtn"><svg class="ic"><use href="#i-clip"/></svg></span><span class="iconbtn"><svg class="ic"><use href="#i-at"/></svg></span>
+        <span class="send" style="margin-left:4px"><svg class="ic"><use href="#i-up"/></svg></span></div></div>
+    </section>
+
+    <aside class="rail">
+      <div class="rh"><h3>执行</h3><span class="m num">2 / 4 步</span><span class="iconbtn" style="width:26px;height:26px;margin-right:-6px"><svg class="ic s14"><use href="#i-panel"/></svg></span></div>
+      <div class="panel cost">
+        <div class="big"><b class="num">18</b><span class="num">/ 预估 36 积分</span></div>
+        <div class="meter"><i style="width:50%"></i><em style="left:50%;width:50%"></em></div>
+        <div class="sub"><span>已用 · 4 次云端调用</span><span>本地 0 次</span></div>
+      </div>
+      <div class="steps">
+        <div class="step"><span class="si done"><svg class="ic"><use href="#i-check"/></svg></span><div><div class="t">拆解需求</div><div class="d num">仓仓 · 0 积分 · 12 秒</div></div><span class="avatar"><svg><use href="#m-guan"/></svg></span></div>
+        <div class="step"><span class="si run"><svg><use href="#mark"/></svg></span><div><div class="t">白底主图 ×3</div><div class="d num">小雅 · 已用 18 积分 · 2/3</div><div class="mini"><i></i></div></div><span class="avatar"><svg><use href="#m-ya"/></svg></span></div>
+        <div class="step"><span class="si wait"></span><div><div class="t">居家场景图 ×2</div><div class="d num">小雅 · 约 12 积分 · 等你确认</div></div><span class="avatar"><svg><use href="#m-ya"/></svg></span></div>
+        <div class="step"><span class="si todo"></span><div><div class="t dim">4K 放大 + 存入素材库</div><div class="d num">小雅 · 约 6 积分</div></div><span class="avatar" style="opacity:.55"><svg><use href="#m-ya"/></svg></span></div>
+      </div>
+      <div class="sh">需要你确认<span class="count">2</span></div>
+      <div class="panel approve">
+        <div class="q">本任务还需 2 次扣积分，合并确认</div>
+        <div class="li"><div>生成居家场景图 ×2<span class="num">约 12</span></div><div>白底主图 4K 放大 ×3<span class="num">约 6</span></div></div>
+        <div class="btns"><span class="btn primary">本任务都批准</span><span class="btn ghost">逐项看</span><span class="btn text">拒绝</span></div>
+        <div class="hint">批准后本任务同类操作不再询问</div>
+      </div>
+      <div class="sh" style="margin-top:22px">产出<span class="mono num" style="font-weight:400">2</span><a>素材库<svg class="ic s12"><use href="#i-right"/></svg></a></div>
+      <div class="outs"><span class="thumb white"><svg class="vac"><use href="#vac"/></svg></span><span class="thumb white"><svg class="vac" style="transform:rotate(-8deg)"><use href="#vac"/></svg></span></div>
+    </aside>
+  </main>
+</div>
+</body></html>
