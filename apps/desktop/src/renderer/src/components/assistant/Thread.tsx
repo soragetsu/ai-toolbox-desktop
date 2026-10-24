@@ -35,8 +35,7 @@ export function Thread({ items, experts, working, onOpenImage, onForward }: Prop
             return (
               <motion.div key={it.id} {...anim} className="flex max-w-[80%] select-text flex-wrap items-center gap-x-1.5 gap-y-1 self-end rounded-[22px] rounded-br-md bg-fg/[0.09] px-4 py-2.5 leading-relaxed text-ink">
                 {it.mentions.map((id) => (
-                  <span key={id} className="inline-flex h-[26px] items-center gap-1 rounded-[13px] pl-[3px] pr-2.5 text-[12.5px] font-semibold"
-                    style={{ background: `color-mix(in srgb, ${byId(id)?.color ?? '#888'} 18%, transparent)` }}>
+                  <span key={id} className="inline-flex h-[26px] items-center gap-1 rounded-[13px] bg-[var(--bg-hover)] pl-[3px] pr-2.5 text-[12.5px] font-semibold">
                     <Avatar expert={byId(id)} size={20} />{byId(id)?.name ?? id}
                   </span>
                 ))}

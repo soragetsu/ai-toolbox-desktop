@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, MotionConfig, PresenceContext, motion } from 'framer-motion'
 import { TitleBar } from './components/TitleBar'
 import { Sidebar, type PageId } from './components/Sidebar'
@@ -22,13 +22,13 @@ import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
 
-const PAGES: Record<Exclude<PageId, 'home'>, () => JSX.Element | null> = {
+const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> = {
   image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
   office: OfficePage,
 }
 /** 需要铺满一屏的页面（内部自行处理滚动） */
-const FILL: Partial<Record<PageId, true>> = { home: true, image: true, office: true }
-const PAGE_IDS: PageId[] = ['home', 'image', 'video', 'editor', 'service', 'leads', 'settings', 'office']
+const FILL: Partial<Record<PageId, true>> = { home: true, chat: true, image: true, office: true }
+const PAGE_IDS: PageId[] = ['home', 'chat', 'image', 'video', 'editor', 'service', 'leads', 'settings', 'office']
 
 /** 页面路由同步到 location.hash（#/image），便于刷新保持页面、截图时直达指定页面 */
 const pageFromHash = (): PageId => {
@@ -39,6 +39,10 @@ const pageFromHash = (): PageId => {
 /** #/float/*：悬浮小窗（抖音工作台旁的助手面板），透明窗口，不带侧栏与登录页 */
 const FLOAT = /^#\/?float\//.test(location.hash)
 if (FLOAT) document.documentElement.setAttribute('data-float', '')
+// 旧截图与演示入口 ?experts 仍可用，但统一落到普通对话页。
+if (!FLOAT && new URLSearchParams(location.search).has('experts')) {
+  history.replaceState(null, '', `${location.pathname}${location.search}#/chat`)
+}
 
 export default function App() {
   if (FLOAT) {
@@ -88,8 +92,6 @@ function Shell() {
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
     setPage(p)
   }
-  // 任务 A 保留旧专家大厅作为可用对话入口；任务 B 再迁移为独立对话页。
-  const [hallOpen, setHallOpen] = useState(() => new URLSearchParams(location.search).has('experts'))
   const [draft, setDraft] = useState('')
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
@@ -97,32 +99,31 @@ function Shell() {
   const working = useMemo(() => workingExperts(threads), [threads])
   const anyBusy = Object.values(busy).some(Boolean)
   const recentChats = useMemo(() => (threads.group ?? []).filter((x) => x.kind === 'user').slice(-2).reverse().map((x) => x.kind === 'user' ? x.text : ''), [threads.group])
-  const hubRef = useRef<HTMLButtonElement>(null)
-  const Page = page === 'home' ? null : PAGES[page]
+  const Page = page === 'home' || page === 'chat' ? null : PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go }}>
       <motion.div className="glass-win relative z-[1] flex h-full" initial={false}>
-        <Sidebar current={page} onChange={(p, query) => { setHallOpen(false); go(p, query) }} busy={anyBusy} recentChats={recentChats}
-          hubRef={hubRef} onExperts={() => setHallOpen((v) => !v)} />
-        <motion.div className="flex min-w-0 flex-1 flex-col" initial={false} animate={{ scale: hallOpen ? 0.98 : 1 }}
-          transition={{ duration: 0.5, ease: EASE }} style={{ pointerEvents: hallOpen ? 'none' : undefined }} aria-hidden={hallOpen || undefined}>
+        <Sidebar current={page} onChange={go} busy={anyBusy} recentChats={recentChats} onChat={() => go('chat')} />
+        <div className="flex min-w-0 flex-1 flex-col">
           <TitleBar />
           <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3" data-testid="page-scroll">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={page} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.15, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
                 <PresenceContext.Provider value={null}>
-                  {page === 'home'
-                    ? <HomePage busy={anyBusy} onExperts={() => setHallOpen(true)} onDraft={(text) => { setDraft(text); setHallOpen(true) }} />
-                    : Page && <Page />}
+                  {page === 'home' ? (
+                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(text) => { setDraft(text); go('chat') }} />
+                  ) : page === 'chat' ? (
+                    <ExpertHall experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
+                      threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
+                      draft={draft} onDraftConsumed={() => setDraft('')} />
+                  ) : Page && <Page />}
                 </PresenceContext.Provider>
               </motion.div>
             </AnimatePresence>
           </main>
-        </motion.div>
+        </div>
       </motion.div>
-      <ExpertHall open={hallOpen} onOpenChange={setHallOpen} origin={hubRef} experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
-        threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset} draft={draft} onDraftConsumed={() => setDraft('')} />
     </NavCtx.Provider>
   )
 }

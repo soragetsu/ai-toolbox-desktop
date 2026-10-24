@@ -104,8 +104,7 @@ export const Composer = forwardRef<ComposerHandle, {
           const e = byId(id)
           return (
             <motion.span key={id} initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 520, damping: 26 }}
-              className="inline-flex h-[26px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[13px] pl-[3px] pr-2.5 text-[12.5px] font-semibold text-ink"
-              style={{ background: `color-mix(in srgb, ${e?.color ?? '#888'} 18%, transparent)` }}>
+              className="inline-flex h-[26px] shrink-0 items-center gap-1 whitespace-nowrap rounded-[13px] bg-[var(--bg-sunken)] pl-[3px] pr-2.5 text-[12.5px] font-semibold text-ink">
               <Avatar expert={e} size={20} />{e?.name ?? id}
             </motion.span>
           )

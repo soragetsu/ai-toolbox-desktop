@@ -13,7 +13,7 @@ import { useAccount } from '../lib/account'
 import { useOffice } from './office/shared/useOffice'
 import type { Asset } from '../../../preload'
 
-export type PageId = 'home' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings' | 'office'
+export type PageId = 'home' | 'chat' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings' | 'office'
 type Item = { id: PageId; label: string; icon: LucideIcon }
 
 const TOOLS: Item[] = [
@@ -37,13 +37,12 @@ function useNewLeads() {
   return n
 }
 
-export function Sidebar({ current, onChange, onExperts, busy, recentChats, hubRef }: {
+export function Sidebar({ current, onChange, onChat, busy, recentChats }: {
   current: PageId
   onChange(p: PageId, query?: string): void
-  onExperts(): void
+  onChat(): void
   busy: boolean
   recentChats: string[]
-  hubRef: React.RefObject<HTMLButtonElement>
 }) {
   const leads = useNewLeads()
   const { state } = useOffice()
@@ -73,7 +72,7 @@ export function Sidebar({ current, onChange, onExperts, busy, recentChats, hubRe
       </button>
       <div className="mt-3 min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2">
         <div className="flex flex-col gap-0.5">
-          <SideItem buttonRef={hubRef} label="新建任务" icon={SquarePen} active={current === 'home'} onClick={newTask} testId="new-task" />
+          <SideItem label="新建任务" icon={SquarePen} active={current === 'home'} onClick={newTask} testId="new-task" />
           <SideItem label="素材库" icon={LayoutGrid} onClick={() => onChange('image', 'view=library')} />
           <button onClick={() => setAutoOpen((v) => !v)} aria-expanded={autoOpen} className="flex h-9 items-center gap-2.5 rounded-[10px] px-3 text-[14px] text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)]">
             <Clock3 size={16} strokeWidth={1.6} className="text-[var(--ink-3)]" /><span>自动任务</span>
@@ -94,7 +93,7 @@ export function Sidebar({ current, onChange, onExperts, busy, recentChats, hubRe
           trailing={activeTask ? <span className="ml-auto max-w-[72px] truncate text-[12px] text-[var(--ink-3)]">任务进行中</span> : undefined} />
         <SectionTitle>最近</SectionTitle>
         <div className="flex flex-col gap-0.5">
-          {recentChats.slice(0, 2).map((title, i) => <RecentItem key={`chat-${i}`} title={title} dot="idle" onClick={onExperts} />)}
+          {recentChats.slice(0, 2).map((title, i) => <RecentItem key={`chat-${i}`} title={title} dot="idle" onClick={onChat} />)}
           {tasks.map((task) => <RecentItem key={task.id} title={task.title} dot={task.status === 'done' ? 'ok' : task.status === 'waiting_approval' ? 'wait' : ['canceled', 'failed'].includes(task.status) ? 'idle' : 'run'} onClick={() => onChange('office', `open=${encodeURIComponent(task.id)}`)} />)}
           {!recentChats.length && !tasks.length && <div className="px-3 py-2 text-[12px] text-[var(--ink-3)]">暂无最近任务</div>}
         </div>
@@ -103,7 +102,7 @@ export function Sidebar({ current, onChange, onExperts, busy, recentChats, hubRe
         <div className="min-w-0 flex-1"><AccountBadge /></div>
         <button onClick={() => onChange('settings')} aria-label="设置" title="设置" className={clsx('grid h-9 w-9 shrink-0 place-items-center rounded-[10px] text-[var(--ink-3)] transition hover:bg-[var(--bg-hover)] hover:text-ink', current === 'settings' && 'bg-[var(--bg-card)] text-ink shadow-[var(--shadow-item)]')}><Settings size={17} strokeWidth={1.6} /></button>
       </div>
-      <AnimatePresence>{searchOpen && <SearchPalette tasks={tasks} chats={recentChats} onClose={() => setSearchOpen(false)} onGo={(p, q) => { setSearchOpen(false); onChange(p, q) }} onChat={() => { setSearchOpen(false); onExperts() }} />}</AnimatePresence>
+      <AnimatePresence>{searchOpen && <SearchPalette tasks={tasks} chats={recentChats} onClose={() => setSearchOpen(false)} onGo={(p, q) => { setSearchOpen(false); onChange(p, q) }} onChat={() => { setSearchOpen(false); onChat() }} />}</AnimatePresence>
     </nav>
   )
 }
