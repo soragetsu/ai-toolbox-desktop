@@ -23,10 +23,11 @@ export const Composer = forwardRef<ComposerHandle, {
   busy?: boolean
   mention?: boolean
   placeholder?: string
+  initialText?: string
   onSend(text: string, mentions: string[]): void
   onSense?(ids: string[]): void
-}>(function Composer({ experts, busy, mention = true, placeholder, onSend, onSense }, ref) {
-  const [text, setText] = useState('')
+}>(function Composer({ experts, busy, mention = true, placeholder, initialText = '', onSend, onSense }, ref) {
+  const [text, setText] = useState(initialText)
   const [chips, setChips] = useState<string[]>([])
   const [pk, setPk] = useState<{ q: string; act: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)

@@ -22,17 +22,18 @@ import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
 
-const PAGES: Record<PageId, () => JSX.Element | null> = {
-  home: HomePage, image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
+const PAGES: Record<Exclude<PageId, 'home'>, () => JSX.Element | null> = {
+  image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
   office: OfficePage,
 }
-/** 需要铺满一屏的 bento 页面（内部自行处理滚动） */
+/** 需要铺满一屏的页面（内部自行处理滚动） */
 const FILL: Partial<Record<PageId, true>> = { home: true, image: true, office: true }
+const PAGE_IDS: PageId[] = ['home', 'image', 'video', 'editor', 'service', 'leads', 'settings', 'office']
 
 /** 页面路由同步到 location.hash（#/image），便于刷新保持页面、截图时直达指定页面 */
 const pageFromHash = (): PageId => {
   const id = location.hash.replace(/^#\/?/, '').split('?')[0] as PageId
-  return id in PAGES ? id : 'home'
+  return PAGE_IDS.includes(id) ? id : 'home'
 }
 
 /** #/float/*：悬浮小窗（抖音工作台旁的助手面板），透明窗口，不带侧栏与登录页 */
@@ -87,54 +88,41 @@ function Shell() {
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
     setPage(p)
   }
-  // 专家团：大厅开关、会话状态与侧栏入口卡共用同一份；浏览器预览 ?experts 时默认展开
+  // 任务 A 保留旧专家大厅作为可用对话入口；任务 B 再迁移为独立对话页。
   const [hallOpen, setHallOpen] = useState(() => new URLSearchParams(location.search).has('experts'))
+  const [draft, setDraft] = useState('')
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
   const { threads, busy, send, forward, reset } = useThreads(host)
   const working = useMemo(() => workingExperts(threads), [threads])
   const anyBusy = Object.values(busy).some(Boolean)
+  const recentChats = useMemo(() => (threads.group ?? []).filter((x) => x.kind === 'user').slice(-2).reverse().map((x) => x.kind === 'user' ? x.text : ''), [threads.group])
   const hubRef = useRef<HTMLButtonElement>(null)
-  // 大厅关着时专家跑完一轮，入口卡记一个未读；打开大厅即清零
-  const [unread, setUnread] = useState(0)
-  const wasBusy = useRef(false)
-  useEffect(() => {
-    if (anyBusy) { wasBusy.current = true; return }
-    if (wasBusy.current && !hallOpen) setUnread((n) => n + 1)
-    wasBusy.current = false
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [anyBusy])
-  useEffect(() => { if (hallOpen) setUnread(0) }, [hallOpen])
-  const Page = PAGES[page]
+  const Page = page === 'home' ? null : PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go }}>
-      {/* 最外层铺满窗口、不画圆角 / 外边距：Win11 由系统 DWM 提供窗口圆角与阴影，最大化时自动直角 */}
       <motion.div className="glass-win relative z-[1] flex h-full" initial={false}>
-        {/* 侧栏始终可见：大厅只盖住右侧主区域，入口卡就是大厅的展开起点 */}
-        <Sidebar current={page} onChange={(p) => { setHallOpen(false); go(p) }} experts={experts} working={working} busy={anyBusy} unread={unread}
+        <Sidebar current={page} onChange={(p, query) => { setHallOpen(false); go(p, query) }} busy={anyBusy} recentChats={recentChats}
           hubRef={hubRef} onExperts={() => setHallOpen((v) => !v)} />
-        {/* 大厅展开时主区域略缩小（模糊变暗由大厅的遮罩层负责，不在这里加 filter，否则子元素毛玻璃会失效） */}
-        <motion.div className="flex min-w-0 flex-1 gap-3 p-3" initial={false} animate={{ scale: hallOpen ? 0.98 : 1 }}
+        <motion.div className="flex min-w-0 flex-1 flex-col" initial={false} animate={{ scale: hallOpen ? 0.98 : 1 }}
           transition={{ duration: 0.5, ease: EASE }} style={{ pointerEvents: hallOpen ? 'none' : undefined }} aria-hidden={hallOpen || undefined}>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <TitleBar />
-            <main className="relative mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-hidden" data-testid="page-scroll">
-              {/* initial={false}：首屏不做页面级淡入，动画不执行时内容也可见；页面切换时淡入上移 */}
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div key={page} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.28, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
-                  {/* 重置 presence 上下文：首屏卡片仍可依次浮入（无头 / ?noanim / 减少动态效果时由 configureMotion 跳过动画） */}
-                  <PresenceContext.Provider value={null}>
-                    <Page />
-                  </PresenceContext.Provider>
-                </motion.div>
-              </AnimatePresence>
-            </main>
-          </div>
+          <TitleBar />
+          <main className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3" data-testid="page-scroll">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div key={page} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.15, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
+                <PresenceContext.Provider value={null}>
+                  {page === 'home'
+                    ? <HomePage busy={anyBusy} onExperts={() => setHallOpen(true)} onDraft={(text) => { setDraft(text); setHallOpen(true) }} />
+                    : Page && <Page />}
+                </PresenceContext.Provider>
+              </motion.div>
+            </AnimatePresence>
+          </main>
         </motion.div>
       </motion.div>
       <ExpertHall open={hallOpen} onOpenChange={setHallOpen} origin={hubRef} experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
-        threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset} />
+        threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset} draft={draft} onDraftConsumed={() => setDraft('')} />
     </NavCtx.Provider>
   )
 }
