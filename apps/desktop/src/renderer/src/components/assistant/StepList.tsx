@@ -23,7 +23,7 @@ export function StepList({ steps }: { steps: Step[] }) {
         const sub = step.status === 'waiting_approval' ? '等你确认'
           : step.status === 'running' ? `${nameOf(step.expert)}${step.note ? ` · ${step.note}` : ` · ${Math.round(step.progress)}%`}`
             : step.status === 'failed' ? (step.error || '失败')
-              : step.status === 'pending' ? '' : nameOf(step.expert)
+              : step.status === 'pending' ? '' : step.status === 'skipped' ? '已跳过' : step.status === 'canceled' ? '已取消' : nameOf(step.expert)
         return (
           <li key={step.id} data-step-id={step.id} data-step-status={step.status}
             className="relative flex gap-3.5 pb-4 last:pb-1 before:absolute before:bottom-1 before:left-[10.5px] before:top-[26px] before:w-px before:bg-[var(--divider)] last:before:hidden">

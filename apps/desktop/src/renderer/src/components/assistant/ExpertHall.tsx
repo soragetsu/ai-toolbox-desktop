@@ -148,7 +148,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   useEffect(() => {
     const element = body.current
     if (element && stick.current) element.scrollTop = element.scrollHeight
-  }, [group])
+  }, [group, execution])
 
   const atExpert = (id: string) => {
     setCard(null); setDm(null)
