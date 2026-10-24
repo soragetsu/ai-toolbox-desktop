@@ -169,17 +169,8 @@ export function Notice({ tone = 'info', children, className, icon = true }: { to
   )
 }
 
-/** 空状态 */
-export function EmptyState({ icon, title, desc, action, className }: { icon?: ReactNode; title: ReactNode; desc?: ReactNode; action?: ReactNode; className?: string }) {
-  return (
-    <div className={clsx('flex flex-col items-center justify-center gap-2 rounded-[18px] px-6 py-10 text-center', className)} style={{ background: 'var(--fill)' }}>
-      {icon && <div className="mb-1 grid h-11 w-11 place-items-center rounded-full bg-fg/[0.06] text-sub">{icon}</div>}
-      <div className="text-[13px] font-semibold text-ink-2">{title}</div>
-      {desc && <div className="max-w-[320px] text-xs leading-5 text-sub">{desc}</div>}
-      {action && <div className="mt-2">{action}</div>}
-    </div>
-  )
-}
+/** 空状态：统一为带仓仓的 EmptyState（components/ui/EmptyState.tsx） */
+export { EmptyState } from './ui/EmptyState'
 
 /** 数字滚动：从 0 计数到目标值，约 1.1s easeOut；小数部分用浅灰 */
 export function CountUp({ value, decimals = 0, suffix, className, duration = 1.1 }: { value: number; decimals?: number; suffix?: ReactNode; className?: string; duration?: number }) {
@@ -204,7 +195,7 @@ export function ChoiceCard({ on, icon, title, badge, desc, onClick, className }:
       className={clsx('relative w-full rounded-[18px] p-4 pr-10 text-left transition-shadow duration-200', on ? 'bg-accent/[0.08] shadow-[0_0_0_2px_rgb(var(--c-accent))]' : 'bg-fill hover:shadow-[0_0_0_1px_var(--line)]', className)}>
       <div className={clsx('flex items-center gap-2 text-[13px] font-semibold text-ink', on ? '[&>svg]:text-accent' : '[&>svg]:text-sub')}>{icon}{title}{badge}</div>
       {desc && <p className="mt-2 text-xs leading-relaxed text-sub">{desc}</p>}
-      {on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING} className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-accent text-[#fff]"><Check size={12} /></motion.span>}
+      {on && <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={SPRING} className="absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-accent text-on-primary"><Check size={12} /></motion.span>}
     </motion.button>
   )
 }

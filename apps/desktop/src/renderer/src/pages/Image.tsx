@@ -275,7 +275,7 @@ export function ImagePage() {
             {view === 'batch' ? (
               <motion.div key="batch" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="h-full">
                 {!batch ? (
-                  <EmptyState className="h-full" icon={<Wand2 size={22} />} title="还没有本次生成" desc="在左侧写下画面描述，点「生成」后结果会出现在这里" />
+                  <EmptyState className="h-full" size="page" title="写好描述，点生成" desc="在左侧写下画面描述，生成的图片会出现在这里" />
                 ) : (
                   <motion.div variants={stagger(0, 0.06)} initial="hidden" animate="show" className="grid h-full gap-3"
                     style={{ gridTemplateColumns: `repeat(${cols(batch.n)}, minmax(0,1fr))`, gridAutoRows: 'minmax(0,1fr)' }}>
@@ -304,7 +304,7 @@ export function ImagePage() {
             ) : (
               <motion.div key="lib" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.25 }} className="h-full overflow-y-auto pr-1">
                 <AssetGrid items={shown} fresh={fresh} selected={selected} onSelect={(a) => setSelected(a.path)} onOpen={(i) => openIn(shown, i)} onToVideo={toVideo}
-                  empty={<EmptyState className="h-full" icon={<ImageOff size={22} />} title={filter === 'video' ? '还没有视频' : '素材库是空的'} desc={filter === 'video' ? '在「AI 生视频」生成的视频会出现在这里' : '生成的图片和视频会自动保存到这里'} />} />
+                  empty={<EmptyState className="h-full" size="page" title={filter === 'video' ? '还没有视频' : '还没有作品，给仓仓一个任务试试'} desc={filter === 'video' ? '在「AI 生视频」生成的视频会出现在这里' : '生成的图片和视频会自动保存到这里'} action={filter === 'video' ? undefined : <button type="button" onClick={() => go('home')} className="h-9 rounded-[var(--r-sm)] bg-[var(--ink)] px-4 text-[14px] font-medium text-[var(--bg-app)]">去首页</button>} />} />
               </motion.div>
             )}
           </AnimatePresence>

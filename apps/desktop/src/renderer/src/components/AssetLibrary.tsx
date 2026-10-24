@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
-import { Clapperboard, ImageOff, Maximize2, Play, X } from 'lucide-react'
+import { Clapperboard, Maximize2, Play, X } from 'lucide-react'
 import { EmptyState, Segmented } from './ui'
 import { assetUrl } from './AssetPreview'
 import { popIn, rowIn, stagger } from '../lib/motion'
@@ -58,7 +58,7 @@ export function AssetGrid({ items, fresh, selected, onSelect, onOpen, onToVideo,
   toVideoLabel?: string
   empty?: ReactNode
 }) {
-  if (items.length === 0) return <>{empty ?? <EmptyState className="h-full" icon={<ImageOff size={22} />} title="素材库是空的" desc="生成的图片和视频会自动保存到这里" />}</>
+  if (items.length === 0) return <>{empty ?? <EmptyState className="h-full" title="还没有作品，给仓仓一个任务试试" desc="生成的图片和视频会自动保存到这里" />}</>
   return (
     <motion.div variants={stagger(0, 0.03)} initial="hidden" animate="show" className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
       {items.map((a, i) => (
@@ -143,7 +143,7 @@ export function AssetPicker({ open, assets, title = '从素材库选择图片', 
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">
               {images.length === 0 ? (
-                <EmptyState className="h-64" icon={<ImageOff size={22} />} title="素材库里还没有图片" desc="先到「AI 生图」生成图片，或直接上传本地图片" />
+                <EmptyState className="h-64" title="素材库里还没有图片" desc="先到「AI 生图」生成图片，或直接上传本地图片" />
               ) : (
                 <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
                   {images.map((a) => (
