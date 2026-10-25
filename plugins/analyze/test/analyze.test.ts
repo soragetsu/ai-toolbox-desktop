@@ -108,7 +108,7 @@ test('analyze.video 端到端（ffmpeg 样片 + mock 云端 ASR）', { skip: !ha
   assert.equal(r.dir, join(ctx.dataDir, 'assets', 'task_1'))
   assert.equal(r.path, join(r.dir, 'structure.json'))
   const s: Structure = JSON.parse(readFileSync(r.path, 'utf8'))
-  assert.equal(s.schemaVersion, 1)
+  assert.equal(s.schemaVersion, 2) // C1 起为 v2（v1 字段全部保留，下面的断言照旧）
   assert.equal(s.source.width, 360)
   assert.equal(s.source.height, 640)
   assert.equal(s.source.aspect, '9:16')
