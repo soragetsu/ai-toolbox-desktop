@@ -50,6 +50,8 @@ export interface Settings {
   reduceTransparency: boolean
   /** 原生毛玻璃（Win11 acrylic / macOS vibrancy） */
   nativeGlass: boolean
+  /** 拆片 · 读图：本机每日读图上限（0 = 不限，不设 = 50） */
+  'clone.vision'?: { dailyLimit: number }
 }
 
 /** 原生毛玻璃能力：supported=false 时界面回退到 CSS 绘制的背景色块 */

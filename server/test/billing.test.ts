@@ -90,3 +90,28 @@ test('按次计费与余额不足', async () => {
   assert.equal((await app.inject({ method: 'GET', url: '/v1/me', headers: u.auth })).json().credits, 5)
   await app.close()
 })
+
+test('读图：带图请求按固定 token 估算，不随 base64 长度增长', async () => {
+  const { estimateChatTokens, countImages, IMAGE_TOKENS } = await import('../src/billing')
+  const body = (len: number) => ({ max_tokens: 100, messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${'A'.repeat(len)}` } }, { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${'B'.repeat(len)}` } }] }] })
+  const small = estimateChatTokens(body(1000), {})
+  const big = estimateChatTokens(body(2_000_000), {})
+  assert.equal(countImages(body(10)), 2)
+  assert.equal(small.input, big.input)
+  assert.ok(big.input >= 2 * IMAGE_TOKENS && big.input < 2 * IMAGE_TOKENS + 100, String(big.input))
+})
+
+test('读图：按账号 24 小时限次，超出返回 429 中文提示；纯文本不受限；请求体放宽到数 MB', async () => {
+  const { app, calls } = makeApp(() => ({ json: { choices: [{ message: { role: 'assistant', content: '{}' } }], usage: { prompt_tokens: 1200, completion_tokens: 50, total_tokens: 1250 } } }), { visionDailyLimit: 2 })
+  const u = await register(app)
+  await adminCredits(app, u.user.id, 1000)
+  const img = { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${'A'.repeat(3_000_000)}` } }
+  const payload = { model: 'deepseek-flash', max_tokens: 200, messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, img] }] }
+  for (let k = 0; k < 2; k++) assert.equal((await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload })).statusCode, 200)
+  const over = await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload })
+  assert.equal(over.statusCode, 429)
+  assert.match(JSON.stringify(over.json()), /读图次数已达上限（2 次/)
+  assert.equal(calls.length, 2) // 超限不转发上游
+  assert.equal((await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload: { max_tokens: 50, messages: [{ role: 'user', content: '纯文本' }] } })).statusCode, 200)
+  await app.close()
+})

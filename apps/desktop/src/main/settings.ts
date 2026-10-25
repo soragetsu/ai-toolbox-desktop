@@ -40,6 +40,8 @@ export interface UserSettings {
   reduceTransparency: boolean
   /** 原生毛玻璃：Win11 acrylic / macOS vibrancy，不支持时自动回退 CSS 背景 */
   nativeGlass: boolean
+  /** 拆片 · 读图：本机每日读图上限（带图调用次数，0 = 不限，不设 = 50） */
+  'clone.vision'?: { dailyLimit: number }
   [key: string]: unknown
 }
 
@@ -112,6 +114,8 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (typeof patch.theme === 'string') out.theme = normalizeTheme(patch.theme)
   if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
   if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
+  const cv = patch['clone.vision'] as { dailyLimit?: unknown } | undefined
+  if (cv && typeof cv === 'object' && Number.isFinite(Number(cv.dailyLimit))) out['clone.vision'] = { dailyLimit: Math.max(0, Math.min(1000, Math.floor(Number(cv.dailyLimit)))) }
   return out
 }
 

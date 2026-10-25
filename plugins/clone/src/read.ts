@@ -1,0 +1,566 @@
+import { createHash } from 'node:crypto'
+import { existsSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
+import { basename, dirname, join, relative, resolve } from 'node:path'
+import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
+import { makeTiles, type Structure } from '@toolbox/plugin-analyze'
+import { EvidenceIndex } from './evidence'
+import { EVENT_KINDS, FORMAT_IDS, FRAMINGS, SYSTEM_KINDS, TEXT_ROLES } from './formats'
+import {
+  PROMPT_VERSION, R1_SHAPE, R2_SHAPE, R3_PROMPT, R3_SHAPE, R4_PROMPT, R4_SHAPE, R5_PROMPT, R5_SHAPE, SYSTEM_PROMPT,
+  r1Prompt, r2Prompt, retryPrompt, shapeHint, vocabForPrompt,
+} from './prompts'
+import { REPORT_FILE, renderReport } from './report'
+import { R4_SCHEMA, R5_SCHEMA, extractJson, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
+import { VisionQuota, VisionQuotaError, dailyLimitOf } from './quota'
+import type { Analysis, Confidence, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
+
+export const VISION_FEATURE = 'clone.vision'
+export const CACHE_FILE = 'clone-read.json'
+/** 每次请求最多几张图（C1-C2-BRIEF §4.2：R4 ≤ 6，单段细读 2–3） */
+export const MAX_IMAGES_PER_CALL = 6
+export const MAX_SECTIONS = 6
+export const MAX_WORDS_IN_PROMPT = 1500
+
+export interface ReadInput {
+  /** analyze.video 返回的 taskId（推荐：细读 / 读字时能现场出新拼图） */
+  taskId?: string
+  /** 或 structure.json 路径（不在 dataDir/assets 下时只能用已有拼图） */
+  structurePath?: string
+  /** quick = 粗读 + 核对 + 迁移；full（默认）= 粗读 → 细读 → 读字 → 核对 → 迁移 */
+  depth?: 'quick' | 'full'
+  /** 不用缓存，重新读 */
+  force?: boolean
+}
+
+export interface ReadResult {
+  /** 拆片报告.md（办公室挂成步骤产出） */
+  path: string
+  outputs: string[]
+  dir: string
+  taskId?: string
+  cached: boolean
+  calls: number
+  images: number
+  provider?: string
+  model?: string
+  summary: { format: string; thesis: string; hook: string[]; sections: number; events: number; texts: number; checks: Analysis['checks']; openQuestions: number }
+  warnings: string[]
+}
+
+const safeId = (s: unknown) => (typeof s === 'string' && /^[\w-]{1,64}$/.test(s) ? s : '')
+const msOf = (sec: unknown, max: number) => {
+  const n = Number(sec)
+  return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n * 1000))) : undefined
+}
+const clockS = (ms: number) => `${(ms / 1000).toFixed(2)}s`
+const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/** 「拆片 · 读图」当前选择的指纹（进缓存键）：与主进程 resolveLlmSelection 同规则，不跟随统一模型 */
+export function visionSelectionKey(settings: Record<string, any>) {
+  const sel = settings?.llmFeatures?.[VISION_FEATURE]
+  const providers: any[] = Array.isArray(settings?.llmProviders) ? settings.llmProviders : []
+  const p = sel?.providerId && sel.providerId !== 'cloud' ? providers.find((x) => x.id === sel.providerId) : undefined
+  return p ? `own:${p.id}:${sel.model || p.defaultModel || p.models?.[0] || ''}` : 'cloud'
+}
+export const visionRoute = (settings: Record<string, any>) => (visionSelectionKey(settings) === 'cloud' ? 'cloud' : 'own')
+
+/** 预计调用次数：quick = 粗读 + 核对；full = 粗读 + 细读（约 4 段）+ 读字 + 核对；迁移轮不带图不计 */
+export const expectedCalls = (depth: 'quick' | 'full') => (depth === 'quick' ? 2 : 7)
+export const expectedImages = (depth: 'quick' | 'full') => (depth === 'quick' ? 8 : 26)
+
+interface Locate { dir: string; taskId?: string; structurePath: string }
+
+function locate(i: ReadInput, dataDir: string): Locate {
+  const id = safeId(i?.taskId)
+  if (id) return { dir: join(dataDir, 'assets', id), taskId: id, structurePath: join(dataDir, 'assets', id, 'structure.json') }
+  const p = typeof i?.structurePath === 'string' ? i.structurePath.trim() : ''
+  if (!p) throw new Error('请提供 analyze.video 返回的 taskId（或 structure.json 路径）')
+  const dir = dirname(resolve(p))
+  const inAssets = resolve(dirname(dir)) === resolve(dataDir, 'assets')
+  return { dir, taskId: inAssets ? safeId(basename(dir)) || undefined : undefined, structurePath: resolve(p) }
+}
+
+type Ask<T> = { ok: true; value: T } | { ok: false; error: string }
+
+class Reader {
+  calls = 0
+  images = 0
+  provider?: string
+  model?: string
+  warnings: string[] = []
+  checks = { passed: 0, dropped: 0, downgraded: 0, unverified: 0 }
+  openQuestions: OpenQuestion[] = []
+  ev: EvidenceIndex
+  quota: VisionQuota
+  durationMs: number
+
+  constructor(readonly ctx: PluginContext, readonly loc: Locate, readonly s: Structure, readonly progressId: string) {
+    this.ev = new EvidenceIndex(loc.dir, s)
+    this.quota = new VisionQuota(ctx.dataDir, dailyLimitOf(ctx.settings))
+    this.durationMs = s.source.durationMs
+  }
+
+  progress(v: number, note: string) {
+    this.ctx.progress(this.progressId, Math.min(0.99, v), note)
+  }
+
+  async image(rel: string): Promise<LlmContentPart> {
+    const data = (await readFile(join(this.loc.dir, rel))).toString('base64')
+    return { type: 'image', mime: /\.png$/i.test(rel) ? 'image/png' : 'image/jpeg', data }
+  }
+
+  /** 一页一个说明 + 图（标出页 id，模型据此写证据 id） */
+  async pageParts(pageIds: string[]): Promise<LlmContentPart[]> {
+    const out: LlmContentPart[] = []
+    for (const id of pageIds.slice(0, MAX_IMAGES_PER_CALL)) {
+      const p = this.ev.pages.get(id)
+      const path = p?.path ?? id
+      if (!existsSync(join(this.loc.dir, path))) continue
+      out.push({ type: 'text', text: p ? `拼图页 ${p.id}（${clockS(p.startMs)}–${clockS(p.endMs)}，格号 1–${p.cells.length}）：` : `证据 ${id}：` })
+      out.push(await this.image(path))
+    }
+    return out
+  }
+
+  private async llm(req: LlmCallRequest) {
+    if (this.ctx.llm) return this.ctx.llm(VISION_FEATURE, req)
+    // 旧宿主没有 ctx.llm：走云端中转（OpenAI 兼容数组 content）
+    const messages = req.messages.map((m) => ({ role: m.role, content: typeof m.content === 'string' ? m.content : m.content.map((p) => (p.type === 'text' ? { type: 'text', text: p.text } : { type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.data}` } })) }))
+    const r = await this.ctx.cloud('/v1/llm/chat', { model: 'deepseek-flash', messages, temperature: req.temperature, max_tokens: req.maxTokens })
+    return { content: String(r?.choices?.[0]?.message?.content ?? ''), provider: '官方云端', model: 'deepseek-flash' }
+  }
+
+  /** 一轮结构化问答：校验不过带错误重试一次；配额用尽向上抛，其他失败返回 ok: false */
+  async ask<T>(round: string, user: LlmContentPart[], schema: Schema, check?: (v: any) => string[]): Promise<Ask<T>> {
+    const nImg = user.filter((p) => p.type === 'image').length
+    const messages: LlmCallRequest['messages'] = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user }]
+    let lastErr = ''
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (nImg) this.quota.take()
+      this.calls++
+      this.images += nImg
+      let text: string
+      try {
+        const r = await this.llm({ messages, temperature: 0.2, maxTokens: 4096 })
+        this.provider = r.provider
+        this.model = r.model
+        text = r.content
+      } catch (e: any) {
+        if (e instanceof VisionQuotaError) throw e
+        const msg = String(e?.message ?? e)
+        if (/429|上限/.test(msg)) throw new VisionQuotaError(msg)
+        return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
+      }
+      let errors: string[]
+      let value: any
+      try {
+        value = extractJson(text)
+        errors = validate(value, schema)
+        if (!errors.length && check) errors = check(value)
+      } catch (e: any) {
+        errors = [String(e?.message ?? e)]
+      }
+      if (!errors.length) return { ok: true, value }
+      lastErr = errors.slice(0, 3).join('；')
+      messages.push({ role: 'assistant', content: String(text).slice(0, 8000) }, { role: 'user', content: retryPrompt(errors) })
+    }
+    return { ok: false, error: `${round}输出两次都不符合格式：${lastErr}` }
+  }
+
+  downgrade(note: string, atMs?: number) {
+    this.checks.downgraded++
+    this.warnings.push(note)
+    this.openQuestions.push({ q: note, ...(atMs !== undefined ? { atMs } : {}) })
+  }
+
+  // ---------- 文本素材 ----------
+
+  transcript(fromMs = 0, toMs = Infinity) {
+    const ws = this.s.speech.words.filter((w) => w.startMs >= fromMs - 1 && w.startMs < toMs)
+    if (!ws.length) return this.s.speech.status === 'ok' ? '（这段没有口播）' : `（没有逐字转写：${this.s.speech.note ?? this.s.speech.status}）`
+    const cut = ws.slice(0, MAX_WORDS_IN_PROMPT)
+    const lines: string[] = []
+    let seg = ''
+    let line: string[] = []
+    for (const w of cut) {
+      if (w.seg !== seg) {
+        if (line.length) lines.push(line.join(' '))
+        seg = w.seg
+        const g = this.s.speech.segments.find((x) => x.id === w.seg)
+        line = [`${w.seg}[${g ? `${clockS(g.startMs)}–${clockS(g.endMs)}` : ''}]`]
+      }
+      line.push(`${w.id}${w.text}@${(w.startMs / 1000).toFixed(2)}${w.approx ? '≈' : ''}`)
+    }
+    if (line.length) lines.push(line.join(' '))
+    if (ws.length > cut.length) lines.push(`（后面还有 ${ws.length - cut.length} 个字未列出）`)
+    return lines.join('\n')
+  }
+
+  shotList(fromMs = 0, toMs = Infinity) {
+    return this.s.shots.filter((x) => x.endMs > fromMs && x.startMs < toMs).map((x) => `${x.id} ${clockS(x.startMs)}–${clockS(x.endMs)}`).join('；')
+  }
+
+  /** 检查 words 区间：返回有效的 [起, 止] 词 id */
+  wordSpan(ids: unknown): string[] {
+    if (!Array.isArray(ids)) return []
+    const ok = ids.filter((x) => this.ev.hasWord(x)) as string[]
+    if (!ok.length) return []
+    return ok.length === 1 ? [ok[0]] : [ok[0], ok[ok.length - 1]]
+  }
+
+  wordsIn(fromMs: number, toMs: number) {
+    const ws = this.s.speech.words.filter((w) => w.startMs >= fromMs && w.startMs < toMs)
+    return ws.length ? (ws.length === 1 ? [ws[0].id] : [ws[0].id, ws[ws.length - 1].id]) : []
+  }
+
+  /** 渲染一组新拼图（需要 taskId）；失败记警告返回空 */
+  async tiles(input: Record<string, unknown>): Promise<string[]> {
+    if (!this.loc.taskId) return []
+    try {
+      const r = await makeTiles({ taskId: this.loc.taskId, ...input } as any, this.ctx)
+      for (const p of r.pages) {
+        const rel = relative(this.loc.dir, p.path).split('\\').join('/')
+        this.ev.addPage({ id: p.id, path: rel, startMs: p.startMs, endMs: p.endMs, cells: p.samples.map((c) => ({ n: c.n, atMs: c.atMs, wordIds: c.words.map((w) => w.id) })) })
+      }
+      this.warnings.push(...r.warnings)
+      return r.pages.map((p) => p.id)
+    } catch (e: any) {
+      this.warnings.push(`出拼图失败：${String(e?.message ?? e).split('\n')[0]}`)
+      return []
+    }
+  }
+}
+
+// ---------- 主流程 ----------
+
+interface R1Out {
+  format: { id: string; confidence: number; why: string }
+  thesis: string
+  hook: { mechanism: string[]; words: string[]; visual: string; evidence: string[] }
+  systems: { id: string; kind: string; role: string; behavior: string; evidence: string[] }[]
+  arc: { phase: string; start: number; end: number; words?: string[]; detail?: boolean; why?: string }[]
+  textMoments?: number[]
+  pacingNote?: string
+  openQuestions?: { q: string; at?: number | null; evidence?: string[] }[]
+}
+
+interface Section { id: string; phase: string; startMs: number; endMs: number; words: string[]; detail: boolean; pages: string[] }
+
+export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadResult> {
+  const depth: 'quick' | 'full' = i?.depth === 'quick' ? 'quick' : 'full'
+  const loc = locate(i, ctx.dataDir)
+  let raw: string
+  try {
+    raw = await readFile(loc.structurePath, 'utf8')
+  } catch {
+    throw new Error(`找不到 structure.json：${loc.structurePath}。请先用 analyze.video 拆片`)
+  }
+  const s: Structure = JSON.parse(raw)
+  if (!Array.isArray(s.speech?.words)) s.speech = { ...s.speech, words: [], segments: s.speech?.segments ?? [], wordLevel: 'none' } as any
+  const key = createHash('sha256').update(raw).update(`\n${PROMPT_VERSION}\n${depth}\n${visionSelectionKey(ctx.settings)}`).digest('hex')
+  const out = { analysis: join(loc.dir, 'analysis.json'), timeline: join(loc.dir, 'timeline.json'), report: join(loc.dir, REPORT_FILE), cache: join(loc.dir, CACHE_FILE) }
+
+  // 缓存：同一 structure.json + 同模型 + 同提示词版本 + 同深度 → 直接返回上次结果
+  if (!i?.force && existsSync(out.cache) && existsSync(out.analysis) && existsSync(out.timeline) && existsSync(out.report)) {
+    try {
+      const c = JSON.parse(await readFile(out.cache, 'utf8'))
+      if (c?.key === key) {
+        const a: Analysis = JSON.parse(await readFile(out.analysis, 'utf8'))
+        const t: Timeline = JSON.parse(await readFile(out.timeline, 'utf8'))
+        return result(loc, out, a, t, true, ['沿用上次的读片结果（同一视频、同一模型、同一版提示词）；要重读请传 force: true'])
+      }
+    } catch { /* 缓存坏了就重读 */ }
+  }
+
+  const progressId = `clone-read-${loc.taskId ?? basename(loc.dir)}`
+  const r = new Reader(ctx, loc, s, progressId)
+  r.quota.ensure(expectedCalls(depth))
+  const D = r.durationMs
+
+  // R1 粗读
+  r.progress(0.05, '粗读：全片概览拼图 + 逐字转写')
+  let overview = [...r.ev.pages.values()].filter((p) => /^p-overview-/.test(p.id)).map((p) => p.id)
+  if (!overview.length) overview = await r.tiles({})
+  if (!overview.length) overview = [...r.ev.pages.keys()].slice(0, 4)
+  if (!overview.length) throw new Error('没有可读的拼图页：请用 analyze.video 重新拆片（tiles 不要设为 false）')
+  const metrics = { durationSec: +(D / 1000).toFixed(2), aspect: s.source.aspect, ...s.metrics, wordLevel: s.speech.wordLevel }
+  const r1User: LlmContentPart[] = [
+    { type: 'text', text: [r1Prompt(Math.min(overview.length, 4)), '', vocabForPrompt(), '', `指标：${JSON.stringify(metrics)}`, `镜头：${r.shotList()}`, '逐字转写（字 id + 字 + @起始秒）：', r.transcript(), '', shapeHint(R1_SHAPE)].join('\n') },
+    ...(await r.pageParts(overview.slice(0, 4))),
+  ]
+  const r1 = await r.ask<R1Out>('粗读', r1User, r1Schema(FORMAT_IDS, SYSTEM_KINDS))
+  if (!r1.ok && r.calls <= 2 && /调用失败/.test(r1.error)) {
+    throw new Error(`${r1.error}。请确认 设置 → 模型 →「拆片 · 读图」选的模型支持图片输入（如 deepseek-flash、qwen-vl 系列、GPT-4o 系列）`)
+  }
+  const R1: R1Out = r1.ok ? r1.value : fallbackR1(s)
+  if (!r1.ok) r.downgrade(`粗读未得出结构化结果，已按镜头 / 口播机械分段：${r1.error}`)
+
+  // 机械校验：证据 id 必须存在
+  const hookEv = r.ev.filter(R1.hook.evidence)
+  const hook: Analysis['hook'] = { mechanism: (R1.hook.mechanism ?? []).map((x) => str(x, 40)).filter(Boolean), words: r.wordSpan(R1.hook.words), visual: str(R1.hook.visual), evidence: hookEv }
+  const systems: Analysis['systems'] = []
+  for (const x of R1.systems ?? []) {
+    const e = r.ev.filter(x.evidence)
+    if (!e.length) { r.checks.dropped++; continue }
+    systems.push({ id: str(x.id, 40) || `sys-${systems.length + 1}`, kind: x.kind, role: str(x.role), behavior: str(x.behavior), evidence: e })
+  }
+  for (const q of R1.openQuestions ?? []) r.openQuestions.push(oq(r, q))
+  const sections: Section[] = toSections(r, R1)
+
+  // R2 细读 + R3 读字（full）
+  const events: (TimelineEvent & { section: string })[] = []
+  const texts: OnScreenText[] = []
+  const shotLabels = new Map<string, { id: string; framing: string; face: boolean; subjectPos?: string }>()
+  if (depth === 'full') {
+    const targets = sections.filter((x) => x.detail).slice(0, MAX_SECTIONS)
+    let done = 0
+    // 先串行出拼图（ffmpeg），再并发问模型（上限 3）
+    for (const sec of targets) {
+      const span = sec.endMs - sec.startMs
+      const every = Math.max(0.5, Math.ceil(span / 18 / 100) / 10)
+      sec.pages = await r.tiles({ start: sec.startMs / 1000, end: sec.endMs / 1000, every })
+      r.progress(0.15 + 0.15 * (++done / targets.length), `细读拼图 ${done}/${targets.length} 段`)
+    }
+    if (!r.loc.taskId) r.warnings.push('structure.json 不在任务目录里，细读 / 读字没法现场出拼图，只用了粗读页')
+    done = 0
+    const known = systems.map((x) => `${x.id}（${x.kind}：${x.role}）`).join('；') || '（粗读没列出系统）'
+    await pool(targets.filter((x) => x.pages.length), 3, async (sec) => {
+      const user: LlmContentPart[] = [
+        { type: 'text', text: [r2Prompt(sec.phase, clockS(sec.startMs), clockS(sec.endMs)), `已知系统：${known}`, `这段的镜头：${r.shotList(sec.startMs, sec.endMs) || '—'}`, '这段的逐字转写：', r.transcript(sec.startMs, sec.endMs), '', shapeHint(R2_SHAPE)].join('\n') },
+        ...(await r.pageParts(sec.pages.slice(0, 3))),
+      ]
+      const a = await r.ask<any>(`细读「${sec.phase}」`, user, r2Schema(EVENT_KINDS, FRAMINGS))
+      r.progress(0.3 + 0.3 * (++done / targets.length), `细读 ${done}/${targets.length} 段`)
+      if (!a.ok) return r.downgrade(`细读「${sec.phase}」失败，这段只保留粗读结论：${a.error}`, sec.startMs)
+      for (const e of a.value.events ?? []) {
+        const evd = r.ev.filter(e.evidence)
+        const atMs = msOf(e.at, D)
+        if (!evd.length || atMs === undefined) { r.checks.dropped++; continue }
+        const untilMs = msOf(e.until, D)
+        let anchor: TimelineEvent['anchor'] = { atMs }
+        if (r.ev.hasWord(e.word)) anchor = { word: e.word, edge: e.edge === 'end' ? 'end' : 'start' }
+        else if (e.word) r.checks.downgraded++ // 引用了不存在的字：退到按时间锚定
+        events.push({ id: '', section: sec.id, system: str(e.system, 40) || 'sys-other', kind: e.kind, atMs, ...(untilMs !== undefined && untilMs > atMs ? { untilMs } : {}), anchor, serves: str(e.serves), detail: cleanDetail(e.detail), evidence: evd, confidence: 'unverified' })
+      }
+      for (const x of a.value.shots ?? []) if (r.ev.hasShot(x.id)) shotLabels.set(x.id, { id: x.id, framing: x.framing, face: !!x.face, ...(str(x.subjectPos, 20) ? { subjectPos: str(x.subjectPos, 20) } : {}) })
+      for (const q of a.value.openQuestions ?? []) r.openQuestions.push(oq(r, q))
+    })
+
+    // R3 读字：粗读标的花字时刻 + 细读里带文字的事件
+    const moments = dedupe([...(R1.textMoments ?? []).map((t) => msOf(t, D)).filter((x): x is number => x !== undefined), ...events.filter((e) => e.detail.text).map((e) => e.atMs)], 1500).slice(0, MAX_IMAGES_PER_CALL)
+    if (moments.length && r.loc.taskId) {
+      r.progress(0.62, `读字：${moments.length} 个时刻`)
+      const pages: string[] = []
+      for (const t of moments) pages.push(...(await r.tiles({ start: Math.max(0, t - 600) / 1000, end: Math.min(D, t + 600) / 1000, frames: 4, columns: 2, rows: 2, cell: 540 })).slice(0, 1))
+      if (pages.length) {
+        const a = await r.ask<any>('读字', [{ type: 'text', text: [R3_PROMPT, '', shapeHint(R3_SHAPE)].join('\n') }, ...(await r.pageParts(pages))], r3Schema(TEXT_ROLES))
+        if (!a.ok) r.downgrade(`读字失败：${a.error}`)
+        else {
+          for (const x of a.value.texts ?? []) {
+            const evd = r.ev.filter(x.evidence)
+            const startMs = msOf(x.at, D)
+            if (!evd.length || startMs === undefined || !str(x.text)) { r.checks.dropped++; continue }
+            const endMs = msOf(x.until, D)
+            const box = Array.isArray(x.box) && x.box.length === 4 ? (x.box.map((v: number) => +Number(v).toFixed(3)) as OnScreenText['box']) : undefined
+            texts.push({ id: `ot${texts.length + 1}`, text: str(x.text, 200), role: x.role, startMs, ...(endMs !== undefined && endMs > startMs ? { endMs } : {}), ...(box ? { box } : {}), style: { ...(str(x.style?.sizeTier, 4) ? { sizeTier: str(x.style.sizeTier, 4) } : {}), ...(str(x.style?.color, 20) ? { color: str(x.style.color, 20) } : {}), ...(typeof x.style?.stroke === 'boolean' ? { stroke: x.style.stroke } : {}) }, evidence: evd, confidence: 'unverified' })
+          }
+          for (const q of a.value.openQuestions ?? []) r.openQuestions.push(oq(r, q))
+        }
+      }
+    }
+  }
+  events.sort((a, b) => a.atMs - b.atMs).forEach((e, k) => (e.id = `e${k + 1}`))
+
+  // R4 核对
+  r.progress(0.7, '核对：逐条回到证据里查')
+  const claims = buildClaims(r, hook, systems, events, texts)
+  const verdicts = new Map<string, { verdict: string; reason: string; fix?: any }>()
+  const covered = new Set<string>()
+  if (claims.length) {
+    const imgs = pickImages(r, claims)
+    for (const c of claims) if (c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && imgs.includes(im)) || r.ev.hasWord(x) })) covered.add(c.id)
+    const list = claims.filter((c) => covered.has(c.id))
+    if (list.length) {
+      const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`), '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
+      for (const im of imgs) {
+        const page = [...r.ev.pages.values()].find((p) => p.path === im)
+        parts.push({ type: 'text', text: page ? `拼图页 ${page.id}：` : `帧 ${im}：` }, await r.image(im))
+      }
+      const a = await r.ask<{ verdicts: { id: string; verdict: string; reason: string; fix?: any }[] }>('核对', parts, R4_SCHEMA)
+      if (a.ok) for (const v of a.value.verdicts) verdicts.set(v.id, v)
+      else r.downgrade(`核对轮失败，结论都标为未核对：${a.error}`)
+    }
+  }
+  const apply = <T extends { confidence?: Confidence }>(id: string, item: T, onFix: (fix: any) => void, describe: string, atMs?: number, evidence?: string[]): boolean => {
+    const v = verdicts.get(id)
+    if (!v) { item.confidence = 'unverified'; r.checks.unverified++; return true }
+    if (v.verdict === 'drop') {
+      r.checks.dropped++
+      r.openQuestions.push({ q: `核对未通过、已删除：${describe}——${str(v.reason, 200)}`, ...(atMs !== undefined ? { atMs } : {}), ...(evidence?.length ? { evidence } : {}) })
+      return false
+    }
+    if (v.verdict === 'fix' && v.fix) onFix(v.fix)
+    item.confidence = 'checked'
+    r.checks.passed++
+    return true
+  }
+  const hookClaim = claims.find((c) => c.kind === 'hook')
+  if (hookClaim) apply(hookClaim.id, hook, (f) => { if (str(f.text)) hook.visual = str(f.text) }, `钩子：${hook.visual}`, 0, hook.evidence)
+  const keptSystems = systems.filter((x) => { const c = claims.find((y) => y.ref === x); return c ? apply(c.id, x, (f) => { if (str(f.behavior)) x.behavior = str(f.behavior) }, `系统 ${x.id}：${x.behavior}`, undefined, x.evidence) : true })
+  const keptEvents = events.filter((e) => {
+    const c = claims.find((y) => y.ref === e)
+    if (!c) return true
+    return apply(c.id, e, (f) => {
+      if (str(f.serves)) e.serves = str(f.serves)
+      if (str(f.text)) e.detail.text = str(f.text, 200)
+      const at = msOf(f.at, D)
+      if (at !== undefined) { e.atMs = at; if ('atMs' in e.anchor) e.anchor = { atMs: at } }
+      const until = msOf(f.until, D)
+      if (until !== undefined && until > e.atMs) e.untilMs = until
+    }, `${e.system} ${e.kind}（${clockS(e.atMs)}）：${e.serves}`, e.atMs, e.evidence)
+  })
+  const keptTexts = texts.filter((o) => {
+    const c = claims.find((y) => y.ref === o)
+    if (!c) return true
+    return apply(c.id, o, (f) => {
+      if (str(f.text)) o.text = str(f.text, 200)
+      const at = msOf(f.at, D)
+      if (at !== undefined) o.startMs = at
+      const until = msOf(f.until, D)
+      if (until !== undefined && until > o.startMs) o.endMs = until
+    }, `画面文字「${o.text}」（${clockS(o.startMs)}）`, o.startMs, o.evidence)
+  })
+
+  // 组装 timeline
+  const timeline: Timeline = {
+    schemaVersion: 1,
+    sections: sections.map((sec): TimelineSection => ({
+      id: sec.id, startMs: sec.startMs, endMs: sec.endMs, phase: sec.phase, words: sec.words,
+      events: keptEvents.filter((e) => e.section === sec.id).map(({ section: _s, ...e }) => e),
+      onScreenText: keptTexts.filter((o) => o.startMs >= sec.startMs && (o.startMs < sec.endMs || (sec === sections[sections.length - 1] && o.startMs <= sec.endMs))),
+      shots: s.shots.filter((x) => x.endMs > sec.startMs && x.startMs < sec.endMs && shotLabels.has(x.id)).map((x) => shotLabels.get(x.id)!),
+      pages: sec.pages.length ? sec.pages : overview.filter((id) => { const p = r.ev.pages.get(id); return p && p.endMs > sec.startMs && p.startMs < sec.endMs }).slice(0, 1),
+      openQuestions: [],
+    })),
+  }
+
+  // R5 迁移（不带图）
+  r.progress(0.85, '整理可迁移 / 必须重做的部分')
+  const draft = { format: R1.format, thesis: R1.thesis, hook, systems: keptSystems.map(({ evidence: _e, ...x }) => x), arc: sections.map((x) => ({ phase: x.phase, words: x.words, start: x.startMs / 1000, end: x.endMs / 1000 })), events: keptEvents.slice(0, 60).map((e) => ({ system: e.system, kind: e.kind, at: e.atMs / 1000, word: 'word' in e.anchor ? e.anchor.word : null, serves: e.serves, text: e.detail.text })), texts: keptTexts.slice(0, 30).map((o) => ({ text: o.text, role: o.role, at: o.startMs / 1000 })) }
+  const r5 = await r.ask<any>('迁移', [{ type: 'text', text: [R5_PROMPT, '', '前面的分析：', JSON.stringify(draft), '', '逐字转写：', r.transcript(), '', shapeHint(R5_SHAPE)].join('\n') }], R5_SCHEMA)
+  if (!r5.ok) r.downgrade(`迁移建议没生成：${r5.error}`)
+  const R5 = r5.ok ? r5.value : { transferable: [], notTransferable: [], payoff: null, cta: null }
+
+  const analysis: Analysis = {
+    schemaVersion: 1,
+    structure: relative(loc.dir, loc.structurePath).split('\\').join('/') || 'structure.json',
+    format: { id: R1.format.id, confidence: Math.max(0, Math.min(1, Number(R1.format.confidence) || 0)), why: str(R1.format.why) },
+    thesis: str(R1.thesis),
+    hook,
+    systems: keptSystems,
+    arc: sections.map((x) => ({ phase: x.phase, words: x.words, startMs: x.startMs, endMs: x.endMs })),
+    payoff: R5.payoff && str(R5.payoff.mechanism) ? { mechanism: str(R5.payoff.mechanism, 80), words: r.wordSpan(R5.payoff.words) } : null,
+    cta: R5.cta && str(R5.cta.text) ? { text: str(R5.cta.text, 200), words: r.wordSpan(R5.cta.words) } : null,
+    pacing: { avgShotMs: s.metrics.avgShotMs, cutsInHook: s.metrics.cutsInHook, charsPerSecond: s.metrics.charsPerSecond, note: str(R1.pacingNote) },
+    transferable: (R5.transferable ?? []).map((x: unknown) => str(x, 200)).filter(Boolean),
+    notTransferable: (R5.notTransferable ?? []).map((x: unknown) => str(x, 200)).filter(Boolean),
+    openQuestions: r.openQuestions,
+    checks: r.checks,
+    meta: { depth, promptVersion: PROMPT_VERSION, ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), createdAt: new Date().toISOString(), calls: r.calls, images: r.images, wordLevel: s.speech.wordLevel },
+  }
+
+  r.progress(0.95, '写拆片报告')
+  await writeFile(out.analysis, JSON.stringify(analysis, null, 2), 'utf8')
+  await writeFile(out.timeline, JSON.stringify(timeline, null, 2), 'utf8')
+  await writeFile(out.report, renderReport(analysis, timeline, s), 'utf8')
+  await writeFile(out.cache, JSON.stringify({ key, promptVersion: PROMPT_VERSION, depth, createdAt: analysis.meta.createdAt }, null, 2), 'utf8')
+  ctx.progress(progressId, 1, `拆片报告完成：${timeline.sections.length} 段 · ${keptEvents.length} 个事件 · 核对通过 ${r.checks.passed} 条`)
+  return result(loc, out, analysis, timeline, false, r.warnings)
+}
+
+function result(loc: Locate, out: { analysis: string; timeline: string; report: string }, a: Analysis, t: Timeline, cached: boolean, warnings: string[]): ReadResult {
+  return {
+    path: out.report,
+    outputs: [out.analysis, out.timeline],
+    dir: loc.dir,
+    ...(loc.taskId ? { taskId: loc.taskId } : {}),
+    cached,
+    calls: cached ? 0 : a.meta.calls,
+    images: cached ? 0 : a.meta.images,
+    provider: a.meta.provider,
+    model: a.meta.model,
+    summary: {
+      format: a.format.id, thesis: a.thesis, hook: a.hook.mechanism, sections: t.sections.length,
+      events: t.sections.reduce((n, x) => n + x.events.length, 0), texts: t.sections.reduce((n, x) => n + x.onScreenText.length, 0),
+      checks: a.checks, openQuestions: a.openQuestions.length,
+    },
+    warnings: [...new Set(warnings)],
+  }
+}
+
+/** 粗读失败时的机械分段：按口播段（≤ 4 段）或均分 */
+function fallbackR1(s: Structure): R1Out {
+  const D = s.source.durationMs
+  const n = Math.max(1, Math.min(4, Math.round(D / 8000)))
+  const arc = Array.from({ length: n }, (_, k) => ({ phase: `第 ${k + 1} 段`, start: (D * k) / n / 1000, end: (D * (k + 1)) / n / 1000, detail: true }))
+  return { format: { id: 'talking-head', confidence: 0, why: '粗读失败，未判断格式' }, thesis: '', hook: { mechanism: [], words: [], visual: '', evidence: [] }, systems: [], arc }
+}
+
+function toSections(r: Reader, R1: R1Out): Section[] {
+  const D = r.durationMs
+  const list = (R1.arc ?? []).map((p) => {
+    let startMs = msOf(p.start, D)
+    let endMs = msOf(p.end, D)
+    const ws = r.wordSpan(p.words)
+    if ((startMs === undefined || endMs === undefined || endMs <= startMs) && ws.length) {
+      startMs = r.ev.word(ws[0])!.startMs
+      endMs = r.ev.word(ws[ws.length - 1])!.endMs
+    }
+    return { phase: str(p.phase, 40) || '未命名段', startMs: startMs ?? 0, endMs: endMs ?? 0, detail: p.detail !== false, words: ws }
+  }).filter((x) => x.endMs - x.startMs >= 300).sort((a, b) => a.startMs - b.startMs)
+  const secs = list.length ? list : fallbackR1(r.s).arc.map((p) => ({ phase: p.phase, startMs: p.start * 1000, endMs: p.end * 1000, detail: true, words: [] as string[] }))
+  return secs.map((x, k) => ({ id: `t${k + 1}`, ...x, startMs: Math.round(x.startMs), endMs: Math.round(x.endMs), words: x.words.length ? x.words : r.wordsIn(x.startMs, x.endMs), pages: [] }))
+}
+
+function oq(r: Reader, q: { q: string; at?: number | null; evidence?: string[] }): OpenQuestion {
+  const atMs = msOf(q.at, r.durationMs)
+  const e = r.ev.filter(q.evidence)
+  return { q: str(q.q, 300) || '（未写问题）', ...(atMs !== undefined ? { atMs } : {}), ...(e.length ? { evidence: e } : {}) }
+}
+
+const cleanDetail = (d: any): TimelineEvent['detail'] => {
+  const out: TimelineEvent['detail'] = {}
+  for (const k of ['position', 'sizeTier', 'color', 'motion', 'text'] as const) if (str(d?.[k], 200)) out[k] = str(d[k], 200)
+  return out
+}
+
+function dedupe(times: number[], gapMs: number) {
+  const out: number[] = []
+  for (const t of [...times].sort((a, b) => a - b)) if (!out.length || t - out[out.length - 1] >= gapMs) out.push(t)
+  return out
+}
+
+interface Claim { id: string; kind: 'hook' | 'system' | 'event' | 'text'; text: string; evidence: string[]; ref: object }
+
+function buildClaims(r: Reader, hook: Analysis['hook'], systems: Analysis['systems'], events: TimelineEvent[], texts: OnScreenText[]): Claim[] {
+  const out: Claim[] = []
+  const push = (kind: Claim['kind'], text: string, evidence: string[], ref: object) => { if (evidence.length) out.push({ id: `c${out.length + 1}`, kind, text, evidence, ref }) }
+  push('hook', `钩子：${hook.mechanism.join('、')}；画面：${hook.visual}${hook.words.length ? `；口播 ${hook.words.join('–')}` : ''}`, hook.evidence, hook)
+  for (const x of systems) push('system', `系统 ${x.id}（${x.kind}）：${x.role}，${x.behavior}`, x.evidence, x)
+  for (const e of events) push('event', `${e.system} 在 ${clockS(e.atMs)}${e.untilMs !== undefined ? `–${clockS(e.untilMs)}` : ''} ${e.kind}${'word' in e.anchor ? `，落在 ${e.anchor.word}「${r.ev.word(e.anchor.word)?.text ?? ''}」` : ''}${e.detail.text ? `，文字「${e.detail.text}」` : ''}${e.detail.position ? `，位置 ${e.detail.position}` : ''}；服务：${e.serves}`, e.evidence, e)
+  for (const o of texts) push('text', `画面文字「${o.text}」（${o.role}）在 ${clockS(o.startMs)} 出现${o.style.color ? `，颜色 ${o.style.color}` : ''}`, o.evidence, o)
+  return out.slice(0, 40)
+}
+
+/** 核对轮用的图：按被引用次数挑最多 MAX_IMAGES_PER_CALL 张（多条结论共用一页） */
+function pickImages(r: Reader, claims: Claim[]): string[] {
+  const count = new Map<string, number>()
+  for (const c of claims) for (const im of new Set(c.evidence.map((x) => r.ev.imageOf(x)).filter((x): x is string => !!x))) count.set(im, (count.get(im) ?? 0) + 1)
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MAX_IMAGES_PER_CALL).map(([k]) => k)
+}
+
+async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<unknown>) {
+  let k = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (k < items.length) await fn(items[k++]) }))
+}

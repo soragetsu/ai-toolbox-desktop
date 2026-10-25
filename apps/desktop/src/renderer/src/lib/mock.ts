@@ -548,6 +548,18 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     },
     'editor.saveSrt': async (i) => ({ path: `subtitles/${i.name ?? 'subtitles'}.srt` }),
     'editor.readSrt': async () => ({ cues: LINES.map((text, k) => ({ start: k * 1.6, end: k * 1.6 + 1.5, text })) }),
+    // 读片 · 拆片报告（固定结构化结果）
+    'clone.read': async (i) => {
+      await sleep(800)
+      const id = i?.taskId ?? 'analyze-mock'
+      const dir = `assets/${id}`
+      return {
+        path: `${dir}/拆片报告.md`, outputs: [`${dir}/analysis.json`, `${dir}/timeline.json`], dir, taskId: id, cached: false,
+        calls: i?.depth === 'quick' ? 3 : 8, images: i?.depth === 'quick' ? 7 : 24, provider: '官方云端', model: 'deepseek-flash',
+        summary: { format: 'listicle', thesis: '三条反常识清单，越往后越扎心', hook: ['否定式断言', '人群点名'], sections: 4, events: 18, texts: 9, checks: { passed: 21, dropped: 3, downgraded: 1, unverified: 2 }, openQuestions: 2 },
+        warnings: [],
+      }
+    },
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))

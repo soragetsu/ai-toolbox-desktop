@@ -38,10 +38,31 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + (text.length - cjk) / 4)
 }
 
+/**
+ * 每张图片按固定 token 估算（DeepSeek 官方文档 guides/vision：图片先缩放到约 1300×1300 像素当量，每图上限 1024 token），
+ * 不按 base64 长度估，否则一张拼图会被估成几十万 token。结算仍以上游 usage 为准。
+ */
+export const IMAGE_TOKENS = 1024
+
+const isImagePart = (p: any) => p && typeof p === 'object' && (p.type === 'image_url' || p.type === 'image' || p.type === 'input_image')
+
+/** 请求里的图片张数（OpenAI 兼容数组 content 的 image_url 块） */
+export function countImages(body: any): number {
+  const msgs: any[] = Array.isArray(body?.messages) ? body.messages : []
+  return msgs.reduce((n, m) => n + (Array.isArray(m?.content) ? m.content.filter(isImagePart).length : 0), 0)
+}
+
+/** 数组 content：文本块取 text，图片块不计入文本（单独按 IMAGE_TOKENS 估） */
+const contentText = (c: any): string => {
+  if (typeof c === 'string') return c
+  if (Array.isArray(c)) return c.map((p) => (isImagePart(p) ? '' : typeof p?.text === 'string' ? p.text : typeof p === 'string' ? p : JSON.stringify(p ?? ''))).join('\n')
+  return JSON.stringify(c ?? '')
+}
+
 export function estimateChatTokens(body: any, rule: { maxOutputTokens?: number }): { input: number; output: number } {
   const msgs: any[] = Array.isArray(body?.messages) ? body.messages : []
-  const text = msgs.map((m) => (typeof m?.content === 'string' ? m.content : JSON.stringify(m?.content ?? ''))).join('\n')
-  const input = estimateTokens(text) + msgs.length * 4
+  const text = msgs.map((m) => contentText(m?.content)).join('\n')
+  const input = estimateTokens(text) + msgs.length * 4 + countImages(body) * IMAGE_TOKENS
   const output = Math.min(Number(body?.max_tokens) || rule.maxOutputTokens || 1024, 8192)
   return { input, output }
 }

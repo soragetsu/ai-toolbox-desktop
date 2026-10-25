@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import { BrainCircuit, Check, ChevronDown, Download, KeyRound, Loader2, Pencil, Plus, PlugZap, ShieldAlert, Trash2, X } from 'lucide-react'
 import { Button, Card, CardTitle, Chip, EmptyState, IconButton, Label, Notice, Segmented, TestLine as TestRow, inputCls } from './ui'
 import { rowIn, stagger } from '../lib/motion'
-import { CLOUD_PROVIDER_ID, LLM_FEATURES, LLM_PRESETS, LLM_PROTOCOLS, resolveLlmSelection, type LlmFeature, type LlmPreset } from '@toolbox/agent/src/llm/presets'
+import { CLOUD_PROVIDER_ID, CLOUD_VISION_MODEL, LLM_FEATURES, LLM_PRESETS, LLM_PROTOCOLS, followsDefault, resolveLlmSelection, type LlmFeature, type LlmPreset } from '@toolbox/agent/src/llm/presets'
 import type { LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult, Settings } from '../../../preload'
 
 const errMsg = (e: unknown) => String((e as any)?.message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
@@ -178,9 +178,10 @@ function FeatureOverrides({ s, providers, patch }: { s: Settings; providers: Llm
                       {features[f.id] && <Chip tone="accent" className="shrink-0">已细分</Chip>}
                     </div>
                     <div className="mt-0.5 truncate text-xs text-sub" title={f.desc}>{f.desc}</div>
+                    {f.id === 'clone.vision' && <VisionExtras s={s} patch={patch} />}
                   </div>
                   <div className="w-[52%] shrink-0">
-                    <ModelSelect value={features[f.id]} follow={followLabel} providers={providers} onChange={(v) => set(f.id, v)} />
+                    <ModelSelect value={features[f.id]} follow={followsDefault(f.id) ? followLabel : `官方云端 · ${CLOUD_VISION_MODEL}（读图）`} followOption={followsDefault(f.id) ? undefined : `默认：官方云端 · ${CLOUD_VISION_MODEL}（读图，不跟随统一模型）`} providers={providers} onChange={(v) => set(f.id, v)} />
                   </div>
                 </div>
               ))}
@@ -192,11 +193,27 @@ function FeatureOverrides({ s, providers, patch }: { s: Settings; providers: Llm
   )
 }
 
+/** 「拆片 · 读图」行的补充：选模型提示 + 本机每日读图上限（settings['clone.vision'].dailyLimit） */
+function VisionExtras({ s, patch }: { s: Settings; patch: (p: Partial<Settings>) => void }) {
+  const limit = s['clone.vision']?.dailyLimit ?? 50
+  return (
+    <div className="mt-1 space-y-1 text-xs text-sub">
+      <div>需选支持图片输入的模型，如 deepseek-flash、qwen-vl、GPT-4o；不跟随统一模型</div>
+      <label className="flex items-center gap-2">
+        <span className="shrink-0">每日读图上限</span>
+        <input type="number" min={0} max={1000} step={1} className={clsx(inputCls, 'h-7 w-20 py-0')} value={limit}
+          onChange={(e) => patch({ 'clone.vision': { dailyLimit: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value) || 0))) } })} />
+        <span className="shrink-0">次（0 = 不限）</span>
+      </label>
+    </div>
+  )
+}
+
 /**
  * 模型下拉：官方云端 + 每个提供方的模型。
  * 给了 follow 时第一项是「跟随统一设置」，value 为空即跟随，选中它时 onChange(undefined)。
  */
-function ModelSelect({ label, value, follow, providers, onChange }: { label?: string; value?: LlmSelection; follow?: string; providers: LlmProviderView[]; onChange: (v: LlmSelection | undefined) => void }) {
+function ModelSelect({ label, value, follow, followOption, providers, onChange }: { label?: string; value?: LlmSelection; follow?: string; followOption?: string; providers: LlmProviderView[]; onChange: (v: LlmSelection | undefined) => void }) {
   const following = follow !== undefined && !value
   const sel = value ?? { providerId: CLOUD_PROVIDER_ID }
   const p = following ? undefined : providers.find((x) => x.id === sel.providerId)
@@ -204,7 +221,7 @@ function ModelSelect({ label, value, follow, providers, onChange }: { label?: st
   const select = (
     <select className={inputCls} value={current}
       onChange={(e) => { if (!e.target.value) return onChange(undefined); const [providerId, model] = e.target.value.split('::'); onChange(providerId === CLOUD_PROVIDER_ID ? { providerId } : { providerId, model }) }}>
-      {follow !== undefined && <option value="">{`跟随统一设置（当前：${follow}）`}</option>}
+      {follow !== undefined && <option value="">{followOption ?? `跟随统一设置（当前：${follow}）`}</option>}
       <option value={`${CLOUD_PROVIDER_ID}::`}>官方云端（DeepSeek，扣积分）</option>
       {providers.map((x) => {
         const models = [...x.models]

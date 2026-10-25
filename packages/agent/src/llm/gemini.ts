@@ -1,3 +1,4 @@
+import type { LlmContentPart } from '@toolbox/plugin-sdk'
 import type { ChatMessage } from '../core'
 import { readSSE } from '../sse'
 import { isEventStream, joinUrl, LlmError, parseJsonObject, send } from './http'
@@ -49,6 +50,11 @@ function toResponseObject(content: string): Record<string, unknown> {
   }
 }
 
+/** 图片块 → inlineData，空文本块丢弃 */
+export function toGeminiParts(parts: LlmContentPart[]): Part[] {
+  return parts.flatMap((p): Part[] => (p.type === 'text' ? (p.text ? [{ text: p.text }] : []) : [{ inlineData: { mimeType: p.mime, data: p.data } }]))
+}
+
 /**
  * ChatMessage → Gemini contents：
  * - system → systemInstruction；assistant → role "model"；
@@ -69,7 +75,8 @@ export function toGeminiContents(messages: ChatMessage[]) {
     if (m.role === 'system') {
       if (m.content) system.push(m.content)
     } else if (m.role === 'user') {
-      push('user', m.content ? [{ text: m.content }] : [])
+      if (m.parts?.length) push('user', toGeminiParts(m.parts))
+      else push('user', m.content ? [{ text: m.content }] : [])
     } else if (m.role === 'assistant') {
       for (const c of m.tool_calls ?? []) names.set(c.id, c.function.name)
       if (m.raw?.protocol === 'gemini' && Array.isArray(m.raw.content)) {

@@ -23,6 +23,9 @@ importers:
       '@toolbox/plugin-analyze':
         specifier: workspace:*
         version: link:../../plugins/analyze
+      '@toolbox/plugin-clone':
+        specifier: workspace:*
+        version: link:../../plugins/clone
       '@toolbox/plugin-editor':
         specifier: workspace:*
         version: link:../../plugins/editor
@@ -158,6 +161,31 @@ importers:
       '@toolbox/plugin-web':
         specifier: workspace:*
         version: link:../web
+      '@types/node':
+        specifier: ^22.0.0
+        version: 22.20.5
+      tsx:
+        specifier: ^4.19.0
+        version: 4.23.15
+      typescript:
+        specifier: ^5.6.0
+        version: 5.9.3
+
+  plugins/clone:
+    dependencies:
+      '@toolbox/plugin-analyze':
+        specifier: workspace:*
+        version: link:../analyze
+      '@toolbox/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
+    devDependencies:
+      '@toolbox/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@toolbox/office':
+        specifier: workspace:*
+        version: link:../../packages/office
       '@types/node':
         specifier: ^22.0.0
         version: 22.20.5

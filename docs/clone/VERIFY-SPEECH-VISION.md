@@ -143,6 +143,19 @@
 
 ---
 
+### 4.5 C2 补充核实（2026-10-25，`feat/clone-read`）
+
+官方文档这次能打开（<https://api-docs.deepseek.com/guides/vision/>、价格页），§4.1 的结论更新为：
+
+- 模型名：`deepseek-flash` 支持读图；旧名 `deepseek-v4-flash-vision-exp` 仍可用。官方云端「拆片 · 读图」默认用 `deepseek-flash`（`CLOUD_VISION_MODEL`）。
+- 每张图最多按 **1024 token** 计（约 1300×1300 像素当量），server 预扣按每图 1024 估（`IMAGE_TOKENS`）。
+- 图片只能放在 **user** 消息里（适配器只对 user 消息转图片块）。
+- 上限：请求体 48 MiB、单图 32 MiB、≤ 600 张；≥ 15 张时单边 ≤ 4096。`detail` 可选 low / high / original / auto（我们不传，用默认）。
+- 价格（flash）：输入未命中 $0.15 / M（闲时）、$0.3 / M（忙时）；输出 $0.6 / $1.2；忙时为工作日 UTC 01–04、06–10。
+- flash 默认开思考模式（耗时会长一些，C2 没有关）。
+
+仍需真机确认：`deepseek-chat` 带图是报错还是忽略图片；真实 `usage.prompt_tokens` 与 1024 / 图 的偏差；思考模式下一次读片（full 约 7 次带图调用）的总耗时；server 读图请求体 8 MB 上限是否够（拼图 jpg 一张约 100–300 KB，单次 ≤ 6 张）。
+
 ## 5. 未能核实项汇总
 
 | # | 项 | 当前取值 | 怎么确认 |

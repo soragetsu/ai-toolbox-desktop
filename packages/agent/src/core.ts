@@ -1,4 +1,4 @@
-import type { ToolPlugin, ToolDefinition, PluginContext } from '@toolbox/plugin-sdk'
+import type { ToolPlugin, ToolDefinition, PluginContext, LlmContentPart } from '@toolbox/plugin-sdk'
 
 export type ChatRole = 'system' | 'user' | 'assistant' | 'tool'
 export interface ChatMessage {
@@ -12,6 +12,10 @@ export interface ChatMessage {
    * 只在同一协议的下一轮请求中原样回传；发往 OpenAI 兼容接口 / 云端时会被去掉。
    */
   raw?: { protocol: string; content: unknown }
+  /**
+   * 多模态内容块（只用于 user 消息，读图）：有它时各协议适配器按它发送，content 只是同内容的纯文本版（日志 / 估算用）。
+   */
+  parts?: LlmContentPart[]
 }
 
 export type AgentEvent =

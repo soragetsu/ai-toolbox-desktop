@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  CLOUD_PROVIDER_ID, LLM_FEATURES, dropProviderFromSelections, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection,
+  CLOUD_PROVIDER_ID, LLM_FEATURES, dropProviderFromSelections, followsDefault, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection,
   type LlmFeature, type LlmProviderConfig, type LlmSelection,
 } from '../src/index'
 
@@ -14,7 +14,8 @@ const providers: LlmProviderConfig[] = [
   { id: 'p_qw', name: '通义千问', protocol: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus'] },
 ]
 const cloud: LlmSelection = { providerId: CLOUD_PROVIDER_ID }
-const ALL = LLM_FEATURES.map((f) => f.id)
+/** 跟随统一模型的板块（「拆片 · 读图」clone.vision 不跟随，见 llm-vision.test.ts） */
+const ALL = LLM_FEATURES.map((f) => f.id).filter(followsDefault)
 
 /** 升级前各板块实际用的模型：assistant 用 llmAssistant，其余（客服 / 获客 / 剪辑文案）都映射到 llmService */
 function legacyResolve(saved: Record<string, any>, feature: LlmFeature): LlmSelection {

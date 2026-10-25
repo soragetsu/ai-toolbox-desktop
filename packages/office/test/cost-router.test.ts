@@ -61,3 +61,13 @@ test('parsePlan：取最后一个 json 代码块，补 id、过滤工具；非�
   assert.throws(() => parsePlan('{"steps":[{"title":"a","expert":"ghost"}]}', EMPLOYEES), /不在团队里/)
   assert.throws(() => parsePlan('{"steps":[{"title":"a","expert":"writer","needs":["s2"]},{"title":"b","expert":"writer"}]}', EMPLOYEES), /不是前面的步骤/)
 })
+
+test('读片 clone.read：走「拆片 · 读图」板块，不跟随统一模型；导演可用', () => {
+  const llm = { llmProviders: [{ id: 'ds' }], llmDefault: { providerId: 'ds' } }
+  assert.equal(routeFromSettings({}, 'clone.read'), 'cloud')
+  assert.equal(routeFromSettings(llm, 'clone.read'), 'cloud')
+  assert.equal(routeFromSettings({ ...llm, llmFeatures: { 'clone.vision': { providerId: 'ds' } } }, 'clone.read'), 'own')
+  assert.equal(routeFromSettings({ llmFeatures: { 'clone.vision': { providerId: 'gone' } } }, 'clone.read'), 'cloud')
+  const director = EMPLOYEES.find((e) => e.tools.includes('clone.read'))
+  assert.ok(director, '应有员工能用 clone.read')
+})

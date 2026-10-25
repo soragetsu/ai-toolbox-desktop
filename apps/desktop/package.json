@@ -25,6 +25,7 @@
     "@toolbox/agent": "workspace:*",
     "@toolbox/office": "workspace:*",
     "@toolbox/plugin-analyze": "workspace:*",
+    "@toolbox/plugin-clone": "workspace:*",
     "@toolbox/plugin-editor": "workspace:*",
     "@toolbox/plugin-image": "workspace:*",
     "@toolbox/plugin-leads": "workspace:*",

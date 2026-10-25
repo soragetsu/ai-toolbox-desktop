@@ -8,6 +8,7 @@ import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
 import leadsPlugin from '@toolbox/plugin-leads'
 import analyzePlugin from '@toolbox/plugin-analyze'
+import clonePlugin from '@toolbox/plugin-clone'
 import webPlugin from '@toolbox/plugin-web'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
@@ -140,7 +141,7 @@ async function initCore() {
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
-  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin]) await core.use(p)
+  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin]) await core.use(p)
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连

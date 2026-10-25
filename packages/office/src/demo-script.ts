@@ -90,6 +90,7 @@ export function buildDemoScript(goal = DEMO_GOAL): DemoItem[] {
       prog('s2', 65, '拆片 2/2'),
       st('director', 'working', '拆片 2/2'),
       lg('director', 'tool', 'analyze.video · 参考 2', '抽帧 36 张 · 镜头切分 11 段 · 口播转写 168 字', 1000),
+      lg('director', 'tool', 'clone.read · 参考 1', '粗读 3 页 · 细读 4 段 · 读字 3 页 · 核对 14 条（删 2）· 格式：口播种草', 900),
       lg('director', 'output', '爆款结构卡：0–3 秒痛点钩子 → 对比实验 → 质地特写 → 价格锚点 → 引导评论', '钩子句式：「冬天手干到裂口的姐妹看过来」\n节奏：平均 2.1 秒一切，字幕全程居中大字', 800),
       out('director', 's2', 'card', '爆款结构卡'),
       done('s2'),
