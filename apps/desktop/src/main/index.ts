@@ -98,6 +98,8 @@ async function initCore() {
       // 打包后使用内置的 resources/bin/ffmpeg(.exe) / ffprobe(.exe)（见 scripts/fetch-ffmpeg.ps1、fetch-ffmpeg-mac.sh）
       ffmpegPath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffmpeg${EXE}`) : 'ffmpeg',
       ffprobePath: app.isPackaged ? join(process.resourcesPath, 'bin', `ffprobe${EXE}`) : 'ffprobe',
+      // 拆片拼图标签用的得意黑（resources/fonts，electron-builder extraResources 打进包）
+      fontsDir: app.isPackaged ? join(process.resourcesPath, 'fonts') : join(app.getAppPath(), 'resources', 'fonts'),
     },
     log: (...a) => console.log('[plugin]', ...a),
     progress: (taskId, value, note) => win?.webContents.send('task:progress', { taskId, value, note }),

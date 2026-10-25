@@ -14,6 +14,10 @@ export interface DouyinCapture {
   /** 诊断用：本次见到的接口及字段，不含字段值 */
   summary(): CaptureSummary
   dispose(): void
+  /**
+   * 拆片取片（analyze.fetchRef）用：页面自己请求到的 aweme/detail 原样；null = 接口明确说作品不存在 / 不可见；undefined = 还没见到
+   */
+  detail(awemeId: string): Record<string, any> | null | undefined
 }
 
 export interface CaptureSummary {
@@ -145,6 +149,13 @@ export function createCaptureState() {
   /** 推荐流地址里没有作品 id 时，以最近打开详情 / 评论的作品为当前视频 */
   let lastActive: string | undefined
   const seen = new Map<string, { count: number; fields: Set<string> }>()
+  /** 作品详情原样（取片要 video.bit_rate / play_addr），只留最近 20 条 */
+  const details = new Map<string, Json | null>()
+  const keepDetail = (id: string, value: Json | null) => {
+    details.delete(id)
+    details.set(id, value)
+    if (details.size > 20) details.delete(details.keys().next().value!)
+  }
 
   const remember = (video: PageVideo | undefined) => {
     if (!video) return
@@ -182,6 +193,9 @@ export function createCaptureState() {
           const video = parseVideo(body.aweme_detail)
           remember(video)
           if (video) lastActive = video.awemeId
+          const asked = query.get('aweme_id') ?? ''
+          if (video) keepDetail(video.awemeId, body.aweme_detail)
+          else if (asked && (body.filter_detail || body.aweme_detail === null)) keepDetail(asked, null)
           return
         }
         case 'list': {
@@ -231,6 +245,7 @@ export function createCaptureState() {
       cookieLoggedIn = value
       if (!value) { apiLoggedIn = undefined; self.clear() }
     },
+    detail: (awemeId: string) => details.get(awemeId),
     summary(): CaptureSummary {
       return { endpoints: [...seen].map(([path, v]) => ({ path, count: v.count, fields: [...v.fields].sort() })) }
     },
@@ -306,6 +321,7 @@ export function attachCapture(contents: WebContents): DouyinCapture {
   return {
     snapshot: () => state.snapshot(contents.isDestroyed() ? '' : contents.getURL()),
     summary: () => state.summary(),
+    detail: (awemeId) => state.detail(awemeId),
     dispose() {
       if (disposed) return
       disposed = true

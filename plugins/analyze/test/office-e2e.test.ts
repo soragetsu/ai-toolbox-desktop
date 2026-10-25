@@ -205,7 +205,7 @@ test('爆款导演端到端：经理拆解 → 导演搜索 + 拆片 → 文案�
     assert.deepEqual(q.items.filter((i) => i.stepId === 's1').map((i) => [i.tool, i.route, i.note]), [['web.search', 'cloud', '云端 · 暂不计费'], ['analyze.video', 'local', '本机 · 不扣积分']])
 
     // 越权：导演会话只拿到自己的工具；模型硬要调 image.generate → Direct 报未知工具，没执行
-    assert.deepEqual(model.seen.find((x) => x.who === 'director')!.tools.sort(), ['analyze__video', 'web__fetch', 'web__search'])
+    assert.deepEqual(model.seen.find((x) => x.who === 'director')!.tools.sort(), ['analyze__cut', 'analyze__fetchRef', 'analyze__frames', 'analyze__tiles', 'analyze__video', 'web__fetch', 'web__search'])
     assert.deepEqual(model.seen.find((x) => x.who === 'writer')!.tools, ['editor__copywrite'])
     const denied = toolResults.find((r) => r.tool === 'image.generate' || r.tool === 'image__generate')
     assert.match(String(denied?.output?.error ?? ''), /未知工具/)

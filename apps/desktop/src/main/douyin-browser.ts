@@ -6,6 +6,7 @@ import { writeFile } from 'node:fs/promises'
 import { attachCapture, mergeSnapshot, type DouyinCapture } from './douyin-capture'
 import { createDouyinPanel, registerDouyinPanelIpc, type DouyinPanel, type PanelPrefs, type PanelState } from './douyin-panel'
 import { getBrowserRules, setBrowserHost, type ActionResult, type BrowserHost, type DraftTarget, type NavigateTo } from '@toolbox/plugin-leads'
+import { awemeIdOf, setDouyinRefHost, type DouyinRefHost, type DouyinRefPage } from '@toolbox/plugin-analyze'
 
 const HOME = 'https://www.douyin.com/'
 const onDomain = (hostname: string, domains: string[]) => domains.some((d) => hostname === d || hostname.endsWith(`.${d}`))
@@ -243,8 +244,50 @@ export function registerDouyinBrowser(main: BrowserWindow) {
   }
   setBrowserHost(host)
 
+  /**
+   * 拆片取片（analyze.fetchRef，老板审批后才会调用）：在用户自己的抖音窗口里打开视频页，
+   * 等页面自己请求到 aweme/detail（douyin-capture 只读响应），下载用同一个 session。不发额外的接口请求。
+   */
+  async function fetchDouyinVideo(raw: string): Promise<DouyinRefPage> {
+    const active = ensureWindow()
+    if (active.isMinimized()) active.restore()
+    active.show()
+    notify()
+    searchQueue = undefined
+    const go = async (url: string) => {
+      try { await active.webContents.loadURL(allowedInPage(url)) } catch (error) {
+        if (!/ERR_ABORTED/.test(errorText(error))) throw error
+      }
+    }
+    await go(raw)
+    let finalUrl = live() ? active.webContents.getURL() : raw
+    const awemeId = awemeIdOf(finalUrl) ?? awemeIdOf(raw)
+    // 短链 / 分享页（iesdouyin）落地后换到网页版视频页，页面才会请求作品详情
+    if (awemeId && !finalUrl.startsWith(`${HOME}video/`)) {
+      await go(videoUrl(awemeId))
+      finalUrl = live() ? active.webContents.getURL() : finalUrl
+    }
+    const loggedIn = () => capture?.snapshot().loggedIn
+    if (!awemeId) return { finalUrl, loggedIn: loggedIn() }
+    const deadline = Date.now() + 15_000
+    while (live() && Date.now() < deadline) {
+      const detail = capture?.detail(awemeId)
+      if (detail !== undefined) return { finalUrl, awemeId, detail, loggedIn: loggedIn() }
+      await new Promise((r) => setTimeout(r, 300))
+    }
+    if (!live()) throw new Error('抖音工作台已关闭')
+    return { finalUrl, awemeId, loggedIn: loggedIn() }
+  }
+  const refHost: DouyinRefHost = {
+    openVideo: fetchDouyinVideo,
+    // 视频 CDN 需要抖音页面的来源；Cookie 等仍由同一个 persist:douyin 分区自动带上
+    fetch: (url, init) => douyinSession.fetch(url, { referrer: HOME, referrerPolicy: 'unsafe-url', credentials: 'include', signal: init?.signal }),
+  }
+  setDouyinRefHost(refHost)
+
   main.on('closed', () => {
     setBrowserHost(undefined)
+    setDouyinRefHost(undefined)
     disposePanelIpc()
     ipcMain.removeListener('douyin-view:response', onResponse)
     if (live()) win!.close()
