@@ -1,7 +1,7 @@
 /** ApprovalGate：单次批准 / 同类都批准 / 拒绝 / 只阻塞一个员工 / 撤销，离线运行 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { ApprovalGate, type OfficeEvent } from '../src/index'
+import { ApprovalGate, approvalKindOf, type OfficeEvent } from '../src/index'
 
 const tool = { name: 'image.generate', description: '生图', requiresApproval: true }
 function setup() {
@@ -88,4 +88,9 @@ test('signal 中止时撤掉待批项', async () => {
   assert.equal((await p).ok, false)
   assert.equal(gate.pending().length, 0)
   assert.ok(events.some((e) => e.type === 'approval.resolved' && e.decision === 'reject'))
+})
+
+test('approvalKindOf：抖音取片（analyze.fetchRef）按对外请求审批，其余拆片工具不算对外', () => {
+  assert.equal(approvalKindOf('analyze.fetchRef'), 'external')
+  assert.equal(approvalKindOf('analyze.video'), 'credits')
 })

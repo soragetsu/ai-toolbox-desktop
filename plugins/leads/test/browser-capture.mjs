@@ -126,4 +126,17 @@ assert.equal(awemeIdFromUrl('https://www.douyin.com/'), undefined)
   assert.equal(cookies.listenerCount('changed'), 0)
 }
 
+// 拆片取片（analyze.fetchRef）：保留作品详情原样，不可见作品记 null（feat/analyze-v2 追加）
+{
+  const state = createCaptureState()
+  const raw = await fixture('aweme-detail')
+  assert.equal(state.detail(VIDEO), undefined)
+  state.ingest(`${API}/aweme/detail/?aweme_id=${VIDEO}`, raw)
+  assert.deepEqual(state.detail(VIDEO), raw.aweme_detail)
+  state.ingest(`${API}/aweme/detail/?aweme_id=7300000000000000099`, { status_code: 0, aweme_detail: null, filter_detail: { filter_reason: 'status_self_see' } })
+  assert.equal(state.detail('7300000000000000099'), null)
+  for (let i = 0; i < 25; i++) state.ingest(`${API}/aweme/detail/?aweme_id=8${i}`, { aweme_detail: { ...raw.aweme_detail, aweme_id: `8${i}` } })
+  assert.equal(state.detail(VIDEO), undefined) // 只留最近 20 条
+}
+
 console.log('browser-capture ok')

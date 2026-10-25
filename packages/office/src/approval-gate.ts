@@ -22,7 +22,8 @@ export interface ApprovalGateOptions {
 
 /** 对外发送类工具；其余需要审批的按「扣积分 / 付费 API」处理 */
 export function approvalKindOf(tool: string): Exclude<ApprovalKind, 'quote'> {
-  return /^douyin\.|^leads\.(sendReply|auto\.)|^service\.reply$/.test(tool) ? 'external' : 'credits'
+  // analyze.fetchRef：用老板的抖音登录态访问抖音取片，属于对外请求
+  return /^douyin\.|^leads\.(sendReply|auto\.)|^service\.reply$|^analyze\.fetchRef$/.test(tool) ? 'external' : 'credits'
 }
 
 export function needsApproval(tool: ApprovalCheck['tool'], input: unknown): boolean {

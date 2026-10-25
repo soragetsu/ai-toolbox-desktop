@@ -8,8 +8,20 @@ import type { PluginContext } from '@toolbox/plugin-sdk'
  * 字段映射与按句切分和 server/src/speech.ts 保持一致（两边各一份，改动请同步）。
  */
 
-export interface AsrSegment { start: number; end: number; text: string }
-export interface AsrResult { segments: AsrSegment[]; duration: number }
+/** 词级时间（秒）：火山逐字、不带标点；OpenAI 兼容按词。只在 transcribe(…, { words: true }) 时出现 */
+export interface AsrWord { text: string; start: number; end: number; confidence?: number }
+export interface AsrSegment { start: number; end: number; text: string; words?: AsrWord[]; speaker?: string }
+export interface AsrResult {
+  segments: AsrSegment[]
+  duration: number
+  /** 只在请求 words 时给出：exact=服务商给了词级；none=没给（调用方自行按字数插值） */
+  wordLevel?: 'exact' | 'approx' | 'none'
+}
+export interface TranscribeOptions {
+  language?: string
+  /** 取证用：要词级时间（火山 show_utterances + 关 enable_ddc；OpenAI 兼容追加 word 粒度）。剪辑字幕不传，行为不变 */
+  words?: boolean
+}
 export interface TtsSentence { text: string; start: number; end: number }
 export interface TtsResult { audio: Buffer; format: 'mp3' | 'wav'; duration: number; sentences: TtsSentence[] }
 export interface Voice { id: string; name: string; gender?: 'male' | 'female'; tags?: string[] }
@@ -44,7 +56,7 @@ export class SpeechNotConfiguredError extends Error {
 }
 
 export interface SpeechClient {
-  transcribe(audio: Buffer, format: 'mp3' | 'wav', opts?: { language?: string }): Promise<AsrResult>
+  transcribe(audio: Buffer, format: 'mp3' | 'wav', opts?: TranscribeOptions): Promise<AsrResult>
   synthesize(text: string, opts: { voice: string; speed: number }): Promise<TtsResult>
   voices(): Promise<Voice[]>
 }
@@ -179,22 +191,58 @@ export async function synthesizeSentences(one: (text: string) => Promise<{ audio
   return { audio: Buffer.concat(parts.map((p, i) => (i === 0 ? p.audio : stripId3(p.audio)))), format: 'mp3', duration: round3(t), sentences }
 }
 
-export function parseVolcAsr(j: any, fallbackDuration: number): AsrResult {
+/** 词：过滤空文本 / 非有限数 / end < start；end == start 时补 20ms（VERIFY-SPEECH-VISION §1.3） */
+function asrWord(text: unknown, start: number, end: number, confidence?: unknown): AsrWord | undefined {
+  const t = String(text ?? '').trim()
+  if (!t || !Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined
+  const c = Number(confidence)
+  return { text: t, start: round3(start), end: round3(end === start ? start + 0.02 : end), ...(confidence !== undefined && Number.isFinite(c) ? { confidence: c } : {}) }
+}
+const withWordLevel = (r: AsrResult): AsrResult => ({ ...r, wordLevel: r.segments.some((g) => g.words?.length) ? 'exact' : 'none' })
+
+/** opts.words 为真时解析 utterances[].words（毫秒）与说话人；否则与旧版输出完全一致 */
+export function parseVolcAsr(j: any, fallbackDuration: number, opts: { words?: boolean } = {}): AsrResult {
   const segments: AsrSegment[] = (j?.result?.utterances ?? [])
-    .map((u: any) => ({ start: Number(u.start_time) / 1000, end: Number(u.end_time) / 1000, text: String(u.text ?? '').trim() }))
+    .map((u: any) => {
+      const seg: AsrSegment = { start: Number(u.start_time) / 1000, end: Number(u.end_time) / 1000, text: String(u.text ?? '').trim() }
+      if (!opts.words) return seg
+      const words = (Array.isArray(u.words) ? u.words : [])
+        .map((w: any) => asrWord(w?.text, Number(w?.start_time) / 1000, Number(w?.end_time) / 1000, w?.confidence))
+        .filter(Boolean) as AsrWord[]
+      if (words.length) seg.words = words
+      const speaker = u.additions?.speaker ?? u.speaker
+      if (speaker !== undefined && speaker !== null && String(speaker)) seg.speaker = String(speaker)
+      return seg
+    })
     .filter((s: AsrSegment) => s.text && Number.isFinite(s.start) && Number.isFinite(s.end))
   const ms = Number(j?.audio_info?.duration ?? j?.result?.additions?.duration)
-  return { segments, duration: ms > 0 ? ms / 1000 : fallbackDuration }
+  const r = { segments, duration: ms > 0 ? ms / 1000 : fallbackDuration }
+  return opts.words ? withWordLevel(r) : r
 }
 
-export function parseOpenAiAsr(j: any, fallbackDuration: number): AsrResult {
+/** OpenAI 兼容：顶层 words[]（秒）按开始时间归到所属段（段前的归第一段，段间空隙归前一段） */
+export function parseOpenAiAsr(j: any, fallbackDuration: number, opts: { words?: boolean } = {}): AsrResult {
   const segments: AsrSegment[] = (j?.segments ?? [])
     .map((s: any) => ({ start: Number(s.start), end: Number(s.end), text: String(s.text ?? '').trim() }))
     .filter((s: AsrSegment) => s.text && Number.isFinite(s.start) && Number.isFinite(s.end))
   if (!segments.length && typeof j?.text === 'string' && j.text.trim()) segments.push({ start: 0, end: Number(j.duration) || fallbackDuration, text: j.text.trim() })
   const d = Number(j?.duration)
-  return { segments, duration: d > 0 ? d : fallbackDuration }
+  const r = { segments, duration: d > 0 ? d : fallbackDuration }
+  if (!opts.words) return r
+  const words = (Array.isArray(j?.words) ? j.words : [])
+    .map((w: any) => asrWord(w?.word ?? w?.text, Number(w?.start), Number(w?.end), w?.confidence ?? w?.probability))
+    .filter(Boolean) as AsrWord[]
+  for (const w of words) {
+    let k = 0
+    while (k + 1 < segments.length && segments[k + 1].start <= w.start) k++
+    const seg = segments[k]
+    if (seg) (seg.words ??= []).push(w)
+  }
+  return withWordLevel(r)
 }
+
+/** OpenAI 官方：只有 whisper-1 支持 verbose_json 的时间粒度；gpt-4o-*-transcribe 只回 json（VERIFY-SPEECH-VISION §3） */
+export const openAiSupportsWords = (model: string) => !/gpt-4o.*transcribe/i.test(model)
 
 // ---------- 客户端 ----------
 
@@ -261,8 +309,10 @@ function cloudClient(ctx: PluginContext): SpeechClient {
   }
   return {
     async transcribe(audio, format, opts = {}) {
-      const r = await call('/v1/asr/transcribe', { audio: audio.toString('base64'), format, ...(opts.language ? { language: opts.language } : {}) })
-      return { segments: r.segments ?? [], duration: Number(r.duration) || 0 }
+      const r = await call('/v1/asr/transcribe', { audio: audio.toString('base64'), format, ...(opts.language ? { language: opts.language } : {}), ...(opts.words ? { words: true } : {}) })
+      const out: AsrResult = { segments: r.segments ?? [], duration: Number(r.duration) || 0 }
+      // 旧 server 不认 words：段里没有词时 wordLevel=none，由调用方插值
+      return opts.words ? { ...out, wordLevel: r.wordLevel === 'exact' || r.wordLevel === 'approx' ? r.wordLevel : withWordLevel(out).wordLevel } : out
     },
     async synthesize(text, opts) {
       const r = await call('/v1/tts/synthesize', { text: checkText(text), voice: opts.voice, speed: checkSpeed(opts.speed), format: 'mp3' })
@@ -273,6 +323,15 @@ function cloudClient(ctx: PluginContext): SpeechClient {
       return (await call('/v1/tts/voices', undefined, ctx.cloudFetch ? 'GET' : 'POST')).voices ?? []
     },
   }
+}
+
+/** 火山极速版请求参数：show_utterances 显式打开（无害，VERIFY §1.2）；取证要词级时关掉语义顺滑，词才对得上发音 */
+export const volcAsrRequest = (opts: TranscribeOptions = {}) => ({
+  model_name: 'bigmodel', enable_itn: true, enable_punc: true, show_utterances: true, ...(opts.words ? { enable_ddc: false } : {}),
+})
+const silent = (audio: Buffer, format: 'mp3' | 'wav', opts: TranscribeOptions = {}): AsrResult => {
+  const r = { segments: [], duration: estimateAudioSeconds(audio, format) }
+  return opts.words ? { ...r, wordLevel: 'none' } : r
 }
 
 const upstreamError = async (what: string, r: Response) => new Error(`${what}错误 ${r.status}: ${(await r.text()).slice(0, 300)}`)
@@ -305,16 +364,16 @@ function volcApiKeyClient(apiKey: string, base: string, v: NonNullable<SpeechSet
         body: JSON.stringify({
           user: { uid: 'toolbox' },
           audio: { data: audio.toString('base64'), format, ...(opts.language ? { language: opts.language } : {}) },
-          request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true },
+          request: volcAsrRequest(opts),
         }),
         signal: AbortSignal.timeout(300_000),
       })
       const code = r.headers.get('x-api-status-code')
       const msg = r.headers.get('x-api-message') ?? ''
-      if (code === '20000003') return { segments: [], duration: estimateAudioSeconds(audio, format) }
+      if (code === '20000003') return silent(audio, format, opts)
       if (r.status === 401 || r.status === 403) throw new SpeechNotConfiguredError(`${authHint}${msg ? `（${msg}）` : ''}`)
       if (!r.ok || (code && code !== '20000000')) throw new Error(`语音识别服务错误 ${code ?? r.status}${msg ? `: ${msg}` : ''}`.slice(0, 300))
-      return parseVolcAsr(await r.json(), estimateAudioSeconds(audio, format))
+      return parseVolcAsr(await r.json(), estimateAudioSeconds(audio, format), opts)
     },
     synthesize(text, opts) {
       const speed = checkSpeed(opts.speed)
@@ -379,14 +438,16 @@ function ownClient(s: SpeechSettings, fetchFn: typeof fetch): SpeechClient {
       async transcribe(audio, format, opts = {}) {
         const form = new FormData()
         form.append('file', new Blob([new Uint8Array(audio)], { type: format === 'wav' ? 'audio/wav' : 'audio/mpeg' }), `audio.${format}`)
-        form.append('model', o.asrModel || 'whisper-1')
+        const model = o.asrModel || 'whisper-1'
+        form.append('model', model)
         form.append('response_format', 'verbose_json')
         form.append('timestamp_granularities[]', 'segment')
+        if (opts.words && openAiSupportsWords(model)) form.append('timestamp_granularities[]', 'word')
         if (opts.language) form.append('language', opts.language.split('-')[0])
         const r = await fetchFn(`${base}/audio/transcriptions`, { method: 'POST', headers: auth, body: form, signal: AbortSignal.timeout(300_000) })
         if (r.status === 401) throw new SpeechNotConfiguredError('OpenAI 兼容接口 API Key 无效')
         if (!r.ok) throw await upstreamError('语音识别服务', r)
-        return parseOpenAiAsr(await r.json(), estimateAudioSeconds(audio, format))
+        return parseOpenAiAsr(await r.json(), estimateAudioSeconds(audio, format), opts)
       },
       synthesize(text, opts) {
         const speed = checkSpeed(opts.speed)
@@ -428,18 +489,18 @@ function ownClient(s: SpeechSettings, fetchFn: typeof fetch): SpeechClient {
         body: JSON.stringify({
           user: { uid: v.appId },
           audio: { data: audio.toString('base64'), format, ...(opts.language ? { language: opts.language } : {}) },
-          request: { model_name: 'bigmodel', enable_itn: true, enable_punc: true },
+          request: volcAsrRequest(opts),
         }),
         signal: AbortSignal.timeout(300_000),
       })
       const code = r.headers.get('x-api-status-code')
-      if (code === '20000003') return { segments: [], duration: estimateAudioSeconds(audio, format) }
+      if (code === '20000003') return silent(audio, format, opts)
       if (r.status === 401 || r.status === 403) throw new SpeechNotConfiguredError(`火山引擎鉴权失败（${code ?? r.status}），请检查 App ID / Access Token 及 ASR 资源权限`)
       if (!r.ok || (code && code !== '20000000')) {
         const msg = r.headers.get('x-api-message')
         throw new Error(`语音识别服务错误 ${code ?? r.status}: ${(msg || (await r.text())).slice(0, 300)}`)
       }
-      return parseVolcAsr(await r.json(), estimateAudioSeconds(audio, format))
+      return parseVolcAsr(await r.json(), estimateAudioSeconds(audio, format), opts)
     },
     synthesize(text, opts) {
       const speed = checkSpeed(opts.speed)

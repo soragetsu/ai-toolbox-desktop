@@ -47,7 +47,7 @@ module.exports = {
   npmRebuild: false, // 无原生模块
   win: {
     // 随安装包内置 FFmpeg（CI 中由 scripts/fetch-ffmpeg.ps1 下载到 resources/bin/）；mac 版按架构取 resources/bin/darwin-*，见 mac.extraResources
-    extraResources: [{ from: 'resources/bin', to: 'bin', filter: ['**/*', '!.gitkeep', '!darwin-*{,/**/*}'] }],
+    extraResources: [{ from: 'resources/bin', to: 'bin', filter: ['**/*', '!.gitkeep', '!darwin-*{,/**/*}'] }, { from: 'resources/fonts', to: 'fonts' }],
     target: [
       { target: 'nsis', arch: ['x64'] },
       { target: 'portable', arch: ['x64'] },
@@ -88,7 +88,7 @@ module.exports = {
     category: 'public.app-category.productivity',
     artifactName: 'AI-Toolbox-${version}-${arch}.${ext}',
     // 内置对应架构的 FFmpeg（scripts/fetch-ffmpeg-mac.sh 下载到 resources/bin/darwin-arm64 / darwin-x64）
-    extraResources: [{ from: 'resources/bin/darwin-${arch}', to: 'bin', filter: ['**/*'] }],
+    extraResources: [{ from: 'resources/bin/darwin-${arch}', to: 'bin', filter: ['**/*'] }, { from: 'resources/fonts', to: 'fonts' }],
     identity: signMac ? undefined : null,
     hardenedRuntime: signMac,
     gatekeeperAssess: false,

@@ -32,7 +32,7 @@ export * from './folder'
 export { planVariant, planVariants, planKey, makeOrders, MERGE_TAIL, type PlanClip, type PlanInput, type PlanSegment, type VariantPlan } from './plan'
 export * from './copywrite'
 export * from './thumbs'
-export { createSpeechClient, SpeechNotConfiguredError, type SpeechSettings, type AsrResult, type AsrSegment, type TtsResult, type TtsSentence, type Voice } from './speech-client'
+export { createSpeechClient, SpeechNotConfiguredError, parseVolcAsr, parseOpenAiAsr, openAiSupportsWords, volcAsrRequest, readSpeechSettings, type SpeechSettings, type AsrResult, type AsrSegment, type AsrWord, type TranscribeOptions, type TtsResult, type TtsSentence, type Voice } from './speech-client'
 
 export interface BatchMixInput {
   clips: (string | ClipInput)[]

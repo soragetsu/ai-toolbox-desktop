@@ -57,6 +57,7 @@
 | `feat/ui-settings-login` | 重做第二期 · 设置分区导航 + 登录页 + 统一空状态（UI-REVAMP-PLAN §4.5 §4.6 §4.7）：`pages/Settings.tsx`（左侧分区导航、`#/settings?s=`，兼容 `?section=`）、`components/settings/`、`pages/Login.tsx`、`components/ServerConnect.tsx`、`components/ui/EmptyState.tsx` 与 `ui.tsx` 的 `EmptyState`；各工具页只替换空状态组件（`Image` / `Video` / `Service` / `Leads` / `leads/AutoMode` / `AssetLibrary`）；分区组件与 settings 字段不变 | 已合并（#67） |
 | `feat/analyze` | 爆款导演上岗（TALENT-MARKET-PLAN §12）：`plugins/analyze`（新，`analyze.video`）、`plugins/web`（新，`web.search` / `web.fetch`）、`server/src/routes/search.ts`（新）与 `app.ts` 一行注册、`billing.ts` 计价两行、`config.ts` 的 `deepseekToolsUrl`、`dev-mocks.ts` 搜索 mock、`.env.example` 追加、`main/index.ts` 一行 import、`main/search.ts`（新，自用 Key）、`preload/index.ts` 与 `lib/mock.ts` 追加 `search`、`packages/office` 的 director 一条与搜索路由默认值 | 已合并（#68） |
 | `spike/clone-research` | 爆款复刻 C0 研究期（CLONE-PLAN §6）：hypit 洁净室行为规格、火山 ASR / TTS 词级时间与 DeepSeek 读图接口核实、C1 / C2 输入清单：`docs/clone/`（只写文档，不改代码） | 已合并（#70） |
+| `feat/analyze-v2` | 爆款复刻 C1 拆片取证增强（docs/clone/C1-C2-BRIEF.md §1–§3）：`plugins/analyze`（词级时间 / 分词 / 对齐器、`structure.json` v2、帧差分与音频节奏、`analyze.tiles` / `analyze.frames` / `analyze.cut` / `analyze.fetchRef`）、`plugins/editor/src/speech-client.ts` 与 `server/src/speech.ts` 的 ASR 词级（只追加可选字段）、`main/douyin-browser.ts` / `douyin-capture.ts` 取片接口（追加）、`apps/desktop/resources/fonts/`（得意黑 + OFL）与 electron-builder extraResources 追加、`main/index.ts` 传字体目录一行、`packages/office` 的 director 一条与 `TOOL_LABELS` 追加 | 已合并（#71），待用户实测 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

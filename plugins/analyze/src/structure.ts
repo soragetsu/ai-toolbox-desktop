@@ -1,10 +1,10 @@
 /**
- * 组装 structure.json（CLONE-PIPELINE §5.2 的子集）：镜头、字幕、口播词、时间轴 + 几项读片指标。
+ * 组装 structure.json（v2：C1-C2-BRIEF §2.1，机器写、不含判断；v1 字段全部保留、含义不变，新增字段都可缺省）：镜头、字幕、口播词、时间轴 + 几项读片指标。
  * 读片指标是我们自己定的取证口径（只给数字和原文，不下结论），读解交给导演：
  *   开场 3 秒说了什么、多久第一次切镜、平均镜头时长、语速、每个镜头对应哪句话。
  */
 
-export const SCHEMA_VERSION = 1
+export const SCHEMA_VERSION = 2
 /** 开场窗口：判断「钩子」用 */
 export const HOOK_MS = 3000
 
@@ -16,6 +16,8 @@ export interface Source {
   fps: number
   hasAudio: boolean
   aspect: string
+  /** 来源：本机文件，或经 analyze.fetchRef 从抖音取到本机 */
+  origin?: { kind: 'file' } | { kind: 'douyin'; awemeId: string; title?: string; author?: string; url?: string }
 }
 
 export interface Shot {
@@ -28,13 +30,33 @@ export interface Shot {
   frame?: string
   /** 这个镜头里说的话 */
   speech?: string
+  /** 镜头内的帧差分峰值（≥ 0.08 的局部极大）：值得看一眼的候选，宁多勿漏 */
+  candidates?: { atMs: number; score: number }[]
 }
 
 export interface SpeechSegment {
+  /** v2：u1、u2…（证据 id） */
+  id?: string
   startMs: number
   endMs: number
   text: string
+  speaker?: string
 }
+
+/** 显示单元（带标点）对齐到逐字时间；id 稳定可引用（w1、w2…） */
+export interface SpeechWord {
+  id: string
+  /** 所属段 id */
+  seg: string
+  text: string
+  startMs: number
+  endMs: number
+  /** 时间是插值出来的（该段没有词级、漏读补洞或在识别词内部按字切） */
+  approx?: boolean
+}
+
+/** exact=服务商给了词级；approx=至少一段按字数插值；none=没有口播（v1 的 false ≙ none） */
+export type WordLevel = 'exact' | 'approx' | 'none'
 
 export interface Subtitle {
   startMs: number
@@ -77,16 +99,30 @@ export interface Structure {
     status: 'ok' | 'skipped' | 'no_audio' | 'failed'
     language?: string
     segments: SpeechSegment[]
-    /** 词级时间：豆包 ASR 现在只给段级，先空着（CLONE-PIPELINE §5.3 的缺口） */
-    words: { text: string; startMs: number; endMs: number }[]
-    wordLevel: false
+    words: SpeechWord[]
+    wordLevel: WordLevel
     note?: string
+  }
+  /** v2：画面差分分数（全量，按 fps 采样） */
+  visual?: { diff: { fps: number; scores: number[] } }
+  /** v2：音频节奏 */
+  audio?: {
+    loudness: { stepMs: number; window: 'momentary'; lufs: number[] }
+    silences: { startMs: number; endMs: number }[]
+    onsets: number[]
+    music: { present: boolean; approx: true; lufs?: number | null }
   }
   subtitles: Subtitle[]
   transcript: string
   timeline: TimelineItem[]
   metrics: Metrics
-  evidence: { frames: string[]; grids: string[]; srt?: string }
+  evidence: {
+    frames: string[]
+    grids: string[]
+    /** v2：按时间印词的拼图页（粗读页默认生成） */
+    pages?: { id: string; path: string; startMs: number; endMs: number; samples: { atMs: number; wordIds: string[] }[] }[]
+    srt?: string
+  }
   warnings: string[]
 }
 
@@ -167,11 +203,22 @@ export function computeMetrics(shots: Shot[], segments: SpeechSegment[], duratio
 export interface AssembleInput {
   source: Source
   shots: Shot[]
-  speech: Structure['speech']
+  /** wordLevel 兼容 v1 的 false（按 none 处理） */
+  speech: Omit<Structure['speech'], 'wordLevel' | 'words'> & { wordLevel: WordLevel | false; words: (SpeechWord | { text: string; startMs: number; endMs: number })[] }
   subtitles: Subtitle[]
   evidence: Structure['evidence']
+  visual?: Structure['visual']
+  audio?: Structure['audio']
   warnings?: string[]
   createdAt?: string
+}
+
+/** 帧差分峰值并入所在镜头的 candidates */
+export function attachCandidates(shots: Shot[], peaks: { atMs: number; score: number }[]): Shot[] {
+  return shots.map((s) => {
+    const c = peaks.filter((p) => p.atMs >= s.startMs && p.atMs < s.endMs)
+    return c.length ? { ...s, candidates: c } : s
+  })
 }
 
 export function assembleStructure(i: AssembleInput): Structure {
@@ -179,13 +226,18 @@ export function assembleStructure(i: AssembleInput): Structure {
     const speech = speechOfShot(s, i.speech.segments)
     return { ...s, ...(speech ? { speech } : {}) }
   })
+  const segments = i.speech.segments.map((g, k) => ({ ...g, id: g.id ?? `u${k + 1}` }))
+  const words: SpeechWord[] = i.speech.words.map((w, k) => ('id' in w ? w : { id: `w${k + 1}`, seg: '', ...w }))
+  const speech: Structure['speech'] = { ...i.speech, segments, words, wordLevel: i.speech.wordLevel === false ? (words.length ? 'approx' : 'none') : i.speech.wordLevel }
   return {
     schemaVersion: SCHEMA_VERSION,
     tool: 'analyze.video',
     createdAt: i.createdAt ?? new Date().toISOString(),
     source: i.source,
     shots,
-    speech: i.speech,
+    speech,
+    ...(i.visual ? { visual: i.visual } : {}),
+    ...(i.audio ? { audio: i.audio } : {}),
     subtitles: i.subtitles,
     transcript: i.speech.segments.map((g) => g.text).join(''),
     timeline: shots.map((s) => ({ shotId: s.id, startMs: s.startMs, endMs: s.endMs, speech: s.speech ?? '', ...(s.frame ? { frame: s.frame } : {}) })),
@@ -211,6 +263,9 @@ export function summarize(s: Structure, o: { limit?: number; maxChars?: number }
     source: { ...s.source },
     metrics: s.metrics,
     speech: s.speech.status,
+    wordLevel: s.speech.wordLevel,
+    /** 粗读拼图页（证据 id 与相对路径），细看某段用 analyze.tiles */
+    pages: (s.evidence.pages ?? []).map((p) => `${p.id} ${p.path} ${clock(p.startMs)}–${clock(p.endMs)}`),
     timeline: lines,
     transcript,
     warnings: s.warnings,

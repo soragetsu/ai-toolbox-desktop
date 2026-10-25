@@ -279,4 +279,38 @@ await ok('按句切分 / MP3 时长与 server 一致', async () => {
   assert.ok(Math.abs(mp3Duration(silentMp3(100)) - 3.6) < 1e-9)
 })
 
+await ok('词级（words: true）：火山 / API Key / OpenAI / 云端四条路径解析词；不传 words 时输出不变', async () => {
+  const volcBody = { audio_info: { duration: 2000 }, result: { utterances: [{ start_time: 100, end_time: 900, text: '你好！', words: [{ text: '你', start_time: 100, end_time: 400 }, { text: '好', start_time: 400, end_time: 900, confidence: 0.8 }] }, { start_time: 1000, end_time: 1800, text: '再见' }] } }
+  const expected = { segments: [{ start: 0.1, end: 0.9, text: '你好！', words: [{ text: '你', start: 0.1, end: 0.4 }, { text: '好', start: 0.4, end: 0.9, confidence: 0.8 }] }, { start: 1, end: 1.8, text: '再见' }], duration: 2, wordLevel: 'exact' }
+  for (const settings of [VOLC, VOLC_KEY]) {
+    const f = fakeFetch(() => jsonRes(volcBody, 200, { 'x-api-status-code': '20000000' }))
+    const c = createSpeechClient(makeCtx(settings), { fetch: f.fn })
+    assert.deepEqual(await c.transcribe(Buffer.alloc(3200), 'mp3', { words: true }), expected)
+    assert.equal(f.calls[0].body.request.show_utterances, true)
+    assert.equal(f.calls[0].body.request.enable_ddc, false)
+    // 剪辑字幕路径：不带 words，段里不出现 words、也没有 wordLevel
+    assert.deepEqual(await c.transcribe(Buffer.alloc(3200), 'mp3'), { segments: [{ start: 0.1, end: 0.9, text: '你好！' }, { start: 1, end: 1.8, text: '再见' }], duration: 2 })
+    assert.equal(f.calls[1].body.request.enable_ddc, undefined)
+  }
+  const oa = fakeFetch(() => jsonRes({ text: 'hi there', duration: 3, segments: [{ start: 0, end: 1.5, text: ' hi' }, { start: 1.5, end: 3, text: ' there' }], words: [{ word: 'hi', start: 0.2, end: 0.8 }, { word: 'there', start: 1.6, end: 2.5 }] }))
+  const c = createSpeechClient(makeCtx(OA), { fetch: oa.fn })
+  const r = await c.transcribe(Buffer.alloc(100), 'wav', { words: true })
+  assert.equal(r.wordLevel, 'exact')
+  assert.deepEqual(r.segments.map((s) => s.words), [[{ text: 'hi', start: 0.2, end: 0.8 }], [{ text: 'there', start: 1.6, end: 2.5 }]])
+  assert.deepEqual(oa.calls[0].init.body.getAll('timestamp_granularities[]'), ['segment', 'word'])
+  // gpt-4o-*-transcribe 不支持时间粒度：不追加 word，wordLevel=none
+  const oa4 = fakeFetch(() => jsonRes({ text: 'hi', duration: 1 }))
+  const c4 = createSpeechClient(makeCtx({ ...OA, openai: { ...OA.openai, asrModel: 'gpt-4o-transcribe' } }), { fetch: oa4.fn })
+  assert.equal((await c4.transcribe(Buffer.alloc(100), 'wav', { words: true })).wordLevel, 'none')
+  assert.deepEqual(oa4.calls[0].init.body.getAll('timestamp_granularities[]'), ['segment'])
+  // 云端：请求带 words，server 原样带回；旧 server 不认 words 时 wordLevel=none
+  const cf = fakeFetch((url, body) => jsonRes(body.words ? { segments: expected.segments, duration: 2, wordLevel: 'exact' } : { segments: [{ start: 0, end: 1, text: '旧' }], duration: 1 }))
+  const cc = createSpeechClient(makeCtx({ mode: 'cloud' }, { cloudFetch: (p, init) => cf.fn(`https://cloud.test${p}`, init) }))
+  assert.deepEqual(await cc.transcribe(Buffer.from('a'), 'mp3', { words: true }), expected)
+  assert.equal(cf.calls[0].body.words, true)
+  const old = fakeFetch(() => jsonRes({ segments: [{ start: 0, end: 1, text: '旧' }], duration: 1 }))
+  const co = createSpeechClient(makeCtx({ mode: 'cloud' }, { cloudFetch: (p, init) => old.fn(`https://cloud.test${p}`, init) }))
+  assert.deepEqual(await co.transcribe(Buffer.from('a'), 'mp3', { words: true }), { segments: [{ start: 0, end: 1, text: '旧' }], duration: 1, wordLevel: 'none' })
+})
+
 console.log(`\n语音客户端全部通过：${pass} 项`)
