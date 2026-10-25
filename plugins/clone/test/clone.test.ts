@@ -1,0 +1,217 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
+import { needsApproval } from '@toolbox/plugin-sdk'
+import { analyzeVideo, type Structure } from '@toolbox/plugin-analyze'
+import clonePlugin, { VisionQuota, VisionQuotaError, dailyLimitOf, expectedCalls, extractJson, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
+import { makeSample } from '../../analyze/test/sample'
+
+const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
+const FFPROBE = process.env.FFPROBE_PATH ?? FFMPEG.replace(/ffmpeg(\.exe)?$/, 'ffprobe$1')
+let hasFfmpeg = true
+try { execFileSync(FFMPEG, ['-version'], { stdio: 'ignore' }) } catch { hasFfmpeg = false }
+
+const textOf = (req: LlmCallRequest) => {
+  const u = req.messages.filter((m) => m.role === 'user')
+  const first = u[0].content
+  return typeof first === 'string' ? first : first.filter((p): p is Extract<LlmContentPart, { type: 'text' }> => p.type === 'text').map((p) => p.text).join('\n')
+}
+const pagesOf = (req: LlmCallRequest) => [...textOf(req).matchAll(/拼图页 (p-[\w.-]+?)[（：]/g)].map((m) => m[1])
+const roundOf = (t: string) => (/概览拼图/.test(t) ? 'r1' : /这一段/.test(t) ? 'r2' : /逐格读出/.test(t) ? 'r3' : /之前得出的结论/.test(t) ? 'r4' : /老板要用自己/.test(t) ? 'r5' : '?')
+
+interface FakeOpts { badR2?: 'always' | 'once'; r4?: (ids: string[], text: string) => any[] }
+
+/** 假模型：按轮返回固定 JSON；记录每次调用 */
+function fakeLlm(o: FakeOpts = {}) {
+  const calls: { round: string; images: number; retry: boolean }[] = []
+  let r2Bad = 0
+  const pages: string[][] = []
+  const llm = async (feature: string, req: LlmCallRequest) => {
+    assert.equal(feature, 'clone.vision')
+    const t = textOf(req)
+    const round = roundOf(t)
+    const images = req.messages.flatMap((m) => (typeof m.content === 'string' ? [] : m.content)).filter((p) => p.type === 'image').length
+    calls.push({ round, images, retry: req.messages.length > 2 })
+    const pg = pagesOf(req)
+    pages.push(pg)
+    let body: any
+    if (round === 'r1') {
+      body = {
+        format: { id: 'listicle', confidence: 0.8, why: '三段换色' }, thesis: '颜色切换制造节奏',
+        hook: { mechanism: ['否定式断言'], words: ['w1', 'w4'], visual: '红色满屏', evidence: [`${pg[0]}#1`] },
+        arc: [{ phase: '开场', start: 0, end: 2, words: ['w1', 'w4'], detail: true, why: '钩子' }, { phase: '主体', start: 2, end: 6, detail: true, why: '换色' }],
+        systems: [
+          { id: 'sys-color', kind: 'broll', role: '换色', behavior: '红→蓝→测试图', evidence: [`${pg[0]}#2`] },
+          { id: 'sys-ghost', kind: 'caption', role: '不存在', behavior: '引用了不存在的页', evidence: ['p-nope-01#1'] },
+        ],
+        textMoments: [], pacingNote: '2 秒一切', openQuestions: [],
+      }
+    } else if (round === 'r2') {
+      if (o.badR2 === 'always' || (o.badR2 === 'once' && r2Bad++ === 0)) return { content: '不是 JSON 抱歉', provider: '假', model: 'fake-vl' }
+      const start = Number(/（([\d.]+)s–/.exec(t)?.[1] ?? 0)
+      body = {
+        events: [
+          { system: 'sys-color', kind: 'enter', at: start + 0.1, until: start + 1, word: start < 1 ? 'w2' : 'w999', edge: 'start', serves: '换色', detail: { position: '满屏', text: start < 1 ? '红' : '' }, evidence: [`${pg[0]}#1`] },
+          { system: 'sys-ghost', kind: 'enter', at: start + 0.2, serves: '编的', evidence: ['evidence/t999.000.jpg'] },
+        ],
+        shots: [{ id: 's1', framing: 'wide', face: false }], openQuestions: [],
+      }
+    } else if (round === 'r3') {
+      body = { texts: [{ text: '红', role: 'headline', at: 0.1, until: 1, box: [0.1, 0.1, 0.5, 0.1], style: { sizeTier: 'L', color: '#FF0000', stroke: true }, evidence: [`${pg[0]}#1`] }], openQuestions: [] }
+    } else if (round === 'r4') {
+      const ids = [...t.matchAll(/^\[(c\d+)\]/gm)].map((m) => m[1])
+      body = { verdicts: o.r4 ? o.r4(ids, t) : ids.map((id) => ({ id, verdict: 'keep', reason: '对得上' })) }
+    } else if (round === 'r5') {
+      body = { transferable: ['每 2 秒换一次底色'], notTransferable: ['纯色画面要换成产品'], payoff: null, cta: { text: '关注我', words: ['w3', 'w4'] } }
+    } else throw new Error(`未知轮次：${t.slice(0, 60)}`)
+    return { content: '```json\n' + JSON.stringify(body) + '\n```', provider: '假', model: 'fake-vl' }
+  }
+  return { llm, calls, pages }
+}
+
+function ctxOf(dataDir: string, llm: any, settings: Record<string, any> = {}): PluginContext {
+  return { dataDir, settings: { ffmpegPath: FFMPEG, ffprobePath: FFPROBE, ...settings }, log() {}, progress() {}, cloud: async () => { throw new Error('不该走云端') }, llm }
+}
+
+/** 真拆一条样片，并补上 4 个字的逐字转写（w1–w4，0.2–1.0 秒） */
+async function makeTask(root: string, taskId = 'clone1') {
+  const dataDir = join(root, 'data')
+  const ctx = ctxOf(dataDir, undefined)
+  const r = await analyzeVideo({ source: makeSample(root, FFMPEG), taskId, asr: false }, ctx)
+  const s: Structure = JSON.parse(readFileSync(r.path, 'utf8'))
+  s.speech = { ...s.speech, status: 'ok', segments: [{ id: 'u1', startMs: 200, endMs: 1000, text: '关注我呀' }], words: [...'关注我呀'].map((c, k) => ({ id: `w${k + 1}`, seg: 'u1', text: c, startMs: 200 + k * 200, endMs: 400 + k * 200 })), wordLevel: 'exact' } as any
+  writeFileSync(r.path, JSON.stringify(s, null, 2))
+  return { dataDir, taskId, structurePath: r.path }
+}
+
+test('schema 校验与 JSON 提取', () => {
+  assert.deepEqual(extractJson('前言 ```json\n{"a":1}\n``` 后记'), { a: 1 })
+  assert.equal(validate({ verdicts: [{ id: 'c1', verdict: 'keep', reason: 'x' }] }, R4_SCHEMA).length, 0)
+  assert.ok(validate({ verdicts: [{ id: 'c1', verdict: 'maybe' }] }, R4_SCHEMA).length >= 1)
+})
+
+test('读图选择：不跟随统一模型；云端才审批；报价', () => {
+  const own = { llmProviders: [{ id: 'p1', defaultModel: 'qwen-vl-max', models: [] }], llmFeatures: { 'clone.vision': { providerId: 'p1' } }, llmUnified: { providerId: 'p1' } }
+  assert.equal(visionSelectionKey(own), 'own:p1:qwen-vl-max')
+  assert.equal(visionRoute({ ...own, llmFeatures: {} }), 'cloud')
+  const tool = clonePlugin.tools.find((t) => t.name === 'clone.read')!
+  clonePlugin.setup?.({ settings: {} } as any)
+  assert.equal(needsApproval(tool, {}), true)
+  clonePlugin.setup?.({ settings: own } as any)
+  assert.equal(needsApproval(tool, {}), false)
+  const q = tool.estimate!({ depth: 'quick' }, 'own')
+  assert.equal(q.ownCalls, expectedCalls('quick'))
+  assert.match(q.items[0].note!, /不扣积分/)
+  assert.match(tool.estimate!({}, 'cloud').items[0].note!, /1024 token/)
+})
+
+test('读图每日上限：第 51 次报中文错误；0 不限；跨天清零', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'clone-quota-'))
+  assert.equal(dailyLimitOf({}), 50)
+  assert.equal(dailyLimitOf({ 'clone.vision': { dailyLimit: 0 } }), 0)
+  let now = new Date(2026, 9, 25, 10)
+  const q = new VisionQuota(dir, 50, () => now)
+  for (let k = 0; k < 50; k++) q.take()
+  assert.throws(() => q.take(), (e: any) => e instanceof VisionQuotaError && /今日读图已用 50 次，达到上限（50 次 \/ 天）/.test(e.message))
+  assert.equal(new VisionQuota(dir, 50, () => now).used, 50) // 落盘
+  assert.throws(() => new VisionQuota(dir, 50, () => now).ensure(2), /达到上限/)
+  now = new Date(2026, 9, 26, 1)
+  assert.doesNotThrow(() => q.take())
+  const free = new VisionQuota(mkdtempSync(join(tmpdir(), 'clone-quota0-')), 0)
+  for (let k = 0; k < 60; k++) free.take()
+})
+
+test('clone.read 端到端（full）：证据校验、核对删 / 改、缓存、报告', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-e2e-'))
+  const task = await makeTask(root)
+  const f = fakeLlm({
+    r4: (ids, t) => ids.map((id) => {
+      const line = new RegExp(`^\\[${id}\\] (.*)$`, 'm').exec(t)![1]
+      if (/sys-color 在 2\.\d+s/.test(line)) return { id, verdict: 'drop', reason: '这格里没有变化' }
+      if (/^钩子/.test(line)) return { id, verdict: 'fix', reason: '更准确', fix: { text: '红色满屏 + 大字' } }
+      return { id, verdict: 'keep', reason: '对得上' }
+    }),
+  })
+  const ctx = ctxOf(task.dataDir, f.llm)
+  const r = await readClone({ taskId: task.taskId }, ctx)
+  const rounds = f.calls.map((c) => c.round)
+  assert.deepEqual([...new Set(rounds)], ['r1', 'r2', 'r3', 'r4', 'r5'])
+  assert.equal(f.calls.find((c) => c.round === 'r5')!.images, 0)
+  assert.ok(f.calls.every((c) => c.images <= 6))
+  assert.equal(r.cached, false)
+  const a = JSON.parse(readFileSync(r.outputs[0], 'utf8'))
+  const tl = JSON.parse(readFileSync(r.outputs[1], 'utf8'))
+  // 引用不存在证据的系统 / 事件被删并计入 dropped
+  assert.deepEqual(a.systems.map((x: any) => x.id), ['sys-color'])
+  const evs = tl.sections.flatMap((s: any) => s.events)
+  assert.ok(!evs.some((e: any) => e.system === 'sys-ghost'))
+  // 核对删了第二段的事件；钩子被改
+  assert.ok(!evs.some((e: any) => e.atMs >= 2000), JSON.stringify(evs))
+  assert.equal(a.hook.visual, '红色满屏 + 大字')
+  assert.equal(a.hook.confidence, 'checked')
+  assert.ok(a.checks.dropped >= 3, JSON.stringify(a.checks)) // sys-ghost + 2×ghost 事件 + 核对删 1
+  assert.ok(a.checks.passed >= 2)
+  // 引用不存在的字 w999：退到时间锚，计 downgraded
+  assert.ok(a.checks.downgraded >= 1)
+  const first = evs.find((e: any) => e.atMs < 1000)
+  assert.deepEqual(first.anchor, { word: 'w2', edge: 'start' })
+  assert.equal(first.atMs, 100)
+  assert.ok(a.openQuestions.some((q: any) => /核对未通过、已删除/.test(q.q)))
+  assert.deepEqual(a.cta, { text: '关注我', words: ['w3', 'w4'] })
+  assert.equal(tl.sections[0].onScreenText[0].text, '红')
+  // 报告关键行
+  const md = readFileSync(r.path, 'utf8')
+  assert.match(md, /^# 拆片报告：/)
+  assert.match(md, /### t1 开场/)
+  assert.match(md, /每 2 秒换一次底色/)
+  assert.match(md, /#t=\d/)
+  assert.equal(r.summary.format, 'listicle')
+  // 本机计数
+  const used = JSON.parse(readFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), 'utf8')).count
+  assert.equal(used, f.calls.filter((c) => c.images > 0).length)
+  // 缓存命中：第二次不调用模型
+  const n = f.calls.length
+  const r2 = await readClone({ taskId: task.taskId }, ctx)
+  assert.equal(r2.cached, true)
+  assert.equal(f.calls.length, n)
+  // force 重读
+  await readClone({ taskId: task.taskId, depth: 'quick', force: true }, ctx)
+  assert.ok(f.calls.length > n)
+})
+
+test('clone.read：细读 schema 不合法 → 重试一次后降级；重试成功则正常', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-bad-'))
+  const task = await makeTask(root)
+  const f = fakeLlm({ badR2: 'always' })
+  const r = await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm))
+  const r2calls = f.calls.filter((c) => c.round === 'r2')
+  assert.equal(r2calls.length, 4) // 2 段 × (首次 + 重试)
+  assert.equal(r2calls.filter((c) => c.retry).length, 2)
+  const a = JSON.parse(readFileSync(r.outputs[0], 'utf8'))
+  assert.equal(a.checks.downgraded, 2)
+  assert.ok(r.warnings.some((w) => /细读「开场」失败/.test(w)))
+  assert.ok(a.thesis) // 粗读结论保留
+
+  const g = fakeLlm({ badR2: 'once' })
+  const r3 = await readClone({ taskId: task.taskId, force: true }, ctxOf(task.dataDir, g.llm))
+  const b = JSON.parse(readFileSync(r3.outputs[0], 'utf8'))
+  assert.equal(g.calls.filter((c) => c.round === 'r2').length, 3)
+  assert.equal(b.checks.downgraded, 1) // 只剩 w999 的锚词降级
+})
+
+test('clone.read：额度不够直接报中文错误，不调用模型', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-limit-'))
+  const task = await makeTask(root)
+  mkdirSync(join(task.dataDir, 'clone'), { recursive: true })
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  writeFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), JSON.stringify({ day, count: 50 }))
+  const f = fakeLlm()
+  await assert.rejects(readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm)), (e: any) => e instanceof VisionQuotaError && /达到上限/.test(e.message))
+  assert.equal(f.calls.length, 0)
+  await assert.rejects(readClone({}, ctxOf(task.dataDir, f.llm)), /taskId/)
+})
