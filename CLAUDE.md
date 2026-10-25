@@ -56,6 +56,7 @@
 | `docs/clone-plan` | 爆款复刻方案（对标 hypit：L0 取证 → L1 多模态读解 → L2 词锚模板 → L3 再生 → L4 HTML 动画层合成 → L5 批量 / 审阅）：`docs/CLONE-PLAN.md` | 已合并（#69），P1–P6 已拍板（字体得意黑、暂不建评测集），按 C0 → C1 → C2 逐个推进 |
 | `feat/ui-settings-login` | 重做第二期 · 设置分区导航 + 登录页 + 统一空状态（UI-REVAMP-PLAN §4.5 §4.6 §4.7）：`pages/Settings.tsx`（左侧分区导航、`#/settings?s=`，兼容 `?section=`）、`components/settings/`、`pages/Login.tsx`、`components/ServerConnect.tsx`、`components/ui/EmptyState.tsx` 与 `ui.tsx` 的 `EmptyState`；各工具页只替换空状态组件（`Image` / `Video` / `Service` / `Leads` / `leads/AutoMode` / `AssetLibrary`）；分区组件与 settings 字段不变 | 已合并（#67） |
 | `feat/analyze` | 爆款导演上岗（TALENT-MARKET-PLAN §12）：`plugins/analyze`（新，`analyze.video`）、`plugins/web`（新，`web.search` / `web.fetch`）、`server/src/routes/search.ts`（新）与 `app.ts` 一行注册、`billing.ts` 计价两行、`config.ts` 的 `deepseekToolsUrl`、`dev-mocks.ts` 搜索 mock、`.env.example` 追加、`main/index.ts` 一行 import、`main/search.ts`（新，自用 Key）、`preload/index.ts` 与 `lib/mock.ts` 追加 `search`、`packages/office` 的 director 一条与搜索路由默认值 | 已合并（#68） |
+| `spike/clone-research` | 爆款复刻 C0 研究期（CLONE-PLAN §6）：hypit 洁净室行为规格、火山 ASR / TTS 词级时间与 DeepSeek 读图接口核实、C1 / C2 输入清单：`docs/clone/`（只写文档，不改代码） | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
