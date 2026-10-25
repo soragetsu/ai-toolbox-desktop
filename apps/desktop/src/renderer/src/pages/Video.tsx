@@ -1,14 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
-import { ChevronDown, Clapperboard, Cpu, FolderOpen, ImageOff, ImagePlus, Images, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
+import { ChevronDown, Cpu, FolderOpen, ImagePlus, Images, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
 import { Button, Card, Chip, EmptyState, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
 import { DropZone, errMsg, Field, mediaUrl, ProgressBar, Segmented, useTaskProgress, VideoModal } from '../components/media'
 import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 import { AssetPreview, type PreviewItem } from '../components/AssetPreview'
 import { AssetFilterTabs, AssetGrid, AssetPicker, countLabel, filterAssets, useAssetFilter, useAssetLibrary } from '../components/AssetLibrary'
 import { Segmented as InlineSegmented } from '../components/ui'
-import { takeHashParam } from '../lib/nav'
+import { takeHashParam, useNav } from '../lib/nav'
 import type { GrsaiVideoMode } from '@toolbox/plugin-image/src/grsai-models'
 
 type Ratio = '16:9' | '9:16' | '1:1'
@@ -30,6 +30,7 @@ const COMFY_MODES: GrsaiVideoMode[] = ['t2v', 'first']
 const loadResults = (): Result[] => { try { return JSON.parse(localStorage.getItem('video.results') ?? '[]') } catch { return [] } }
 
 export function VideoPage() {
+  const { go } = useNav()
   const [prompt, setPrompt] = useState('')
   const [vmode, setVmode] = useState<GrsaiVideoMode>('t2v')
   const [image, setImage] = useState<string>()
@@ -218,9 +219,9 @@ export function VideoPage() {
           </div>
           {view === 'library' ? (
             <AssetGrid items={shown} onOpen={setLibPreview} onToVideo={(a) => toSlot(a.path)} toVideoLabel={slotLabel}
-              empty={<EmptyState className="h-[520px]" icon={<ImageOff size={22} />} title={filter === 'video' ? '还没有视频' : '素材库是空的'} desc="生图和生视频的结果都会自动保存到这里" />} />
+              empty={<EmptyState className="h-[520px]" size="page" title={filter === 'video' ? '还没有视频' : '还没有作品，给仓仓一个任务试试'} desc="生图和生视频的结果都会自动保存到这里" action={filter === 'video' ? undefined : <button type="button" onClick={() => go('home')} className="h-9 rounded-[var(--r-sm)] bg-[var(--ink)] px-4 text-[14px] font-medium text-[var(--bg-app)]">去首页</button>} />} />
           ) : results.length === 0 && !busy ? (
-            <EmptyState className="h-[520px]" icon={<Clapperboard size={22} />} title="生成的视频会出现在这里" desc="默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟" />
+            <EmptyState className="h-[520px]" size="page" title="写好描述，点生成" desc="默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟" />
           ) : (
             <>
               <div className="grid grid-cols-3 gap-3 2xl:grid-cols-4">

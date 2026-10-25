@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Link2, MessageCircle, MessageSquareText, Play, RefreshCw, Search, Send, Sparkles, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, CardTitle, Chip, Notice, Segmented, Switch, inputCls } from '../components/ui'
+import { Button, Card, CardTitle, Chip, EmptyState, Notice, Segmented, Switch, inputCls } from '../components/ui'
 import { errMsg } from '../lib/account'
 import { AssistMode } from './leads/AssistMode'
 import { AutoMode } from './leads/AutoMode'
@@ -164,6 +164,9 @@ function OfficialMode() {
         )}
       </div>
 
+      {!leads.length ? (
+        <EmptyState mascot="think" title="还没找到意向客户，先设一个关键词" desc="在上方添加关键词巡检，或点「同步我的互动」拉取评论和私信" className="min-h-[320px] flex-1" testId="leads-empty" />
+      ) : (
       <div className="grid min-h-0 flex-1 grid-cols-4 gap-3">
         {COLUMNS.map((c) => {
           const items = visible.filter((l) => l.status === c.key)
@@ -185,6 +188,7 @@ function OfficialMode() {
           )
         })}
       </div>
+      )}
 
       {active && <ReplyDialog lead={active} onClose={() => setActive(null)} onUpdate={upsert} />}
     </div>

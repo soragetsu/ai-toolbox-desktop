@@ -5,7 +5,7 @@ import {
   AlertCircle, Bot, BookOpen, CheckCircle2, ChevronDown, ClipboardPaste, FileText, Headphones, Loader2, MessageSquare, Plus, RotateCcw,
   Save, Search, Send, Settings2, Sparkles, Trash2, User, UserRound, X, Zap,
 } from 'lucide-react'
-import { Button, Card, PageHeader, Stagger, inputCls } from '../components/ui'
+import { Button, Card, EmptyState, PageHeader, Stagger, inputCls } from '../components/ui'
 import { baseName, DropZone, errMsg, Field, SectionTitle, Segmented, Toggle } from '../components/media'
 
 type DocType = 'text' | 'txt' | 'md' | 'docx' | 'pdf'
@@ -150,9 +150,7 @@ function KnowledgeTab({ docs, reload, notify }: { docs: Doc[]; reload: () => Pro
               : <button title="清空知识库" className="text-zinc-500 hover:text-rose-300" onClick={() => setConfirmClear(true)}><Trash2 size={14} /></button>)}
           </div>
           {!docs.length ? (
-            <div className="px-5 py-12 text-center text-sm text-zinc-500">
-              <BookOpen className="mx-auto mb-2 opacity-50" />还没有资料，先导入价格表、产品介绍或常见问题
-            </div>
+            <EmptyState mascot="think" title="喂一份 FAQ，暖暖就能上岗" desc="在上方导入价格表、产品介绍或常见问题" className="py-10" />
           ) : (
             <ul className="max-h-[480px] divide-y divide-line overflow-y-auto">
               <AnimatePresence initial={false}>

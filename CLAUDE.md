@@ -53,7 +53,9 @@
 | `feat/office-rail` | 重做第一期 · 办公室右侧轻数据栏 + 成员页签（UI-REVAMP-PLAN §4.3）：`components/office/OfficePage.tsx`、`office/shared/overlays.tsx` 的 StatsCard / InboxList 改常驻、自建角色挪入「成员」（基于 feat/office-studio-calm） | 已合并（#62） |
 | `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 已合并（#63） |
 | `docs/talent-market-plan` | 人才市场方案（岗位卡 / 招聘 / 动态工位，用户 = 老板、专家 = 员工）：`docs/TALENT-MARKET-PLAN.md` | 已合并（#66），Q1–Q9 按建议，先做爆款导演 |
-| `feat/analyze` | 爆款导演上岗（TALENT-MARKET-PLAN §12）：`plugins/analyze`（新，`analyze.video`）、`plugins/web`（新，`web.search` / `web.fetch`）、`server/src/routes/search.ts`（新）与 `app.ts` 一行注册、`billing.ts` 计价两行、`config.ts` 的 `deepseekToolsUrl`、`dev-mocks.ts` 搜索 mock、`.env.example` 追加、`main/index.ts` 一行 import、`main/search.ts`（新，自用 Key）、`preload/index.ts` 与 `lib/mock.ts` 追加 `search`、`packages/office` 的 director 一条与搜索路由默认值 | 待合并（#68）；宿主硬校验依赖 `feat/office-roster`，设置页入口待 `feat/ui-settings-login` |
+| `docs/clone-plan` | 爆款复刻方案（对标 hypit：L0 取证 → L1 多模态读解 → L2 词锚模板 → L3 再生 → L4 HTML 动画层合成 → L5 批量 / 审阅）：`docs/CLONE-PLAN.md` | 已合并（#69），P1–P6 已拍板（字体得意黑、暂不建评测集），按 C0 → C1 → C2 逐个推进 |
+| `feat/ui-settings-login` | 重做第二期 · 设置分区导航 + 登录页 + 统一空状态（UI-REVAMP-PLAN §4.5 §4.6 §4.7）：`pages/Settings.tsx`（左侧分区导航、`#/settings?s=`，兼容 `?section=`）、`components/settings/`、`pages/Login.tsx`、`components/ServerConnect.tsx`、`components/ui/EmptyState.tsx` 与 `ui.tsx` 的 `EmptyState`；各工具页只替换空状态组件（`Image` / `Video` / `Service` / `Leads` / `leads/AutoMode` / `AssetLibrary`）；分区组件与 settings 字段不变 | 已合并（#67） |
+| `feat/analyze` | 爆款导演上岗（TALENT-MARKET-PLAN §12）：`plugins/analyze`（新，`analyze.video`）、`plugins/web`（新，`web.search` / `web.fetch`）、`server/src/routes/search.ts`（新）与 `app.ts` 一行注册、`billing.ts` 计价两行、`config.ts` 的 `deepseekToolsUrl`、`dev-mocks.ts` 搜索 mock、`.env.example` 追加、`main/index.ts` 一行 import、`main/search.ts`（新，自用 Key）、`preload/index.ts` 与 `lib/mock.ts` 追加 `search`、`packages/office` 的 director 一条与搜索路由默认值 | 已合并（#68） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
@@ -86,8 +88,6 @@ pnpm --filter @toolbox/server test           # 改了 server 时
 pnpm --filter @toolbox/plugin-image test     # 改了生图 / 生视频时
 pnpm --filter @toolbox/plugin-editor test    # 改了剪辑时（需 ffmpeg/ffprobe 在 PATH 或 FFMPEG_PATH）
 pnpm --filter @toolbox/plugin-service test   # 改了客服时（需 python3 + python-docx + reportlab）
-pnpm --filter @toolbox/plugin-web test       # 改了联网搜索时
-pnpm --filter @toolbox/plugin-analyze test   # 改了拆片 / 爆款导演时（需 ffmpeg/ffprobe；含导演端到端）
 ```
 
 测试失败要在 PR 里如实写出，不要跳过或删测试。
