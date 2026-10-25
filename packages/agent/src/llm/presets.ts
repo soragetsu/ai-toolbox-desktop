@@ -7,6 +7,8 @@ import type { LlmProtocol } from './types'
 /** 内置的「官方云端」提供方 id：经 server 中转，扣积分 */
 export const CLOUD_PROVIDER_ID = 'cloud'
 export const CLOUD_DEFAULT_MODEL = 'deepseek-chat'
+/** 官方云端的读图模型（DeepSeek 官方文档 guides/vision 2026-10-25 核实：deepseek-flash 接受图片，每图最多 1024 token） */
+export const CLOUD_VISION_MODEL = 'deepseek-flash'
 
 /** 持久化在 settings.json 里的提供方配置（不含 API Key，Key 单独加密保存） */
 export interface LlmProviderConfig {
@@ -45,7 +47,7 @@ export interface LlmSelection {
 }
 
 /** 使用模型的板块；插件经 ctx.llm(feature) 调用 */
-export type LlmFeature = 'assistant' | 'service' | 'leads' | 'editor'
+export type LlmFeature = 'assistant' | 'service' | 'leads' | 'editor' | 'clone.vision'
 
 /** 板块列表（界面与主进程共用），顺序即设置页显示顺序 */
 export const LLM_FEATURES: { id: LlmFeature; name: string; desc: string }[] = [
@@ -53,7 +55,18 @@ export const LLM_FEATURES: { id: LlmFeature; name: string; desc: string }[] = [
   { id: 'service', name: '智能客服', desc: '客服自动回复、知识库问答' },
   { id: 'leads', name: '获客', desc: '评论意向识别、视频相关度判断、回复起草' },
   { id: 'editor', name: '剪辑 · AI 文案', desc: '自动混剪里生成口播文案' },
+  { id: 'clone.vision', name: '拆片 · 读图', desc: '爆款拆片时看拼图、读画面文字（需支持图片输入的模型）' },
 ]
+
+/**
+ * 不跟随统一模型的板块：统一模型可能不支持图片（如 deepseek-chat），没单独指定时直接用官方云端的读图模型。
+ * 设置页这些板块的「跟随」项显示为官方云端读图模型。
+ */
+export const NO_DEFAULT_FEATURES: readonly string[] = ['clone.vision']
+export const followsDefault = (feature: string) => !NO_DEFAULT_FEATURES.includes(feature)
+
+/** 官方云端在某个板块用的模型 */
+export const cloudModelOf = (feature: string) => (feature === 'clone.vision' ? CLOUD_VISION_MODEL : CLOUD_DEFAULT_MODEL)
 
 export const isLlmFeature = (v: unknown): v is LlmFeature => LLM_FEATURES.some((f) => f.id === v)
 
@@ -90,7 +103,7 @@ export interface LlmPreset {
 
 /** 常用服务商模板：预填 Base URL 与常见模型名，用户只需填 Key（模型名以各家文档为准，可「拉取模型列表」更新） */
 export const LLM_PRESETS: LlmPreset[] = [
-  { id: 'deepseek', name: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner'], keyUrl: 'https://platform.deepseek.com/api_keys' },
+  { id: 'deepseek', name: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', models: ['deepseek-chat', 'deepseek-reasoner', 'deepseek-flash'], keyUrl: 'https://platform.deepseek.com/api_keys' },
   { id: 'openai', name: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', models: ['gpt-5-mini', 'gpt-5', 'gpt-4.1', 'gpt-4o-mini'], keyUrl: 'https://platform.openai.com/api-keys' },
   { id: 'qwen', name: '通义千问', protocol: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: ['qwen-plus', 'qwen-max', 'qwen-turbo', 'qwen-flash'], keyUrl: 'https://bailian.console.aliyun.com/?apiKey=1' },
   { id: 'kimi', name: 'Kimi（月之暗面）', protocol: 'openai', baseUrl: 'https://api.moonshot.cn/v1', models: ['kimi-k2-turbo-preview', 'kimi-k2-0905-preview', 'moonshot-v1-32k'], keyUrl: 'https://platform.moonshot.cn/console/api-keys' },
@@ -186,7 +199,7 @@ export function migrateLlmSettings(saved: Record<string, unknown>, providers: Ll
 }
 
 /**
- * 解析某个板块使用的模型：细分 → 统一 → 官方云端。未知板块用统一模型；
+ * 解析某个板块使用的模型：细分 → 统一 → 官方云端（NO_DEFAULT_FEATURES 跳过统一）。未知板块用统一模型；
  * 引用的提供方已不存在时逐级回退。source 表示最终取自哪一级。
  */
 export function resolveLlmSelection(
@@ -196,7 +209,7 @@ export function resolveLlmSelection(
 ): { selection: LlmSelection; source: 'feature' | 'default' | 'cloud' } {
   const own = isLlmFeature(feature) ? s.llmFeatures?.[feature] : undefined
   if (own && providerExists(own.providerId, providers)) return { selection: normalizeSelection(own, providers), source: 'feature' }
-  const def = s.llmDefault
+  const def = followsDefault(feature) ? s.llmDefault : undefined
   if (def && providerExists(def.providerId, providers)) return { selection: normalizeSelection(def, providers), source: 'default' }
   return { selection: { ...DEFAULT_SELECTION }, source: 'cloud' }
 }

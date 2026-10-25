@@ -85,8 +85,20 @@ export interface PluginContext {
   llm?(feature: string, req: LlmCallRequest): Promise<LlmCallResult>
 }
 
+/**
+ * 多模态内容块（读图用，如「拆片 · 读图」板块）：图片只能放在 user 消息里；data 为 base64，不含 data: 前缀。
+ * 纯文本请求仍直接传字符串 content。
+ */
+export type LlmContentPart = { type: 'text'; text: string } | { type: 'image'; mime: 'image/jpeg' | 'image/png'; data: string }
+
+/** 把 content 压成纯文本（图片块按「[图片]」占位），给日志 / 估算 / 不支持图片的路径用 */
+export function llmContentText(content: string | LlmContentPart[]): string {
+  if (typeof content === 'string') return content
+  return content.map((p) => (p.type === 'text' ? p.text : '[图片]')).join('\n')
+}
+
 export interface LlmCallRequest {
-  messages: { role: 'system' | 'user' | 'assistant'; content: string }[]
+  messages: { role: 'system' | 'user' | 'assistant'; content: string | LlmContentPart[] }[]
   /** 仅官方云端使用；自定义提供方以设置页填写的参数为准（部分新模型不接受非默认 temperature） */
   temperature?: number
   maxTokens?: number

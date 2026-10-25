@@ -1,3 +1,4 @@
+import type { LlmContentPart } from '@toolbox/plugin-sdk'
 import type { ChatMessage } from '../core'
 import { readSSE } from '../sse'
 import { isEventStream, joinUrl, LlmError, parseJsonObject, send } from './http'
@@ -40,7 +41,8 @@ export function toAnthropicMessages(messages: ChatMessage[]) {
     if (m.role === 'system') {
       if (m.content) system.push(m.content)
     } else if (m.role === 'user') {
-      push('user', m.content ? [{ type: 'text', text: m.content }] : [])
+      if (m.parts?.length) push('user', toAnthropicParts(m.parts))
+      else push('user', m.content ? [{ type: 'text', text: m.content }] : [])
     } else if (m.role === 'assistant') {
       if (m.raw?.protocol === 'anthropic' && Array.isArray(m.raw.content)) {
         push('assistant', m.raw.content as Block[])
@@ -54,6 +56,11 @@ export function toAnthropicMessages(messages: ChatMessage[]) {
     }
   }
   return { system: system.join('\n\n'), messages: out }
+}
+
+/** 图片块 → image（base64 source），空文本块丢弃 */
+export function toAnthropicParts(parts: LlmContentPart[]): Block[] {
+  return parts.flatMap((p): Block[] => (p.type === 'text' ? (p.text ? [{ type: 'text', text: p.text }] : []) : [{ type: 'image', source: { type: 'base64', media_type: p.mime, data: p.data } }]))
 }
 
 function toResult(blocks: Block[], stopReason?: string, usage?: LlmResult['usage']): LlmResult {

@@ -2,7 +2,7 @@ import { app, ipcMain, net, safeStorage } from 'electron'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CLOUD_DEFAULT_MODEL, CLOUD_PROVIDER_ID, CloudLlmProvider, createLlmProvider, dropProviderFromSelections, maskKey, normalizeProviderConfig, resolveLlmSelection, testLlmProvider,
+  CLOUD_PROVIDER_ID, CloudLlmProvider, cloudModelOf, hasImages, toChatMessages, createLlmProvider, dropProviderFromSelections, maskKey, normalizeProviderConfig, resolveLlmSelection, testLlmProvider,
   type FetchLike, type LlmFeature, type LlmProviderConfig, type LlmProviderInput, type LlmProviderView, type LlmTarget, type LlmTestResult,
 } from '@toolbox/agent'
 import type { LlmCallRequest, LlmCallResult, PluginContext } from '@toolbox/plugin-sdk'
@@ -62,7 +62,7 @@ export function llmTarget(host: LlmHost, feature: LlmFeature | string): LlmTarge
   const s = host.settings()
   const sel = resolveLlmSelection(s, feature, s.llmProviders).selection
   const p = sel.providerId !== CLOUD_PROVIDER_ID ? s.llmProviders.find((x) => x.id === sel.providerId) : undefined
-  if (!p) return { provider: new CloudLlmProvider(host.ctx()), model: CLOUD_DEFAULT_MODEL, label: CLOUD_LABEL, custom: false }
+  if (!p) return { provider: new CloudLlmProvider(host.ctx()), model: cloudModelOf(feature), label: CLOUD_LABEL, custom: false }
   const model = sel.model || p.defaultModel || p.models[0] || ''
   if (!model) throw new Error(`「${p.name}」还没有配置模型，请在 设置 → 模型 中填写`)
   return {
@@ -80,12 +80,14 @@ export async function llmCall(host: LlmHost, feature: string, req: LlmCallReques
   const t = llmTarget(host, feature)
   const r = await t.provider.chat({
     model: t.model,
-    messages: req.messages,
+    // content 可为内容块数组（读图）：转成 ChatMessage.parts，各协议适配器各自转换
+    messages: toChatMessages(req.messages),
     // 插件给的 temperature 只用于官方云端；自定义提供方以用户填写的参数为准
     temperature: t.custom ? t.temperature : (req.temperature ?? t.temperature),
     // 自定义提供方填了最大输出长度时以它为准：推理模型的思考也计入长度，插件给的上限可能不够
     maxTokens: t.custom ? (t.maxTokens ?? req.maxTokens) : (req.maxTokens ?? t.maxTokens),
-    signal: AbortSignal.timeout(120_000),
+    // 带图请求（拆片读图，一次多张拼图）上游处理更慢
+    signal: AbortSignal.timeout(hasImages(req.messages) ? 240_000 : 120_000),
   })
   const content = r.message.content.replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   if (!content) {

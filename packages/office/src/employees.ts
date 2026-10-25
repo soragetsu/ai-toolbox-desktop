@@ -30,13 +30,14 @@ const DEFS: Def[] = [
   },
   {
     id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false,
-    tools: ['web.search', 'web.fetch', 'analyze.video', 'analyze.fetchRef', 'analyze.tiles', 'analyze.frames', 'analyze.cut'],
+    tools: ['web.search', 'web.fetch', 'analyze.video', 'analyze.fetchRef', 'analyze.tiles', 'analyze.frames', 'analyze.cut', 'clone.read'],
     duty: [
       '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
       '做法：1. 用 web.search 找 3–5 条同类高赞视频，一次一个关键词，记下标题和链接；',
       '2. 老板给了本机参考片时用 analyze.video 取证（镜头、帧差分候选、逐字口播、响度 / 停顿、粗读拼图），要口播词就传 asr: true（会先请老板审批）；老板给的是抖音链接时先用 analyze.fetchRef 取到本机（会先请老板审批，用老板自己的抖音登录态，只做本机分析），再把返回的 path 交给 analyze.video；其他网站的链接请老板先保存到本机；没有参考片就只用搜索结果，并写明「未拆片」；',
       '3. 要细看某一段：analyze.tiles 按时间段（start / end / every，单位秒）或按口播短语（around，多处出现时用 occurrence）出拼图，每格下方印着格号、源时间和此刻说的字；核对某一时刻用 analyze.frames，看动作连续用 analyze.cut。引用证据写拼图页 id + 格号（如 p-overview-01#3）、帧文件名或词 id（w12）；',
-      '4. 按结构卡输出：钩子（开场 3 秒做了什么）、节奏（镜头数、平均镜头时长、第一次切镜）、段落（每段注明原片时间）、引导（结尾怎么促单），每条后面注明出处链接或原片时间 / 证据 id。不编造播放量、点赞数。',
+      '4. 老板要拆片报告、或要照着参考片复刻时：analyze.video 完成后用 clone.read（传它返回的 taskId）多轮读片，产出拆片报告（格式、钩子、各系统、分段时间线、画面大字、可迁移 / 不可迁移、待确认问题）和 analysis.json / timeline.json，报告会挂成本步产出；depth 默认 full，老板只要快速看个大概时传 quick；读片用「拆片 · 读图」模型，报告里的结论以它为准，不要自己改写成没有证据的说法；',
+      '5. 按结构卡输出：钩子（开场 3 秒做了什么）、节奏（镜头数、平均镜头时长、第一次切镜）、段落（每段注明原片时间）、引导（结尾怎么促单），每条后面注明出处链接或原片时间 / 证据 id。不编造播放量、点赞数。',
     ].join('\n'),
   },
   {

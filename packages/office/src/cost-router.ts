@@ -10,6 +10,7 @@ export function capabilityOf(tool: string): { capability: Capability; feature?: 
   if (tool === 'editor.copywrite') return { capability: 'llm', feature: 'editor' }
   if (tool === 'service.reply') return { capability: 'llm', feature: 'service' }
   if (tool === 'leads.draftReply') return { capability: 'llm', feature: 'leads' }
+  if (tool === 'clone.read') return { capability: 'llm', feature: 'clone.vision' }
   if (tool === 'image.generate' || tool === 'video.generate') return { capability: 'image' }
   if (tool === 'editor.tts' || tool === 'editor.asr') return { capability: 'speech' }
   if (tool === 'web.search' || tool === 'web.fetch') return { capability: 'search' }
@@ -26,6 +27,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'analyze.frames': '取单帧',
   'analyze.cut': '截片段',
   'analyze.fetchRef': '抖音取片',
+  'clone.read': '读片 · 拆片报告',
   'editor.copywrite': '写文案',
   'image.generate': '生图',
   'video.generate': '生视频',
@@ -51,6 +53,8 @@ function llmRoute(s: Settings, feature: string): Route {
   const exists = (id?: string) => !!id && id !== 'cloud' && providers.some((p) => p.id === id)
   const own = s.llmFeatures?.[feature]?.providerId
   if (own && (own === 'cloud' || exists(own))) return own === 'cloud' ? 'cloud' : 'own'
+  // 拆片读图不跟随统一模型（统一模型可能不支持图片），没单独指定 = 官方云端读图模型
+  if (feature === 'clone.vision') return 'cloud'
   return exists(s.llmDefault?.providerId) ? 'own' : 'cloud'
 }
 

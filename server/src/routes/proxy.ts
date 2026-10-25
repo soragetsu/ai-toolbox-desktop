@@ -1,16 +1,28 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
-import { BillingError, estimateChatTokens, estimateTokens, priceOf, type LedgerRow } from '../billing'
+import { BillingError, countImages, estimateChatTokens, estimateTokens, priceOf, type LedgerRow } from '../billing'
 import { httpError } from '../http'
 import type { AppContext } from '../context'
 
 /** 白名单内的 ComfyUI 接口（云端生图 / 生视频中转） */
 const COMFY_ALLOW = /^\/(prompt|history|view|queue|system_stats|object_info|upload\/image)\b/
 
+/** /v1/llm/chat 请求体上限：读图请求带 base64 图片 */
+export const LLM_BODY_LIMIT = 8 * 1024 * 1024
+
+/** 读图每日上限（VISION_DAILY_LIMIT，0 = 不限）：近 24 小时内带图的 /v1/llm/chat 次数 */
+function visionQuota(ctx: AppContext, uid: number) {
+  const limit = ctx.cfg.visionDailyLimit
+  if (!(limit > 0)) return
+  const used = (ctx.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE user_id = ? AND kind = 'charge' AND sku = 'llm.chat' AND note LIKE '读图%' AND created_at > ?").get(uid, Date.now() - 86_400_000) as { n: number }).n
+  if (used >= limit) throw httpError(429, `今日读图次数已达上限（${limit} 次 / 24 小时），请明天再试，或在 设置 → 模型 →「拆片 · 读图」改用自己的模型 Key`)
+}
+
 /** 付费接口中转：先扣后调，失败自动退还；LLM 按实际 token 用量多退少补（流式按最后的 usage 帧或估算结算） */
 export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
   const { cfg, billing } = ctx
 
-  app.post('/v1/llm/chat', async (req, reply) => {
+  // 读图请求（拆片拼图 base64，一次几张、每张几百 KB）超过全局 2MB 上限，单独放宽
+  app.post('/v1/llm/chat', { bodyLimit: LLM_BODY_LIMIT }, async (req, reply) => {
     if (!cfg.deepseekKey) throw httpError(503, '服务端未配置 DEEPSEEK_API_KEY')
     const uid = req.user!.id
     const stream = (req.body as any)?.stream === true
@@ -22,7 +34,10 @@ export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
     const est = estimateChatTokens(body, rule)
     const toolsTokens = body.tools ? Math.ceil(JSON.stringify(body.tools).length / 4) : 0
     const pre = priceOf(cfg.pricing, 'llm.chat', est.input + est.output + toolsTokens)
-    const charge = billing.hold(uid, 'llm.chat', pre, `预扣 ≈${est.input + est.output + toolsTokens} tokens`)
+    // 读图（带图片的请求）：按账号每 24 小时限次（CLONE-PLAN R4），预扣记录的备注以「读图」开头用于计数
+    const images = countImages(body)
+    if (images > 0) visionQuota(ctx, uid)
+    const charge = billing.hold(uid, 'llm.chat', pre, `${images > 0 ? `读图 ${images} 张 · ` : ''}预扣 ≈${est.input + est.output + toolsTokens} tokens`)
 
     /** 结算：按实际（或估算）用量多退少补 */
     const settle = (used: number, how = '实际用量') => {

@@ -49,6 +49,8 @@ export interface Config {
   deepseekKey: string
   /** DeepSeek Search / Fetch 接口根（…/v1/tools），默认由 DEEPSEEK_BASE_URL 推出，Key 复用 DEEPSEEK_API_KEY */
   deepseekToolsUrl: string
+  /** 读图（带图片的 /v1/llm/chat）每账号每 24 小时上限，0 = 不限；默认 50（CLONE-PLAN R4） */
+  visionDailyLimit: number
   imageApiUrl: string
   imageApiKey: string
   videoApiUrl: string
@@ -96,6 +98,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     deepseekUrl: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
     deepseekKey: env.DEEPSEEK_API_KEY ?? '',
     deepseekToolsUrl: (env.DEEPSEEK_TOOLS_URL || `${(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/tools`).replace(/\/+$/, ''),
+    visionDailyLimit: num(env.VISION_DAILY_LIMIT, 50),
     imageApiUrl: env.IMAGE_API_URL ?? '',
     imageApiKey: env.IMAGE_API_KEY ?? '',
     videoApiUrl: env.VIDEO_API_URL ?? '',

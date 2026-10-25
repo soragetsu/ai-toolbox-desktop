@@ -1,3 +1,4 @@
+import type { LlmContentPart } from '@toolbox/plugin-sdk'
 import type { ChatMessage } from '../core'
 import { readSSE } from '../sse'
 import { isEventStream, joinUrl, LlmError, send } from './http'
@@ -5,10 +6,14 @@ import type { LlmEndpoint, LlmProvider, LlmRequest, LlmResult, LlmToolSpec } fro
 
 type ToolCall = NonNullable<ChatMessage['tool_calls']>[number]
 
-/** ChatMessage → OpenAI chat.completions 消息（去掉其他协议的 raw 字段） */
+/** ChatMessage → OpenAI chat.completions 消息（去掉其他协议的 raw 字段；user 消息带图片块时 content 改为数组） */
 export function toOpenAIMessages(messages: ChatMessage[]) {
-  return messages.map(({ raw: _raw, ...m }) => m)
+  return messages.map(({ raw: _raw, parts, ...m }) => (parts?.length && m.role === 'user' ? { ...m, content: toOpenAIParts(parts) } : m))
 }
+
+/** 图片块 → image_url（data URL），文本块 → text（OpenAI 兼容：DeepSeek / 通义 / GPT-4o 等读图模型都认） */
+export const toOpenAIParts = (parts: LlmContentPart[]) =>
+  parts.map((p) => (p.type === 'text' ? { type: 'text' as const, text: p.text } : { type: 'image_url' as const, image_url: { url: `data:${p.mime};base64,${p.data}` } }))
 
 export const toOpenAITools = (tools?: LlmToolSpec[]) =>
   tools?.length ? tools.map((t) => ({ type: 'function' as const, function: { name: t.name, description: t.description, parameters: t.parameters } })) : undefined

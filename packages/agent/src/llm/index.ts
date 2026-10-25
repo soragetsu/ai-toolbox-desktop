@@ -7,10 +7,11 @@ import type { FetchLike, LlmProtocol, LlmProvider } from './types'
 export * from './types'
 export * from './presets'
 export { LlmError, redact, errorText } from './http'
-export { OpenAICompatProvider, readOpenAIResponse, toOpenAIMessages, toOpenAITools } from './openai'
-export { AnthropicProvider, toAnthropicMessages, ANTHROPIC_VERSION, ANTHROPIC_DEFAULT_MAX_TOKENS } from './anthropic'
-export { GeminiProvider, toGeminiContents, toGeminiSchema, toGeminiTools } from './gemini'
+export { OpenAICompatProvider, readOpenAIResponse, toOpenAIMessages, toOpenAITools, toOpenAIParts } from './openai'
+export { AnthropicProvider, toAnthropicMessages, toAnthropicParts, ANTHROPIC_VERSION, ANTHROPIC_DEFAULT_MAX_TOKENS } from './anthropic'
+export { GeminiProvider, toGeminiContents, toGeminiSchema, toGeminiTools, toGeminiParts } from './gemini'
 export { CloudLlmProvider } from './cloud'
+export { toChatMessages, hasImages } from './multimodal'
 
 /** 按接口类型创建自定义提供方（用户自带 Key，直连服务商，不经 server） */
 export function createLlmProvider(
