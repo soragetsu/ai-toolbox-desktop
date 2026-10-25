@@ -23,6 +23,9 @@ importers:
       '@toolbox/plugin-analyze':
         specifier: workspace:*
         version: link:../../plugins/analyze
+      '@toolbox/plugin-clone':
+        specifier: workspace:*
+        version: link:../../plugins/clone
       '@toolbox/plugin-editor':
         specifier: workspace:*
         version: link:../../plugins/editor
