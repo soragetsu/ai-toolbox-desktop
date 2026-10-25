@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCheck, Pause, Play, ShieldAlert, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, CardTitle, Chip, Notice, ProgressBar, Segmented, StatusDot, Switch, inputCls } from '../../components/ui'
+import { Button, Card, CardTitle, Chip, EmptyState, Notice, ProgressBar, Segmented, StatusDot, Switch, inputCls } from '../../components/ui'
 import { errMsg } from '../../lib/account'
 import { OpenWorkbenchButton, useWorkbench } from './workbench'
 
@@ -157,7 +157,7 @@ export function AutoMode() {
               onSave={(text) => run(() => invoke('leads.auto.updateItem', { id: i.id, text }))}
               onRemove={() => run(() => invoke('leads.auto.removeItem', { id: i.id }))} />
           ))}
-          {!visible.length && <div className="py-8 text-center text-xs text-zinc-500">{filter === 'pending' ? '暂无待确认内容，开始托管后起草的内容会出现在这里' : '暂无'}</div>}
+          {!visible.length && <EmptyState title={filter === 'pending' ? '暂无待确认内容' : '暂无内容'} desc={filter === 'pending' ? '开始托管后起草的内容会出现在这里' : undefined} />}
         </div>
         <div className="mt-3 flex items-center justify-between text-xs text-zinc-500">
           <span>每条内容都要你确认后才会发出；含联系方式的不能确认，相似度过高的标红。</span>

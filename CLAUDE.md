@@ -54,6 +54,7 @@
 | `feat/office-seating` | 重做第一期 · 办公室仓仓坐姿 + 穿模修复 + 减少动画：`components/office/studio/`（`cangcang.ts` 坐姿帧、`seating.ts` 坐下 / 起身、`render.ts` 遮挡排序、`nav.ts` 家具外扩障碍、`StudioScene.tsx` 减少动画瞬移）（基于 feat/office-studio-calm） | 已合并（#63） |
 | `docs/talent-market-plan` | 人才市场方案（岗位卡 / 招聘 / 动态工位，用户 = 老板、专家 = 员工）：`docs/TALENT-MARKET-PLAN.md` | 已合并（#66），Q1–Q9 按建议，先做爆款导演 |
 | `docs/clone-plan` | 爆款复刻方案（对标 hypit：L0 取证 → L1 多模态读解 → L2 词锚模板 → L3 再生 → L4 HTML 动画层合成 → L5 批量 / 审阅）：`docs/CLONE-PLAN.md` | 已合并（#69），P1–P6 已拍板（字体得意黑、暂不建评测集），按 C0 → C1 → C2 逐个推进 |
+| `feat/ui-settings-login` | 重做第二期 · 设置分区导航 + 登录页 + 统一空状态（UI-REVAMP-PLAN §4.5 §4.6 §4.7）：`pages/Settings.tsx`（左侧分区导航、`#/settings?s=`，兼容 `?section=`）、`components/settings/`、`pages/Login.tsx`、`components/ServerConnect.tsx`、`components/ui/EmptyState.tsx` 与 `ui.tsx` 的 `EmptyState`；各工具页只替换空状态组件（`Image` / `Video` / `Service` / `Leads` / `leads/AutoMode` / `AssetLibrary`）；分区组件与 settings 字段不变 | 已合并（#67） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

@@ -1,23 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { Lock, User, Ticket, Loader2, ImageIcon, Scissors, MessageCircle, Magnet } from 'lucide-react'
+import { Lock, User, Ticket, Loader2 } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Segmented, inputCls } from '../components/ui'
-import { EASE, popIn } from '../lib/motion'
-import { errMsg } from '../lib/account'
+import { EASE } from '../lib/motion'
+import { errMsg, useAccount } from '../lib/account'
 import { ServerConnect } from '../components/ServerConnect'
-import { BrandMark } from '../components/BrandMark'
+import { Cangcang } from '../components/ui/Cangcang'
 import { BRAND } from '../../../shared/brand'
 
-const FEATURES = [
-  { icon: ImageIcon, t: 'AI 生图 · 生视频', d: '本地显卡出图不扣积分' },
-  { icon: Scissors, t: '信息流批量剪辑', d: '一键混剪、批量导出' },
-  { icon: MessageCircle, t: 'AI 自动客服', d: '导入资料即可自动回复' },
-  { icon: Magnet, t: '抖音获客线索看板', d: '高意向评论私信不漏接' },
-]
-
-/** 首次启动的全屏登录 / 注册页（毛玻璃卡片） */
+/** 首次启动的全屏登录 / 注册页（UI-REVAMP-PLAN §4.6）：仓仓 + 一句话 + 表单，其余留白 */
 export function LoginPage() {
+  const { enterOffline } = useAccount()
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [account, setAccount] = useState('')
   const [password, setPassword] = useState('')
@@ -27,6 +20,9 @@ export function LoginPage() {
   const [error, setError] = useState('')
   /** 云端是否要求注册必填卡密：切到「注册」时查一次 /health */
   const [licenseRequired, setLicenseRequired] = useState(false)
+  const [server, setServer] = useState<'busy' | 'ok' | 'error'>('busy')
+  const [entering, setEntering] = useState(false)
+  const [offlineErr, setOfflineErr] = useState('')
 
   function switchMode(m: 'login' | 'register') {
     setMode(m)
@@ -53,67 +49,76 @@ export function LoginPage() {
     }
   }
 
-  const field = (icon: JSX.Element, input: JSX.Element) => (
-    <label className="relative block">
-      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-faint">{icon}</span>
-      {input}
-    </label>
-  )
+  /** 离线体验：没有部署服务器时也能进入主界面测试本地功能 */
+  async function goOffline() {
+    setEntering(true); setOfflineErr('')
+    try { await enterOffline() } catch (e) { setOfflineErr(errMsg(e)) } finally { setEntering(false) }
+  }
+
+  const mascot = busy ? 'work' : error || server === 'error' ? 'think' : 'idle'
+  const link = 'font-medium text-[var(--ink-2)] underline-offset-4 transition hover:text-ink hover:underline disabled:opacity-50'
 
   return (
-    <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-6 pb-10">
-      <motion.div {...popIn}
-        className="glass-pop grid w-full max-w-[880px] grid-cols-[1fr_1.05fr] overflow-hidden rounded-[28px]">
-        {/* 左侧品牌区 */}
-        <div className="relative flex flex-col justify-between overflow-hidden border-r border-line p-10">
-          <div aria-hidden className="orb pointer-events-none absolute -right-24 -top-24 h-64 w-64 rounded-full opacity-50 blur-sm" />
-          <div className="relative">
-            <motion.div initial={{ scale: 0.6, rotate: -12, opacity: 0 }} animate={{ scale: 1, rotate: 0, opacity: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 16, delay: 0.1 }}
-              className="logo-tile grid h-12 w-12 place-items-center rounded-[15px]"><BrandMark size={28} /></motion.div>
-            <h1 className="mt-6 text-[30px] font-bold tracking-[-0.03em]">{BRAND.name}</h1>
-            <p className="mt-1.5 text-[13px] text-sub">一站式 AI 营销工作台</p>
-          </div>
-          <ul className="relative mt-10 space-y-3.5">
-            {FEATURES.map((f, i) => (
-              <motion.li key={f.t} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.5, delay: 0.25 + i * 0.07, ease: EASE }}
-                className="flex items-center gap-3">
-                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-fill text-ink-2"><f.icon size={15} /></span>
-                <span><b className="block text-[13px] font-semibold">{f.t}</b><span className="block text-[11.5px] text-sub">{f.d}</span></span>
-              </motion.li>
-            ))}
-          </ul>
-        </div>
+    <div className="login-page relative flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-6 pb-6" data-testid="login-page">
+      <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }}
+        className="my-auto flex w-full max-w-[400px] flex-col items-center pt-4">
+        <div className="login-mascot relative"><Cangcang state={mascot} size={96} className="relative z-[1] h-24 w-24 object-contain" /></div>
+        <h1 className="mt-4 text-[30px] font-semibold leading-[1.25] tracking-[-.02em] text-ink">{BRAND.name}</h1>
+        <p className="mt-1.5 text-[15px] text-[var(--ink-3)]">你的营销小同事，已就位</p>
 
-        {/* 右侧表单 */}
-        <form onSubmit={submit} className="flex flex-col p-10">
-          <h2 className="text-[20px] font-bold tracking-tight">{mode === 'login' ? '欢迎回来' : '创建账号'}</h2>
-          <p className="mb-5 mt-1 text-xs text-sub">{mode === 'login' ? '登录后同步积分、云端生图与 AI 助手' : licenseRequired ? '凭卡密注册，卡内积分 / 会员即时到账' : '注册即可领取体验积分'}</p>
-          <Segmented className="mb-5" value={mode} onChange={switchMode}
-            options={[{ value: 'login', label: '登录' }, { value: 'register', label: '注册' }]} />
-
+        <form onSubmit={submit} className="mt-8 w-full rounded-[var(--r-xl)] bg-[var(--bg-card)] p-6 [box-shadow:var(--shadow-raise)]" data-testid="login-form">
+          {mode === 'register' && (
+            <div className="mb-4">
+              <div className="text-[16px] font-semibold text-ink">创建账号</div>
+              <div className="mt-1 text-[13px] text-[var(--ink-3)]">{licenseRequired ? '凭卡密注册，卡内积分 / 会员即时到账' : '注册即可领取体验积分'}</div>
+            </div>
+          )}
           <div className="space-y-3">
-            {field(<User size={16} />, <input className={clsx(inputCls, 'pl-9')} placeholder="账号" value={account} onChange={(e) => setAccount(e.target.value)} autoFocus required />)}
-            {field(<Lock size={16} />, <input className={clsx(inputCls, 'pl-9')} type="password" placeholder={mode === 'register' ? '设置密码（至少 8 位）' : '密码'} value={password} onChange={(e) => setPassword(e.target.value)} required />)}
+            <Field icon={<User size={16} />}><input className={fieldCls} placeholder={mode === 'register' ? '账号（用户名、手机号或邮箱）' : '账号'} aria-label="账号" value={account} onChange={(e) => setAccount(e.target.value)} autoFocus required /></Field>
+            <Field icon={<Lock size={16} />}><input className={fieldCls} type="password" placeholder={mode === 'register' ? '设置密码（至少 8 位）' : '密码'} aria-label="密码" value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
             <AnimatePresence initial={false}>
               {mode === 'register' && (
-                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="space-y-3 overflow-hidden">
-                  {field(<Lock size={16} />, <input className={clsx(inputCls, 'pl-9')} type="password" placeholder="确认密码" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />)}
-                  {field(<Ticket size={16} />, <input className={clsx(inputCls, 'pl-9 uppercase')} placeholder={licenseRequired ? '卡密（注册必填）' : '卡密（选填，注册后自动兑换）'} value={code} onChange={(e) => setCode(e.target.value)} />)}
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2, ease: EASE }} className="-mx-1 !mt-2 space-y-3 overflow-hidden p-1">
+                  <Field icon={<Lock size={16} />}><input className={fieldCls} type="password" placeholder="确认密码" aria-label="确认密码" value={confirm} onChange={(e) => setConfirm(e.target.value)} required /></Field>
+                  <Field icon={<Ticket size={16} />}><input className={clsx(fieldCls, 'uppercase placeholder:normal-case')} placeholder={licenseRequired ? '卡密（注册必填）' : '卡密（选填，注册后自动兑换）'} aria-label="卡密" value={code} onChange={(e) => setCode(e.target.value)} /></Field>
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          <div className="mt-3 min-h-5 text-xs text-danger">{error}</div>
+          <div className="min-h-[28px] pt-2 text-[13px] text-danger" role="alert">{error}</div>
 
-          <Button type="submit" disabled={busy || !account || !password} size="lg" className="mt-1 w-full">
+          <button type="submit" disabled={busy || !account || !password} data-testid="login-submit"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-[var(--r-sm)] bg-[var(--ink)] text-[14px] font-medium text-[var(--bg-app)] transition-[opacity,transform] duration-150 active:scale-[.99] disabled:opacity-40">
             {busy && <Loader2 size={16} className="animate-spin" />}{mode === 'login' ? '登录' : '注册并登录'}
-          </Button>
-          {/* 云端地址 / 连接状态 / 离线体验入口（没有部署服务器时也能进入主界面测试） */}
-          <ServerConnect recheck={error} />
-          <p className="mt-auto pt-6 text-center text-[11px] leading-relaxed text-faint">登录即绑定本设备；每个账号可绑定的设备数有限，可在账号菜单中退出以释放。</p>
+          </button>
+
+          <div className="mt-4 flex items-center justify-center gap-2 text-[13px] text-[var(--ink-4)]">
+            <button type="button" className={link} onClick={() => switchMode(mode === 'login' ? 'register' : 'login')} data-testid="switch-mode">{mode === 'login' ? '注册' : '已有账号，去登录'}</button>
+            <span aria-hidden>·</span>
+            <button type="button" className={clsx(link, server === 'error' && '!text-ink')} disabled={entering} onClick={goOffline} data-testid="enter-offline">
+              {entering && <Loader2 size={12} className="mr-1 inline animate-spin" />}离线体验
+            </button>
+          </div>
+          {offlineErr && <div className="mt-2 text-center text-[13px] text-danger">{offlineErr}</div>}
         </form>
+
+        <p className="mt-4 text-center text-[12px] leading-[1.6] text-[var(--ink-4)]">登录即绑定本设备；每个账号可绑定的设备数有限，可在账号菜单中退出以释放。</p>
       </motion.div>
+
+      {/* 云端地址 / 连接状态：6px 状态点 + 灰字，替代琥珀色大块 */}
+      <div className="mt-6 flex w-full shrink-0 justify-center"><ServerConnect recheck={error} onState={setServer} /></div>
     </div>
+  )
+}
+
+const fieldCls = 'field h-11 !py-0 pl-10 !text-[14px]'
+
+function Field({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+  return (
+    <label className="relative block">
+      <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ink-4)]">{icon}</span>
+      {children}
+    </label>
   )
 }
