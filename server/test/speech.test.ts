@@ -255,3 +255,50 @@ test('loadSpeechConfig：默认值与服务商推断', () => {
   assert.equal(loadSpeechConfig({ VOLC_APP_ID: 'a', VOLC_ACCESS_TOKEN: 'b', TTS_VENDOR: 'openai' }).ttsVendor, 'openai')
   assert.equal(loadSpeechConfig({ ASR_VENDOR: 'bogus', VOLC_APP_ID: 'a', VOLC_ACCESS_TOKEN: 'b' }).asrVendor, '')
 })
+
+test('ASR 词级（words: true）：火山 utterances[].words 毫秒 → 秒、关语义顺滑；不传 words 时输出不变', async () => {
+  const volcWords = () => ({
+    headers: { 'x-api-status-code': '20000000', 'x-api-message': 'OK' },
+    json: {
+      audio_info: { duration: 2400 },
+      result: { utterances: [
+        { start_time: 450, end_time: 1530, text: '你好。', additions: { speaker: '1' }, words: [{ text: '你', start_time: 450, end_time: 900, confidence: 0.9 }, { text: '好', start_time: 900, end_time: 900 }, { text: '', start_time: 1000, end_time: 1100 }, { text: '坏', start_time: 1500, end_time: 1400 }] },
+        { start_time: 1600, end_time: 2400, text: '世界。' },
+      ] },
+    },
+  })
+  const { app, u, calls } = await setup(VOLC, volcWords)
+  const r = await app.inject({ method: 'POST', url: '/v1/asr/transcribe', headers: u.auth, payload: { audio: bytesFor(3).toString('base64'), format: 'mp3', words: true } })
+  assert.equal(r.statusCode, 200, r.body)
+  assert.deepEqual(r.json(), {
+    segments: [
+      { start: 0.45, end: 1.53, text: '你好。', speaker: '1', words: [{ text: '你', start: 0.45, end: 0.9, confidence: 0.9 }, { text: '好', start: 0.9, end: 0.92 }] },
+      { start: 1.6, end: 2.4, text: '世界。' },
+    ],
+    duration: 2.4,
+    wordLevel: 'exact',
+  })
+  assert.equal(calls[0].body.request.show_utterances, true)
+  assert.equal(calls[0].body.request.enable_ddc, false)
+  const plain = await app.inject({ method: 'POST', url: '/v1/asr/transcribe', headers: u.auth, payload: { audio: bytesFor(3).toString('base64'), format: 'mp3' } })
+  assert.deepEqual(plain.json(), { segments: [{ start: 0.45, end: 1.53, text: '你好。' }, { start: 1.6, end: 2.4, text: '世界。' }], duration: 2.4 })
+  assert.equal(calls[1].body.request.enable_ddc, undefined)
+  await app.close()
+})
+
+test('ASR 词级（words: true）：OpenAI 兼容追加 word 粒度、顶层 words 归段；gpt-4o-transcribe 不请求 word', async () => {
+  const { app, u, calls } = await setup(OPENAI, () => ({ json: { text: '你好 世界', duration: 3, segments: [{ start: 0, end: 1.5, text: '你好' }, { start: 1.5, end: 3, text: '世界' }], words: [{ word: '你', start: 0.1, end: 0.6 }, { word: '好', start: 0.6, end: 1.2 }, { word: '世', start: 1.6, end: 2.1 }, { word: '界', start: 2.1, end: 2.8 }] } }))
+  const r = await app.inject({ method: 'POST', url: '/v1/asr/transcribe', headers: u.auth, payload: { audio: bytesFor(3).toString('base64'), format: 'mp3', words: true } })
+  assert.equal(r.statusCode, 200, r.body)
+  const j = r.json()
+  assert.equal(j.wordLevel, 'exact')
+  assert.deepEqual(j.segments.map((s: any) => s.words.map((w: any) => w.text).join('')), ['你好', '世界'])
+  assert.deepEqual((calls[0].init.body as FormData).getAll('timestamp_granularities[]'), ['segment', 'word'])
+  await app.close()
+
+  const b = await setup({ ...OPENAI, openaiAsrModel: 'gpt-4o-mini-transcribe' }, () => ({ json: { text: '你好', duration: 1 } }))
+  const r2 = await b.app.inject({ method: 'POST', url: '/v1/asr/transcribe', headers: b.u.auth, payload: { audio: bytesFor(3).toString('base64'), format: 'mp3', words: true } })
+  assert.equal(r2.json().wordLevel, 'none')
+  assert.deepEqual((b.calls[0].init.body as FormData).getAll('timestamp_granularities[]'), ['segment'])
+  await b.app.close()
+})
