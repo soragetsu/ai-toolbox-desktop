@@ -321,6 +321,7 @@ export function installMock() {
   } as any
   installSpeechMock(api, sleep)
   installGrsaiMock(api, sleep)
+  installSearchMock(api, sleep)
   // AI 办公室：回放原型同款假脚本（见 office-mock.ts）
   api.office = createOfficeMock()
   ;(window as any).toolbox = api
@@ -651,4 +652,19 @@ function mockTeam(): Expert[] {
 }
 function saveMockCustom(list: Expert[]) {
   try { localStorage.setItem(MOCK_EXPERTS_KEY, JSON.stringify(list)) } catch {}
+}
+
+/** 联网搜索 · 自用 DeepSeek Key mock：search:get / save / test。URL 参数 ?search=own 模拟已填写自己的 Key */
+function installSearchMock(api: any, sleep: (ms: number) => Promise<unknown>) {
+  const own = new URLSearchParams(location.search).get('search') === 'own'
+  let search: any = { mode: own ? 'own' : 'cloud', hasKey: own, keyMasked: own ? 'sk-****3c9d' : '' }
+  api.search = {
+    get: async () => ({ settings: search, encryption: true }),
+    save: async ({ apiKey, ...p }: any) => {
+      search = { ...search, ...p }
+      if (typeof apiKey === 'string') search = { ...search, hasKey: !!apiKey.trim(), keyMasked: apiKey.trim() ? `${apiKey.slice(0, 3)}****${apiKey.trim().slice(-4)}` : '' }
+      return search
+    },
+    test: async () => (await sleep(400), { ok: false, error: '浏览器预览模式，无法联网搜索' }),
+  }
 }

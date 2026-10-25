@@ -19,7 +19,7 @@ export interface ExpertLike {
 type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string }
 
 /**
- * tools 用插件里的真实工具名；web.search / web.fetch / analyze.video / douyin.draftUpload 是规划中的工具，
+ * tools 用插件里的真实工具名；douyin.draftUpload 是规划中的工具，
  * 宿主 restrict 前会过滤成已注册的工具，没注册就自然不可用。
  */
 const DEFS: Def[] = [
@@ -31,7 +31,12 @@ const DEFS: Def[] = [
   {
     id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false,
     tools: ['web.search', 'web.fetch', 'analyze.video'],
-    duty: '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
+    duty: [
+      '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
+      '做法：1. 用 web.search 找 3–5 条同类高赞视频，一次一个关键词，记下标题和链接；',
+      '2. 老板给了本机参考片时用 analyze.video 取证（镜头、字幕、口播词、时间轴），要口播词就传 asr: true（会先请老板审批）；没有本机参考片就只用搜索结果，并写明「未拆片」；',
+      '3. 按结构卡输出：钩子（开场 3 秒做了什么）、节奏（镜头数、平均镜头时长、第一次切镜）、段落（每段注明原片时间）、引导（结尾怎么促单），每条后面注明出处链接或原片时间。不编造播放量、点赞数。',
+    ].join('\n'),
   },
   {
     id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false,

@@ -47,6 +47,8 @@ export interface Config {
   requireLicenseToRegister: boolean
   deepseekUrl: string
   deepseekKey: string
+  /** DeepSeek Search / Fetch 接口根（…/v1/tools），默认由 DEEPSEEK_BASE_URL 推出，Key 复用 DEEPSEEK_API_KEY */
+  deepseekToolsUrl: string
   imageApiUrl: string
   imageApiKey: string
   videoApiUrl: string
@@ -93,6 +95,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     requireLicenseToRegister: flag(env.REQUIRE_LICENSE_TO_REGISTER, production),
     deepseekUrl: (env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, ''),
     deepseekKey: env.DEEPSEEK_API_KEY ?? '',
+    deepseekToolsUrl: (env.DEEPSEEK_TOOLS_URL || `${(env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/+$/, '').replace(/\/v1$/, '')}/v1/tools`).replace(/\/+$/, ''),
     imageApiUrl: env.IMAGE_API_URL ?? '',
     imageApiKey: env.IMAGE_API_KEY ?? '',
     videoApiUrl: env.VIDEO_API_URL ?? '',

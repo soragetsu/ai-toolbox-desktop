@@ -1,6 +1,7 @@
 /**
  * 开发用上游 mock：没有 DeepSeek Key / 没有显卡时也能跑通“AI 助手 → 工具调用 → 生图”全链路。
  *   - Mock DeepSeek（OpenAI 兼容，支持 stream）：:9701   → DEEPSEEK_BASE_URL=http://127.0.0.1:9701
+ *     同端口还有 Search / Fetch（/v1/tools/search、/v1/tools/fetch），联网搜索走 DEEPSEEK_BASE_URL 推出的 …/v1/tools
  *   - Mock ComfyUI（/prompt /history /queue /view /system_stats）：:9702 → ComfyUI 地址填 http://127.0.0.1:9702
  *   - Mock grsai（/v1/api/generate /v1/api/result，生图 / 生视频默认通道）：:9703 → GRSAI_BASE_URL=http://127.0.0.1:9703 GRSAI_API_KEY=mock
  *   - Mock 火山语音（ASR 极速版 + TTS V1 HTTP）：:9704 → VOLC_API_BASE=http://127.0.0.1:9704 VOLC_APP_ID=mock VOLC_ACCESS_TOKEN=mock ASR_VENDOR=volc TTS_VENDOR=volc
@@ -41,6 +42,7 @@ function plan(messages: any[]) {
 }
 
 createServer(async (req, res) => {
+  if (req.method === 'POST' && req.url?.startsWith('/v1/tools/')) return mockSearch(req, res)
   if (req.method !== 'POST' || !req.url?.startsWith('/chat/completions')) return json(res, 404, { error: 'not found' })
   const body = await readJson(req)
   const p = plan(body.messages ?? [])
@@ -141,3 +143,29 @@ function silentMp3(seconds: number) {
   return Buffer.concat(Array.from({ length: frames }, () => frame))
 }
 const mp3Seconds = (b: Buffer) => (b.length / 144) * 0.036
+
+// ---------- Mock DeepSeek Search / Fetch ----------
+/** 字段对齐 DeepSeek Search / Fetch API：search → { results: [{ title, url, snippet, summary, date, site_name }] }；fetch → { title, content } */
+async function mockSearch(req: IncomingMessage, res: ServerResponse) {
+  if (!String(req.headers.authorization ?? '').startsWith('Bearer ')) return json(res, 401, { error: { message: 'Invalid token.' } })
+  const body = await readJson(req)
+  if (req.url?.startsWith('/v1/tools/search')) {
+    const q = String(body.query ?? '').trim()
+    if (!q) return json(res, 400, { error: { message: "'query' must not be empty" } })
+    const n = Math.min(50, Math.max(1, Number(body.count) || 10))
+    const results = Array.from({ length: Math.min(n, 5) }, (_, i) => ({
+      title: `${q} · 高赞视频拆解 ${i + 1}`,
+      url: `https://mock.search/${encodeURIComponent(q)}/${i + 1}`,
+      snippet: `第 ${i + 1} 条：开场 3 秒用反问抓人，中段对比演示，结尾限时引导（mock 数据）`,
+      summary: 'mock 长摘要',
+      date: new Date(Date.now() - i * 86400_000).toISOString(),
+      site_name: 'mock 站点',
+      rerank_score: 2.5 - i * 0.3,
+      authority: 3,
+    }))
+    return json(res, 200, { results })
+  }
+  const url = String(body.url ?? '')
+  if (!/^https?:\/\//.test(url)) return json(res, 400, { error: { message: 'invalid url' } })
+  return json(res, 200, { title: `mock 页面：${url}`, content: `# mock 页面\n\n来源：${url}\n\n这是一段模拟的网页正文，用于本地联调 web.fetch。` })
+}

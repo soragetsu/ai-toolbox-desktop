@@ -92,6 +92,8 @@ docker compose -f server/docker-compose.yml exec server node -e "const{DatabaseS
 | `llm.chat` | 每 1K tokens 1 积分，最低 1；预扣按 输入估算 + `max_tokens`（默认 1024），返回后按 `usage.total_tokens` 结算 |
 | `image.generate` | 每次 10 积分 |
 | `video.generate` | 每次 50 积分 |
+| `web.search` | 联网搜索（DeepSeek Search，`/v1/tools/search`）每次 0 积分（单价待定）；上游失败 / 空结果退还 |
+| `web.fetch` | 读网页（DeepSeek Fetch，`/v1/tools/fetch`）每次 0 积分（单价待定）；上游失败 / 空正文退还 |
 
 流程：**先扣**（余额不足返回 402，不调用上游）→ 调用上游 → 失败**自动全额退还**；所有变动写入 `credit_ledger`（`charge` / `refund` / `redeem` / `admin` / `bonus`，退款通过 `ref_id` 关联原扣费）。
 

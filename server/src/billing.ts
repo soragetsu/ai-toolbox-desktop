@@ -22,6 +22,9 @@ export const DEFAULT_PRICING: Pricing = {
   /** 剪辑语音：ASR 按每分钟、TTS 按每千字（单价 × 用量，向上取整，最低 1） */
   'asr.minute': { perCall: 2 },
   'tts.1kchars': { perCall: 5 },
+  /** 联网搜索 / 读网页（DeepSeek Search / Fetch，按次）：单价待定，先为 0（不扣积分，路由照常预扣 / 退款结构） */
+  'web.search': { perCall: 0 },
+  'web.fetch': { perCall: 0 },
 }
 
 export class BillingError extends Error {

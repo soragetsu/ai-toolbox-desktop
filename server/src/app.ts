@@ -14,6 +14,7 @@ import { grsaiRoutes } from './grsai'
 import { videoRoutes } from './video'
 import { speechRoutes } from './speech'
 import { leadsBrowserRulesRoutes } from './routes/leads-browser-rules'
+import { searchRoutes } from './routes/search'
 
 /**
  * 云端服务：
@@ -65,6 +66,7 @@ export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: A
     speechRoutes(authed, ctx)
     douyinSearchRoutes(authed, ctx)
     leadsBrowserRulesRoutes(authed)
+    searchRoutes(authed, ctx)
   })
 
   app.register(async (admin) => adminRoutes(admin, ctx))
