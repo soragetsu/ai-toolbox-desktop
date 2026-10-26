@@ -59,6 +59,7 @@
 | `spike/clone-research` | 爆款复刻 C0 研究期（CLONE-PLAN §6）：hypit 洁净室行为规格、火山 ASR / TTS 词级时间与 DeepSeek 读图接口核实、C1 / C2 输入清单：`docs/clone/`（只写文档，不改代码） | 已合并（#70） |
 | `feat/analyze-v2` | 爆款复刻 C1 拆片取证增强（docs/clone/C1-C2-BRIEF.md §1–§3）：`plugins/analyze`（词级时间 / 分词 / 对齐器、`structure.json` v2、帧差分与音频节奏、`analyze.tiles` / `analyze.frames` / `analyze.cut` / `analyze.fetchRef`）、`plugins/editor/src/speech-client.ts` 与 `server/src/speech.ts` 的 ASR 词级（只追加可选字段）、`main/douyin-browser.ts` / `douyin-capture.ts` 取片接口（追加）、`apps/desktop/resources/fonts/`（得意黑 + OFL）与 electron-builder extraResources 追加、`main/index.ts` 传字体目录一行、`packages/office` 的 director 一条与 `TOOL_LABELS` 追加 | 已合并（#71），待用户实测 |
 | `feat/clone-read` | 爆款复刻 C2 L1 多轮读解 + 拆片报告 + `clone.vision` 模型板块（docs/clone/C1-C2-BRIEF.md §4）：`plugins/clone`（新，`clone.read`、格式库、报告渲染）、`packages/plugin-sdk` 的 `LlmCallRequest` 图片块、`packages/agent/src/llm` 的 `clone.vision` 板块与各适配器图片块（只追加）、`server/src/billing.ts` 带图估算与 `/v1/llm/chat` 请求体上限 / 读图每日上限、`main/llm.ts` / `main/settings.ts` / `main/index.ts` 追加、`components/ModelSettings.tsx` 提示、`lib/mock.ts`、`packages/office` 的 director 与 `TOOL_LABELS` 追加 | 已合并（#72），待用户实测 |
+| `feat/clone-template` | 爆款复刻 C3 L2 模板（CLONE-PLAN §4.3、SPEC Q2 / Q3）：`plugins/clone`（`clone.template`、槽位 / 词锚 / 解析规则、格式库补默认槽位）、`packages/office` 的 director 与 `TOOL_LABELS` 追加、`lib/mock.ts` 追加 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
