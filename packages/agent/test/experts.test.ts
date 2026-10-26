@@ -107,6 +107,39 @@ test('toConversation：去掉 system 与 name，其他专家的发言标名字�
   assert.deepEqual(out, [user('做海报再剪'), { role: 'assistant', content: '[小雅（视觉设计师）]\n图好了\n\n剪好了' }, user('谢谢')])
 })
 
+/* ---------- 办公室名册 ---------- */
+
+const ROSTER = [
+  { id: 'butler', name: '管家', role: '经理 · 拆解派活' },
+  { id: 'director', name: '爆款导演', role: '拆片 · 结构卡' },
+]
+
+test('办公室名册注入 system prompt：专家知道员工是谁，并引导用 @名字 派活', async () => {
+  const { core, turns } = fakeCore(() => ({ text: '好' }))
+  await collect(new ExpertRunner(core), [user('@爆款导演 你呢')], { roster: ROSTER })
+  assert.match(turns[0].system, /办公室同事/)
+  assert.match(turns[0].system, /爆款导演（拆片 · 结构卡）/)
+  assert.match(turns[0].system, /@名字/)
+})
+
+test('没有名册时不追加办公室段落', async () => {
+  const { core, turns } = fakeCore(() => ({ text: '好' }))
+  await collect(new ExpertRunner(core), [user('你好')])
+  assert.doesNotMatch(turns[0].system, /办公室同事/)
+})
+
+test('mentions 混入员工 id 时被忽略，专家 @ 路由与私聊仍正常', async () => {
+  const { core, turns } = fakeCore((expert) => ({ text: expert }))
+  const runner = new ExpertRunner(core)
+  const events = await collect(runner, [user('@爆款导演 你呢')], { mentions: ['director', 'ya'] })
+  assert.deepEqual(speakers(events), ['ya'])
+  assert.deepEqual(turns.map((t) => t.expert), ['ya'])
+  assert.ok(!turns[0].tools.includes(HANDOFF_TOOL))
+  const priv = await collect(runner, [user('嗨')], { expert: 'jian', roster: ROSTER })
+  assert.deepEqual(speakers(priv), ['jian'])
+  assert.match(turns[1].system, /办公室同事/)
+})
+
 /* ---------- 接真实 AgentCore + DirectAdapter ---------- */
 
 const ran: string[] = []
