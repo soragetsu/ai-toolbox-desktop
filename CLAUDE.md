@@ -60,6 +60,7 @@
 | `feat/analyze-v2` | 爆款复刻 C1 拆片取证增强（docs/clone/C1-C2-BRIEF.md §1–§3）：`plugins/analyze`（词级时间 / 分词 / 对齐器、`structure.json` v2、帧差分与音频节奏、`analyze.tiles` / `analyze.frames` / `analyze.cut` / `analyze.fetchRef`）、`plugins/editor/src/speech-client.ts` 与 `server/src/speech.ts` 的 ASR 词级（只追加可选字段）、`main/douyin-browser.ts` / `douyin-capture.ts` 取片接口（追加）、`apps/desktop/resources/fonts/`（得意黑 + OFL）与 electron-builder extraResources 追加、`main/index.ts` 传字体目录一行、`packages/office` 的 director 一条与 `TOOL_LABELS` 追加 | 已合并（#71），待用户实测 |
 | `feat/clone-read` | 爆款复刻 C2 L1 多轮读解 + 拆片报告 + `clone.vision` 模型板块（docs/clone/C1-C2-BRIEF.md §4）：`plugins/clone`（新，`clone.read`、格式库、报告渲染）、`packages/plugin-sdk` 的 `LlmCallRequest` 图片块、`packages/agent/src/llm` 的 `clone.vision` 板块与各适配器图片块（只追加）、`server/src/billing.ts` 带图估算与 `/v1/llm/chat` 请求体上限 / 读图每日上限、`main/llm.ts` / `main/settings.ts` / `main/index.ts` 追加、`components/ModelSettings.tsx` 提示、`lib/mock.ts`、`packages/office` 的 director 与 `TOOL_LABELS` 追加 | 已合并（#72），待用户实测 |
 | `feat/clone-template` | 爆款复刻 C3 L2 模板（CLONE-PLAN §4.3、SPEC Q2 / Q3）：`plugins/clone`（`clone.template`、槽位 / 词锚 / 解析规则、格式库补默认槽位）、`packages/office` 的 director 与 `TOOL_LABELS` 追加、`lib/mock.ts` 追加 | 已合并（#73），规则 3–5 自定待用户实测 |
+| `feat/render-kit` | 爆款复刻 C4 L4 合成 · HTML 动画层（CLONE-PLAN §4.5、T7 / T8，SPEC Q4 / Q5 / Q6 / Q12）：`plugins/render-kit`（新，`render.layer`、6 个组件、确定性逐帧截图、分片并发、透明层编码与 overlay）、`main/index.ts` 一行 import 与离屏渲染宿主注入（追加）、`packages/office` 的剪辑师工具与 `TOOL_LABELS` 追加、`lib/mock.ts` 追加 | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
