@@ -9,7 +9,29 @@ import { loadTemplate, marksForScript, type Template, type TemplateSlot } from '
 import { parseSlotScript, type TargetScript } from './resolve'
 import type { Analysis } from './types'
 
-export const SCRIPT_PROMPT_VERSION = 'clone.script@1'
+export const SCRIPT_PROMPT_VERSION = 'clone.script@2'
+
+/** 单槽改写的输出预算下限 / 上限（token） */
+export const SCRIPT_MIN_TOKENS = 2048
+export const SCRIPT_MAX_TOKENS = 8192
+
+/**
+ * 单槽输出预算：按槽位字数上限估输出（口播 + 显示 / 口播双写 + JSON 外壳 + 标记），
+ * 再给推理模型留思考余量；重试（正文前撞长度上限）时思考余量翻倍，最多到 SCRIPT_MAX_TOKENS。
+ */
+export function scriptBudget(slot: Pick<TemplateSlot, 'chars'>, o: { attempt?: number } = {}): number {
+  const attempt = Math.max(0, Math.min(3, Math.floor(o.attempt ?? 0)))
+  const chars = Math.max(1, slot.chars[1])
+  const estimatedChars = Math.ceil(chars * 2.2) + 80
+  const base = Math.ceil(estimatedChars * 1.6) + 600
+  const headroom = 2000 * 2 ** attempt
+  return Math.min(SCRIPT_MAX_TOKENS, Math.max(SCRIPT_MIN_TOKENS, base + headroom))
+}
+
+/** 模型在正文前撞到输出长度上限（推理模型的思考也计入 max_tokens） */
+export function isLengthLimitError(message: string) {
+  return /长度上限|max[_\s]?tokens?|finish[_\s]?reason.*length|length limit|truncat/i.test(message)
+}
 
 export interface ProductFacts {
   name: string
@@ -155,18 +177,19 @@ export async function writeScript(i: ScriptInput, ctx: PluginContext): Promise<S
   let model: string | undefined
   for (const [index, slot] of template.slots.entries()) {
     const messages: LlmCallRequest['messages'] = [
-      { role: 'system', content: '你是短视频文案员工。逐槽改写，只使用老板提供的产品事实；保留参考结构的表达机制和全部指定语义标记。只输出 JSON。' },
+      { role: 'system', content: '你是短视频文案员工。逐槽改写，只使用老板提供的产品事实；保留参考结构的表达机制和全部指定语义标记。只输出 JSON，不要写思考过程或解释。' },
       { role: 'user', content: prompt(slot, template, analysis, product) },
     ]
     let lastErrors: string[] = []
     let accepted = ''
+    let budget = scriptBudget(slot)
     for (let attempt = 0; attempt < 2; attempt++) {
       calls++
       ctx.progress(`clone-script-${safeId(i.project) || safeId(i.taskId) || 'default'}`, (index + attempt * 0.25) / template.slots.length, `改写槽位 ${index + 1}/${template.slots.length}：${slot.name}`)
-      const r = await askLlm(ctx, { messages, temperature: 0.5, maxTokens: 1200 })
-      provider = r.provider
-      model = r.model
       try {
+        const r = await askLlm(ctx, { messages, temperature: 0.5, maxTokens: budget })
+        provider = r.provider
+        model = r.model
         const body = extractJson(r.content) as any
         const text = plainText(body?.text)
         if (!text) throw new Error('JSON 缺 text')
@@ -181,9 +204,24 @@ export async function writeScript(i: ScriptInput, ctx: PluginContext): Promise<S
       } catch (e: any) {
         lastErrors = [String(e?.message ?? e)]
       }
-      if (attempt === 0) messages.push({ role: 'user', content: `上一稿未通过：${lastErrors.join('；')}。请完整重写了一槽，仍只输出 {"text":"…"}。` })
+      if (attempt === 0) {
+        if (lastErrors.some(isLengthLimitError)) {
+          // 正文前就撞长度上限：下一轮把思考余量翻倍，并要求直接给更短的 JSON（两次不会同样失败）
+          const prev = budget
+          budget = scriptBudget(slot, { attempt: 1 })
+          messages.push({ role: 'user', content: `上一次在正文前就撞到输出长度上限（maxTokens=${prev}）。这次不要写任何思考过程，直接输出 {"text":"…"}；口播压到 ${slot.chars[0]}–${slot.chars[1]} 字（不含标点）。` })
+        } else {
+          messages.push({ role: 'user', content: `上一稿未通过：${lastErrors.join('；')}。请完整重写了一槽，仍只输出 {"text":"…"}。` })
+        }
+      }
     }
-    if (!accepted) throw new Error(`槽位 ${slot.id} 改写两次仍不合格：${lastErrors.join('；')}`)
+    if (!accepted) {
+      const tail = lastErrors.join('；')
+      if (lastErrors.some(isLengthLimitError)) {
+        throw new Error(`槽位 ${slot.id}「${slot.name}」改写两次都在输出正文前撞到长度上限（最近一次 maxTokens=${budget}）：推理模型的思考占满了输出长度。下一步：把该槽字数压到 ${slot.chars[0]}–${slot.chars[1]} 字以内重跑；在 设置 → 模型 换非推理模型，或调大该提供方的「最大输出长度」（留空则按槽位字数自适应）。原始错误：${tail}`)
+      }
+      throw new Error(`槽位 ${slot.id} 改写两次仍不合格：${tail}`)
+    }
     slots.push({ id: slot.id, text: accepted })
   }
   const script: CloneScript = {

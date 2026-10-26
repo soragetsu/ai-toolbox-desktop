@@ -1,6 +1,6 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { resolveFont } from '@toolbox/plugin-analyze'
 import { buildMixCommand, ffprobeFrom, probeMedia, resolveClip, runFfmpeg, type ClipInput, type FitMode } from '@toolbox/plugin-editor'
@@ -19,6 +19,10 @@ export interface BuildInput {
   /** 直接给主视觉素材；仍按目标时间线裁切、配音并叠加动画层 */
   base?: string
   clips?: (string | ClipInput)[]
+  /** 纯色底（如 #ffffff / white / 0xFFFFFF）：没有 assets / base / clips 时用它当主视觉。白底复刻就靠这个 */
+  background?: string
+  /** 同 background 的对象写法 { color } */
+  bg?: string | { color?: string }
   bgm?: string
   buildId?: string
   width?: number
@@ -46,10 +50,12 @@ export interface BuildRecord {
   outcome: 'running' | 'complete' | 'failed' | 'cancelled'
   createdAt: string
   updatedAt: string
-  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[] }
+  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[]; background?: string }
   snapshots: { template: string; script: string; voice: string; assets?: string }
   assets: { id: string; hash: string; path: string; cached: boolean }[]
-  params: { width: number; height: number; fps: number; fit: FitMode; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; bgm?: string }
+  /** 主轨来源（纯色底也记成一种来源，父构建复用 / 增量重渲按 hash 判定） */
+  base?: BaseRecord
+  params: { width: number; height: number; fps: number; fit: FitMode; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; bgm?: string; background?: string }
   artifacts: { timeline?: string; voice: string; base?: string; layer?: string; sfxTrack?: string; composite?: string; log: string }
   steps: BuildStep[]
   warnings: string[]
@@ -77,6 +83,91 @@ export interface BuildRenderResult {
 export interface BuildDeps {
   render?(timeline: ResolvedTimeline, ctx: PluginContext, o: { dir: string; base: string; width: number; height: number; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean }): Promise<BuildRenderResult>
 }
+
+/** 主轨来源：素材依赖图 / 直接给的片段 / 单个 base / 纯色底（background） */
+export type BaseSource = 'assets' | 'clips' | 'base' | 'background'
+
+export interface BaseRecord {
+  source: BaseSource
+  /** 纯色底的颜色（0xRRGGBB 或颜色名） */
+  color?: string
+  /** 主轨来源的指纹：同一份来源（含纯色底的颜色 / 画布 / 帧率 / 时长）重跑得到同一个哈希 */
+  hash: string
+  entries?: { path: string; hash?: string; fingerprint?: string; duration?: number }[]
+}
+
+const COLOR_RE = /^(?:#([0-9a-f]{3}|[0-9a-f]{6})|0x([0-9a-f]{6})|([a-z]{3,20})|rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\))$/i
+
+/**
+ * 纯色底参数归一成 FFmpeg 认的颜色：`#ffffff` / `#fff` / `0xFFFFFF` / `white` / `rgb(255,255,255)`。
+ * 只接受这几种写法，避免把任意字符串拼进 FFmpeg 滤镜。
+ */
+export function normalizeBackground(v: unknown): string | undefined {
+  if (v == null) return undefined
+  const raw = typeof v === 'object' ? (v as { color?: unknown }).color : v
+  if (raw == null) return undefined
+  if (typeof raw !== 'string') throw new Error('background 颜色必须是字符串，例如 #ffffff')
+  const text = raw.trim()
+  if (!text) return undefined
+  const m = COLOR_RE.exec(text)
+  if (!m) throw new Error(`background 颜色无效：${text}（用 #ffffff / 0xFFFFFF 这样的十六进制，或 white、black 等颜色名）`)
+  const hex = m[1] ?? m[2]
+  if (hex) return `0x${(hex.length === 3 ? hex.replace(/./g, (c) => c + c) : hex).toUpperCase()}`
+  if (m[3]) return m[3].toLowerCase()
+  return `0x${[m[4], m[5], m[6]].map((n) => Math.min(255, Number(n)).toString(16).padStart(2, '0')).join('').toUpperCase()}`
+}
+
+const n3 = (x: number) => Number(x.toFixed(3))
+const even = (x: number) => Math.max(2, Math.round(x / 2) * 2)
+
+export interface ColorBaseSpec {
+  color: string
+  width: number
+  height: number
+  fps: number
+  duration: number
+  voiceover?: string
+  bgm?: string
+  out: string
+}
+
+/**
+ * 纯色底主轨：FFmpeg color 源按画布 / 帧率 / 目标时长生成画面，混入配音与 BGM。
+ * 没有素材时 clone.build 走这条路，之后的动画层 overlay 与常规主轨完全一致。
+ */
+export function buildColorBaseCommand(s: ColorBaseSpec): string[] {
+  const W = even(s.width)
+  const H = even(s.height)
+  const d = n3(s.duration)
+  const afmt = 'aformat=sample_rates=48000:channel_layouts=stereo'
+  const args = ['-y', '-hide_banner', '-f', 'lavfi', '-i', `color=c=${s.color}:s=${W}x${H}:r=${s.fps}:d=${d}`]
+  const bgmIdx = 1
+  if (s.bgm) args.push('-stream_loop', '-1', '-i', s.bgm)
+  const voIdx = bgmIdx + (s.bgm ? 1 : 0)
+  if (s.voiceover) args.push('-i', s.voiceover)
+  const f = [`[0:v]setsar=1,format=yuv420p[v]`]
+  if (s.voiceover) f.push(`[${voIdx}:a]${afmt},apad,atrim=0:${d},asetpts=PTS-STARTPTS[vo]`)
+  else f.push(`anullsrc=r=48000:cl=stereo,atrim=0:${d},${afmt},asetpts=PTS-STARTPTS[a0]`)
+  let audio = s.voiceover ? '[vo]' : '[a0]'
+  if (s.bgm) {
+    const vol = s.voiceover ? 0.2 : 0.6
+    const fade = Math.min(1.5, s.duration / 3)
+    f.push(`[${bgmIdx}:a]${afmt},volume=${vol},atrim=0:${d},afade=t=out:st=${n3(s.duration - fade)}:d=${n3(fade)},asetpts=PTS-STARTPTS[bg]`)
+    if (s.voiceover) { f.push(`[vo][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`); audio = '[a]' }
+    else audio = '[bg]'
+  }
+  args.push('-filter_complex', f.join(';'), '-map', '[v]', '-map', audio)
+  args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-r', String(s.fps))
+  args.push('-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-t', String(d), '-movflags', '+faststart', s.out)
+  return args
+}
+
+async function fileFingerprint(path: string) {
+  const st = await stat(path).catch(() => null)
+  return st ? `${path}:${st.size}:${Math.round(st.mtimeMs)}` : `${path}:missing`
+}
+
+const hashOfBase = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex')
 
 const safeId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : '')
 
@@ -110,6 +201,7 @@ async function defaultRender(timeline: ResolvedTimeline, ctx: PluginContext, o: 
 export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildDeps = {}): Promise<BuildResult> {
   const project = safeId(i.project)
   if (!project) throw new Error('project 只能用字母、数字、- 和 _（最多 64 字）')
+  const background = normalizeBackground(i.background) ?? normalizeBackground(i.bg)
   const id = i.buildId ? safeId(i.buildId) : `${new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')}-${randomUUID().slice(0, 8)}`
   if (!id) throw new Error('buildId 含非法字符')
   const dir = join(ctx.dataDir, 'clone', project, 'builds', id)
@@ -131,12 +223,14 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
     inputs: {
       template: inputPath(i.template), script: inputPath(i.script), voice: voicePath,
       ...(i.assets ? { assets: inputPath(i.assets) } : {}), ...(i.base ? { base: i.base } : {}), ...(i.clips ? { clips: i.clips } : {}),
+      ...(background ? { background } : {}),
     },
     snapshots: { template: join(inputDir, 'template.json'), script: join(inputDir, 'script.json'), voice: join(inputDir, 'voice.json'), ...(i.assets ? { assets: join(inputDir, 'assets.json') } : {}) },
     assets: (graph?.nodes ?? []).map((n) => ({ id: n.id, hash: n.hash, path: n.path, cached: n.cached })),
     params: {
       width: i.width ?? 1080, height: i.height ?? 1920, fps: 30, fit: i.fit ?? 'blur', codec: i.codec ?? 'qtrle',
       ...(i.concurrency ? { concurrency: i.concurrency } : {}), keepFrames: i.keepFrames ?? false, ...(i.bgm ? { bgm: i.bgm } : {}),
+      ...(background ? { background } : {}),
     },
     artifacts: { voice: voiceDoc.audio, log: logPath }, steps, warnings: [],
   }
@@ -186,18 +280,35 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         const main = graph.nodes.find((n) => n.role === 'main')?.path
         return [...derived, ...(main ? [main] : [])]
       })()
-      if (!requested.length) throw new Error('没有主视觉素材：请给 assets、base 或 clips')
+      const source: BaseSource = i.clips?.length ? 'clips' : i.base ? 'base' : requested.length ? 'assets' : 'background'
+      const duration = timeline.totalFrames / timeline.fps
+      base = join(dir, 'base.mp4')
+      if (!requested.length) {
+        if (!background) throw new Error('没有主视觉素材：请给 assets、base、clips 或 background（纯色底，如 #ffffff）')
+        await runFfmpeg(buildColorBaseCommand({
+          color: background, width: record.params.width, height: record.params.height, fps: timeline.fps,
+          duration, voiceover: voiceDoc.audio, bgm: i.bgm, out: base,
+        }), {
+          ffmpegPath: ctx.settings.ffmpegPath || 'ffmpeg', duration,
+          onProgress: (p) => ctx.progress(`clone-build-${id}`, p * 0.45, 'FFmpeg 生成纯色底主轨并混配音'),
+        })
+        record.base = { source, color: background, hash: hashOfBase({ source, color: background, width: record.params.width, height: record.params.height, fps: timeline.fps, frames: timeline.totalFrames }) }
+        record.warnings.push(`主轨用纯色底 ${background}（没有给 assets / base / clips）`)
+        record.artifacts.base = base
+        return
+      }
       const ffprobe = ctx.settings.ffprobePath || ffprobeFrom(ctx.settings.ffmpegPath || 'ffmpeg')
       const clips = []
+      const entries: NonNullable<BaseRecord['entries']> = []
       for (const [index, slot] of timeline.slots.entries()) {
-        const source = requested[index % requested.length]
-        const path = typeof source === 'string' ? source : source.path
-        const resolved = resolveClip(source, await probeMedia(path, ffprobe))
+        const item = requested[index % requested.length]
+        const path = typeof item === 'string' ? item : item.path
+        const resolved = resolveClip(item, await probeMedia(path, ffprobe))
         resolved.duration = (slot.endFrame - slot.startFrame) / timeline.fps
         clips.push(resolved)
+        const node = graph?.nodes.find((n) => n.path === path)
+        entries.push({ path, ...(node ? { hash: node.hash } : { fingerprint: await fileFingerprint(path) }), duration: resolved.duration })
       }
-      base = join(dir, 'base.mp4')
-      const duration = timeline.totalFrames / timeline.fps
       await runFfmpeg(buildMixCommand({
         clips, voiceover: voiceDoc.audio, voiceoverMode: 'replace', keepOriginalAudio: false,
         bgm: i.bgm, width: record.params.width, height: record.params.height, fps: timeline.fps, fit: record.params.fit, output: base,
@@ -205,6 +316,12 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         ffmpegPath: ctx.settings.ffmpegPath || 'ffmpeg', duration,
         onProgress: (p) => ctx.progress(`clone-build-${id}`, p * 0.45, 'FFmpeg 拼接主轨与配音'),
       })
+      // 同一份来源（素材哈希 / 文件指纹 + 画布 + 帧率 + 时长）重跑得到同一个 base 哈希
+      record.base = {
+        source,
+        hash: hashOfBase({ source, width: record.params.width, height: record.params.height, fps: timeline.fps, frames: timeline.totalFrames, entries }),
+        entries,
+      }
       record.artifacts.base = base
     })
     const render = deps.render ?? defaultRender

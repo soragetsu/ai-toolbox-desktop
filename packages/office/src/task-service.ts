@@ -52,6 +52,8 @@ export const TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
 export const canTransition = (from: TaskStatus, to: TaskStatus) => from === to || TASK_TRANSITIONS[from].includes(to)
 
 const UNFINISHED: TaskStatus[] = ['draft', 'quoted', 'running', 'waiting_approval']
+/** 一个工具失败后没有再成功过（步骤收尾时最后一次工具结果是失败），这一步就不算做完 */
+export const TOOL_FAILURES_BEFORE_FAIL = 1
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || '未知错误'
 
@@ -82,6 +84,8 @@ export class TaskService {
   private quoteIds = new Map<string, string>()
   private approvals = new Map<string, ApprovalRequest & { state: 'pending' | 'approved' | 'rejected'; auto?: boolean }>()
   private outputs: OutputRef[] = []
+  /** 每个步骤当前连续失败的工具调用：步骤收尾时据此判定「工具失败但模型说做完了」 */
+  private toolFailures = new Map<string, { count: number; last: string }>()
   private seq = 0
   private nowFn: () => number
   private newIdFn?: (prefix: string) => string
@@ -278,8 +282,16 @@ export class TaskService {
     if (ev.type === 'text' && typeof ev.delta === 'string' && ev.delta.trim()) log('think', ev.delta.trim().slice(0, 2000))
     else if (ev.type === 'tool_call' && typeof ev.name === 'string') log('tool', `${ev.name} · ${toolLabel(ev.name)}`, short(ev.input))
     else if (ev.type === 'tool_result' && typeof ev.name === 'string') {
-      if (ev.error) log('error', `${ev.name} 出错`, short(ev.output))
-      else {
+      const failed = Boolean(ev.error) || isFailedOutcome(ev.output)
+      if (failed) {
+        if (c.stepId) {
+          const key = stepKey(c.taskId, c.stepId)
+          const prev = this.toolFailures.get(key)
+          this.toolFailures.set(key, { count: (prev?.count ?? 0) + 1, last: toolErrorText(ev.name, ev.output) })
+        }
+        log('error', `${ev.name} 出错`, short(ev.output))
+      } else {
+        if (c.stepId) this.toolFailures.delete(stepKey(c.taskId, c.stepId))
         log('result', `${ev.name} 完成`, short(ev.output))
         void this.recordCall({ sessionId, tool: ev.name })
       }
@@ -675,13 +687,21 @@ export class TaskService {
     try {
       for (;;) {
         try {
+          // 每次重新开工都从零计连续工具失败，避免上一轮的错误算到这一轮
+          this.toolFailures.delete(stepKey(t.id, s.id))
           const { text } = await this.engine.prompt({ sessionId: emp.sessionId, employee: emp, text: this.withPersona(emp, this.stepPrompt(t, s)), taskId: t.id, stepId: s.id, signal: run.abort.signal })
           if (run.canceled) return false
+          const failures = this.toolFailures.get(stepKey(t.id, s.id))
+          if (failures && failures.count >= TOOL_FAILURES_BEFORE_FAIL) {
+            const what = failures.count > 1 ? `工具连续失败 ${failures.count} 次` : '工具失败'
+            throw new Error(`${what}：${failures.last}`)
+          }
           const summary = text.trim().slice(0, 400)
           if (summary) this.pushOutput(t, s.id, emp.id, { kind: 'text', name: s.title, preview: summary.slice(0, 500) })
+          const produced = this.outputs.filter((o) => o.taskId === t.id && o.stepId === s.id).length
           s.status = 'done'
           s.progress = 100
-          s.summary = summary || undefined
+          s.summary = summary || `本步没有文字汇报，产出 ${produced} 件`
           s.endedAt = this.now()
           this.emit({ type: 'step.done', at: this.now(), taskId: t.id, stepId: s.id, summary: s.summary })
           this.emit({ type: 'employee.status', at: this.now(), employeeId: emp.id, status: 'idle', activity: '', stepId: null })
@@ -709,6 +729,7 @@ export class TaskService {
         }
       }
     } finally {
+      this.toolFailures.delete(stepKey(t.id, s.id))
       const c = this.ctx.get(emp.sessionId)
       if (c?.taskId === t.id && c.stepId === s.id) this.ctx.delete(emp.sessionId)
     }
@@ -816,6 +837,38 @@ export class TaskService {
 }
 
 const isClosed = (s?: StepStatus) => s === 'done' || s === 'skipped'
+
+const stepKey = (taskId: string, stepId: string) => `${taskId}:${stepId}`
+
+/** 工具结果里 outcome: failed（如 clone.build 的构建记录）也算失败，即使宿主没标 error */
+function isFailedOutcome(v: unknown) {
+  let value = v
+  if (typeof v === 'string') {
+    const t = v.trim()
+    if (!t.startsWith('{') || t.length > 200_000) return false
+    try { value = JSON.parse(t) } catch { return false }
+  }
+  return Boolean(value && typeof value === 'object' && (value as { outcome?: unknown }).outcome === 'failed')
+}
+
+function toolErrorText(name: string, output: unknown) {
+  let value = output
+  if (typeof value === 'string') {
+    const t = value.trim()
+    if (t.startsWith('{') && t.length <= 200_000) { try { value = JSON.parse(t) } catch { /* 不是 JSON，按纯文本用 */ } }
+  }
+  let text = ''
+  if (typeof value === 'string') text = value
+  else if (value instanceof Error) text = value.message
+  else if (value && typeof value === 'object') {
+    const o = value as { error?: unknown; message?: unknown; reason?: unknown; outcome?: unknown; artifacts?: { log?: unknown } }
+    const inner = o.error ?? o.message ?? o.reason
+    if (typeof inner === 'string' && inner.trim()) text = inner
+    else if (inner) text = JSON.stringify(inner)
+    else if (o.outcome === 'failed') text = `构建失败（outcome: failed）${typeof o.artifacts?.log === 'string' ? `，详情见 ${o.artifacts.log}` : ''}`
+  }
+  return `${name}：${(text || '工具报错').replace(/\s+/g, ' ').slice(0, 200)}`
+}
 
 function normalizeTaskFiles(files?: TaskFile[]): TaskFile[] | undefined {
   if (!Array.isArray(files)) return undefined

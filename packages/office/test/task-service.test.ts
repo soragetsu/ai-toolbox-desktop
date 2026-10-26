@@ -320,3 +320,91 @@ test('重启恢复：未完成任务标 failed「应用重启」，在跑的步�
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('工具连续失败 → 步骤与任务失败、原因可见；继续后重跑成功，空汇报补兜底文案', async () => {
+  let svcRef!: TaskService
+  let fail = true
+  const { svc, events } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'writer' && fail) {
+      // 第一次带 error 标记，第二次只有构建记录的 outcome: failed（两条都要算失败）
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.build', input: {} })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: 'base 失败：没有主视觉素材：请给 assets、base 或 clips', error: true })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.build', input: {} })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: JSON.stringify({ outcome: 'failed', error: 'base 失败：没有主视觉素材：请给 assets、base 或 clips', artifacts: { log: 'build.log' } }) })
+      return { text: '我试过了' }
+    }
+    if (req.employee.id === 'writer') {
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: { outcome: 'complete' } })
+      return { text: '' }
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+
+  const f = svc.getTask(t.id)!
+  assert.equal(f.status, 'failed', '工具连续失败不能当完成')
+  assert.equal(f.steps[0].status, 'failed')
+  assert.match(f.steps[0].error!, /工具连续失败 2 次：clone.build/)
+  assert.match(f.steps[0].error!, /没有主视觉素材/)
+  assert.match(f.reason!, /第 1 步失败：工具连续失败 2 次/)
+  assert.equal(f.steps[2].status, 'pending', '失败后不再往下派')
+  assert.ok(events.some((e) => e.type === 'step.failed' && e.stepId === 's1' && /工具连续失败/.test(e.error)))
+
+  fail = false
+  await svc.resumeTask(t.id)
+  await svc.settled(t.id)
+  const done = svc.getTask(t.id)!
+  assert.equal(done.status, 'done')
+  assert.deepEqual(done.steps.map((s) => s.status), ['done', 'done', 'done'])
+  assert.equal(done.steps[0].summary, '本步没有文字汇报，产出 0 件')
+  assert.equal(done.steps[0].error, null)
+})
+
+test('单个工具失败但随后成功 → 步骤照常完成', async () => {
+  let svcRef!: TaskService
+  const { svc } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'writer') {
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: '临时失败', error: true })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: { outcome: 'complete' } })
+    }
+    return { text: '做完了' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const done = svc.getTask(t.id)!
+  assert.equal(done.status, 'done')
+  assert.equal(done.steps[0].status, 'done')
+  assert.equal(done.steps[0].summary, '做完了')
+})
+
+test('工具只失败一次、之后模型直接收尾 → 步骤仍失败（不能假装做完）', async () => {
+  let svcRef!: TaskService
+  const { svc, events } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'writer') {
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.build', input: {} })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: 'base 失败：没有主视觉素材：请给 assets、base 或 clips', error: true })
+    }
+    return { text: '我试过了' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const f = svc.getTask(t.id)!
+  assert.equal(f.status, 'failed')
+  assert.equal(f.steps[0].status, 'failed')
+  assert.match(f.steps[0].error!, /^工具失败：clone\.build：base 失败/)
+  assert.match(f.reason!, /第 1 步失败：工具失败/)
+  assert.equal(events.filter((e) => e.type === 'step.retry').length, 2, '按既有策略重试 2 次')
+})

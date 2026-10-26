@@ -131,12 +131,15 @@ export default definePlugin({
     }),
     defineTool<BuildInput, BuildResult>({
       name: 'clone.build',
-      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。产物和输入快照、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖',
+      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。没有素材时给 background（如 #ffffff）用纯色底出片（白底复刻）；动画层、构建记录与纯色底主轨一致，主轨来源按哈希记进构建记录。产物和输入快照、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖',
       parameters: {
         type: 'object',
         properties: {
           project: { type: 'string' }, template: { type: 'object' }, script: { type: 'object' }, voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
-          base: { type: 'string', description: '不用 assets 时的主视觉视频 / 图片' }, clips: { type: 'array', items: { type: 'string' }, description: '或按槽循环使用的视觉素材' }, bgm: { type: 'string' }, buildId: { type: 'string' },
+          base: { type: 'string', description: '不用 assets 时的主视觉视频 / 图片' }, clips: { type: 'array', items: { type: 'string' }, description: '或按槽循环使用的视觉素材' },
+          background: { type: 'string', description: '纯色底，如 #ffffff / white / 0xFFFFFF；没有 assets / base / clips 时用它当主视觉，按画布、帧率和目标时长生成主轨（白底复刻用这个）' },
+          bg: { type: 'object', description: '{color:"#ffffff"}，同 background 的对象写法；两个都给时以 background 为准' },
+          bgm: { type: 'string' }, buildId: { type: 'string' },
           width: { type: 'number' }, height: { type: 'number' }, fit: { type: 'string', enum: ['crop', 'pad', 'blur'] }, codec: { type: 'string', enum: ['qtrle', 'vp9'] }, concurrency: { type: 'number' }, keepFrames: { type: 'boolean' }, render: { type: 'boolean', description: 'false 只出主轨（调试用），默认 true' },
         },
         required: ['project', 'template', 'script', 'voice'],
