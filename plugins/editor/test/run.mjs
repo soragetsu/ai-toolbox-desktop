@@ -14,6 +14,7 @@ import plugin, {
   cuesToSrt, splitSegments, offsetClipCues, extractAudioArgs, buildMixCommand, mapLimit,
   planVariant, planVariants, MERGE_TAIL,
   parseCopywrite, estimateSeconds, buildCopywriteMessages,
+  copywriteBudget, isLengthLimitOutput, COPY_MIN_TOKENS, COPY_MAX_TOKENS,
 } from '../src/index.ts'
 import {
   mixVoiceovers, pendingScripts, variantScript, clampVariants, scriptOfVoiceover, restoreScripts, verifyScripts, sentenceCues, scriptSummary, voiceSeconds,
@@ -234,6 +235,77 @@ await ok('copywrite：时长估算与超长标记', () => {
   assert.equal(ok16.tooLong, false)
   assert.match(buildCopywriteMessages({ product: 'a', seconds: 60 }).messages[0].content, /约 240 字/)
 })
+await ok('copywrite 预算：按条数 / 时长 / 输入长度自适应，重试放大且有上下限', () => {
+  assert.ok(copywriteBudget({ count: 1, seconds: 10 }) >= COPY_MIN_TOKENS)
+  const small = copywriteBudget({ count: 1, seconds: 10, inputChars: 100 })
+  const big = copywriteBudget({ count: 5, seconds: 60, inputChars: 100 })
+  assert.ok(big > small, '条数 / 时长更多时预算更大')
+  assert.ok(copywriteBudget({ count: 3, seconds: 30, inputChars: 100 }) > copywriteBudget({ count: 3, seconds: 30 }), '输入更长时预算更大')
+  assert.ok(copywriteBudget({ count: 3, seconds: 30, attempt: 1 }) > copywriteBudget({ count: 3, seconds: 30 }), '重试预算放大')
+  assert.equal(copywriteBudget({ count: 5, seconds: 300, inputChars: 100000, attempt: 3 }), COPY_MAX_TOKENS, '有上限')
+  assert.ok(isLengthLimitOutput(''))
+  assert.ok(isLengthLimitOutput('<think>还在想'))
+  assert.ok(isLengthLimitOutput('{"scripts":[{"title":"半'))
+  assert.ok(isLengthLimitOutput(JSON.stringify({ scripts: SCRIPTS }), 'length'), 'finish_reason=length 优先')
+  assert.ok(!isLengthLimitOutput(JSON.stringify({ scripts: SCRIPTS })))
+})
+
+await ok('copywrite：正文前撞长度上限 → 换更大预算并要求直接输出，重试成功', async () => {
+  const calls = []
+  const c = {
+    ...ctx,
+    llm: async (feature, req) => {
+      calls.push(req)
+      return { content: calls.length === 1 ? '' : JSON.stringify({ scripts: SCRIPTS }), provider: '测试', model: 'reasoner-1' }
+    },
+  }
+  const r = await tool('editor.copywrite').run({ product: '咖啡', count: 2, seconds: 20 }, c)
+  assert.equal(calls.length, 2)
+  assert.equal(r.scripts.length, 2)
+  assert.equal(r.model, 'reasoner-1')
+  assert.ok(calls[1].maxTokens > calls[0].maxTokens, `预算应放大：${calls[0].maxTokens} → ${calls[1].maxTokens}`)
+  const retry = calls[1].messages.at(-1).content
+  assert.match(retry, /maxTokens=\d+/)
+  assert.match(retry, /不要写任何思考过程/)
+  assert.match(retry, /直接输出完整 JSON 正文/)
+})
+
+await ok('copywrite：提供方把长度上限抛成错误 → 同样换预算重试', async () => {
+  const calls = []
+  const c = {
+    ...ctx,
+    llm: async (feature, req) => {
+      calls.push(req)
+      if (calls.length === 1) throw new Error('DeepSeek 输出还没到正文就触到长度上限')
+      return { content: JSON.stringify({ scripts: SCRIPTS.slice(0, 1) }), provider: '测试', model: 'reasoner-1' }
+    },
+  }
+  const r = await tool('editor.copywrite').run({ product: '咖啡', count: 1 }, c)
+  assert.equal(calls.length, 2)
+  assert.equal(r.scripts.length, 1)
+  assert.ok(calls[1].maxTokens > calls[0].maxTokens)
+})
+
+await ok('copywrite：两次都撞上限 → 报错带可执行建议', async () => {
+  const sent = []
+  const c = {
+    ...ctx,
+    cloud: async (path, body) => (sent.push(body), { model: 'deepseek-reasoner', choices: [{ message: { content: '' }, finish_reason: 'length' }] }),
+  }
+  await assert.rejects(
+    tool('editor.copywrite').run({ product: '咖啡', count: 3, seconds: 30 }, c),
+    (e) => /没有返回可用的文案/.test(e.message) && /两次/.test(e.message) && /maxTokens=\d+/.test(e.message) && /换非推理模型/.test(e.message) && /最大输出长度/.test(e.message),
+  )
+  assert.equal(sent.length, 2)
+  assert.ok(sent[1].max_tokens > sent[0].max_tokens)
+})
+
+await ok('copywrite：非长度问题的无效输出只试一次', async () => {
+  const { ctx: c, calls } = llmCtx('这些不是文案')
+  await assert.rejects(tool('editor.copywrite').run({ product: '咖啡' }, c), /没有返回可用的文案/)
+  assert.equal(calls.length, 1)
+})
+
 await ok('copywrite：没有 ctx.llm 时经云端 /v1/llm/chat', async () => {
   const sent = []
   const c = { ...ctx, cloud: async (path, body) => (sent.push({ path, body }), { model: 'deepseek-chat', choices: [{ message: { content: JSON.stringify({ scripts: SCRIPTS }) } }] }) }
