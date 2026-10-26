@@ -16,7 +16,7 @@ export interface PreviewItem {
 export const assetUrl = (p: string) => window.toolbox.assets.url(p)
 
 /** 素材放大预览（图片 / 视频）：左右键切换、Esc 关闭；支持复制、在文件夹中显示、复用参数、图片转视频 */
-export function AssetPreview({ items, index, onClose, onIndex, onReuse, onToVideo, toVideoLabel = '生成视频' }: {
+export function AssetPreview({ items, index, onClose, onIndex, onReuse, onToVideo, toVideoLabel = '生成视频', srcOf }: {
   items: PreviewItem[]
   index: number | null
   onClose: () => void
@@ -24,8 +24,11 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse, onToVide
   onReuse?: (item: PreviewItem) => void
   onToVideo?: (item: PreviewItem) => void
   toVideoLabel?: string
+  /** 自定义取址（办公室产出可能在项目文件夹，不在素材库时用 files.mediaUrl） */
+  srcOf?: (path: string) => string
 }) {
   const item = index == null ? null : items[index]
+  const src = (p: string) => (srcOf ?? assetUrl)(p)
   const video = item?.kind === 'video'
   const [copied, setCopied] = useState(false)
   useEffect(() => setCopied(false), [index])
@@ -54,10 +57,10 @@ export function AssetPreview({ items, index, onClose, onIndex, onReuse, onToVide
         <motion.div className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-xl" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
           <div className="relative flex min-w-0 flex-1 items-center justify-center p-10">
             {video ? (
-              <motion.video key={item.path} src={assetUrl(item.path)} controls autoPlay loop initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              <motion.video key={item.path} src={src(item.path)} controls autoPlay loop initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                 className="max-h-full max-w-full rounded-[22px] bg-black shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
             ) : (
-              <motion.img key={item.path} src={assetUrl(item.path)} initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
+              <motion.img key={item.path} src={src(item.path)} initial={{ scale: 0.94, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                 className="max-h-full max-w-full rounded-[22px] object-contain shadow-[0_30px_80px_rgba(0,0,0,.45)]" onClick={(e) => e.stopPropagation()} />
             )}
             {index! > 0 && <NavBtn side="left" onClick={() => onIndex(index! - 1)} />}

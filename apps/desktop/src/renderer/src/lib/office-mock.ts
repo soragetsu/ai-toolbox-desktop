@@ -141,7 +141,17 @@ function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFil
   ]
   const quote = { items: [], totalCredits: 0, ownCalls: 0, cloudCalls: 0 }
   const nextQuote = { items: [], totalCredits: 0, ownCalls: 2, cloudCalls: 1 }
+  const dir = (workDir || 'C:\\Users\\预览\\Documents\\扫地机复刻').replace(/\\+$/, '')
   const output = { id: 'o-dispatch', kind: 'text' as const, name: '任务说明', taskId: task.id, stepId: first.id, employeeId: employee.id, preview: `${employee.name}已收到任务${files.length ? `和 ${files.length} 个附件` : ''}。`, at: now }
+  // 复刻类产出：JSON / Markdown / 视频都在项目文件夹里（浏览器预览点开时由 files.readText / mediaUrl 回放）
+  const fileOut = (id: string, kind: 'file' | 'video' | 'audio', name: string, stepId: string, employeeId: string, preview?: string) =>
+    ({ id, kind, name, taskId: task.id, stepId, employeeId, ref: `${dir}\\${name}`, preview, at: now })
+  const stepFiles = [
+    fileOut('o-structure', 'file', 'structure.json', first.id, employee.id),
+    fileOut('o-analysis', 'file', 'analysis.json', first.id, employee.id),
+    fileOut('o-template', 'file', 'template.json', first.id, employee.id),
+    fileOut('o-report', 'file', '拆片报告.md', first.id, employee.id),
+  ]
   const runStep = (s: typeof first, summary: string, wait = 600): DemoItem[] => [
     { lane: s.expert, wait: 100, ev: { type: 'step.started', taskId: task.id, stepId: s.id, employeeId: s.expert } },
     { lane: s.expert, wait, ev: { type: 'log', employeeId: s.expert, entry: { at: now, kind: 'think', text: summary, taskId: task.id, stepId: s.id } } },
@@ -159,6 +169,7 @@ function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFil
         { lane: employee.id, wait: 200, ev: { type: 'step.started', taskId: task.id, stepId: first.id, employeeId: employee.id } },
         { lane: employee.id, wait: 500, ev: { type: 'log', employeeId: employee.id, entry: { at: now, kind: 'think', text: `老板点名由我处理。${files.length ? `\n本机文件：\n${files.map((file) => `${file.name}（${file.path}）`).join('\n')}` : ''}${workDir ? `\n项目文件夹：${workDir}；产出优先保存到这里。` : ''}`, taskId: task.id, stepId: first.id } } },
         { lane: employee.id, wait: 300, ev: { type: 'step.output', taskId: task.id, stepId: first.id, output } },
+        ...stepFiles.map((o) => ({ lane: employee.id, wait: 120, ev: { type: 'step.output' as const, taskId: task.id, stepId: first.id, output: o } })),
         { lane: employee.id, wait: 100, ev: { type: 'step.done', taskId: task.id, stepId: first.id, summary: '拆片和模板完成：structure.json / analysis.json / timeline.json / template.json 已存到项目文件夹。' } },
         // 第一棒做完不结束：管家接着拆后续步骤（真实宿主里由 packages/office 的接力逻辑发出）
         // 追加的步骤先报价，老板确认后才写进任务并接着做
@@ -168,11 +179,11 @@ function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFil
           approval: { id: 'quote-continue', taskId: task.id, employeeId: 'butler', kind: 'quote', cls: 'quote', batch: false, blockAll: true, title: '确认后续步骤，接着做', credits: 0, items: next.map((s) => ({ name: s.title, credits: 0 })) },
           onApprove: [
             { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'running' } },
-            { lane: 'main', wait: 100, ev: { type: 'task.continued', taskId: task.id, steps: [{ ...first, status: 'done' as const, progress: 100, summary: '拆片和模板完成。' }, ...next], round: 1 } },
+            { lane: 'main', wait: 100, ev: { type: 'task.continued', taskId: task.id, steps: [{ ...first, status: 'done' as const, progress: 100, outputs: [output.id, ...stepFiles.map((o) => o.id)], summary: '拆片和模板完成。' }, ...next], round: 1 } },
             { lane: 'main', wait: 100, ev: { type: 'say', taskId: task.id, from: 'butler', text: '接着往下做：文案·按模板改写 → 剪辑师·配音 → 剪辑师·合成出片。' } },
             ...runStep(next[0], '已按模板 3 个槽位改写，保留 {reveal} 标记，只写了老板给的产品事实。'),
             ...runStep(next[1], '12 句按槽位出词级时间线，目标时长 28.6 秒。'),
-            { lane: 'editor', wait: 200, ev: { type: 'step.output', taskId: task.id, stepId: next[2].id, output: { id: 'o-video', kind: 'video', name: '复刻成片.mp4', taskId: task.id, stepId: next[2].id, employeeId: 'editor', at: now } } },
+            { lane: 'editor', wait: 200, ev: { type: 'step.output', taskId: task.id, stepId: next[2].id, output: fileOut('o-video', 'video', '复刻成片.mp4', next[2].id, 'editor') } },
             ...runStep(next[2], '主轨拼接 + 动画层 overlay 完成，已存到项目文件夹。', 300),
             { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'done' } },
             { lane: 'main', wait: 0, brief: task.id },

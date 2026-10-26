@@ -7,6 +7,7 @@ import { useOffice } from '../office/shared/useOffice'
 import { QuoteActions } from './ApprovalBatchCard'
 import { Avatar } from './Avatar'
 import { OutputStrip } from './OutputStrip'
+import { ReportButton, findReportOutput } from '../OutputViewer'
 import { stepCredits, useEmployeeName } from './StepList'
 import { aboutCredits, selectChatExecution } from './execution'
 import type { Expert } from './types'
@@ -83,6 +84,15 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
       ))}
       {(task.status === 'failed' || task.status === 'canceled') && task.reason && (
         <div className="mx-5 border-t border-[var(--divider)] py-2 text-[12px] leading-[1.6] text-[var(--ink-2)]" data-testid="task-reason">{task.reason}</div>
+      )}
+      {execution.outputs.length > 0 && (
+        <div className="mx-5 flex min-h-[40px] items-center gap-2 border-t border-[var(--divider)] py-1.5">
+          <ReportButton outputs={execution.outputs} />
+          <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-3)]">
+            {findReportOutput(execution.outputs)?.name ?? '产出可以点开预览（JSON / 报告 / 图片 / 视频）'}
+          </span>
+          <span className="shrink-0 text-[11.5px] text-[var(--ink-4)]">产出 {execution.outputs.length}</span>
+        </div>
       )}
       <div className="mt-1.5 flex min-h-[48px] flex-wrap items-center gap-2 bg-[var(--bg-sunken)] px-5 py-2 text-[13px] text-[var(--ink-2)]">
         合计<b className="font-semibold tabular-nums text-ink" data-testid="task-total">{aboutCredits(estimatedCredits)}</b>

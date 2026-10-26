@@ -6,6 +6,7 @@ import { useNav } from '../../lib/nav'
 import { TASK_TXT } from '../office/shared/format'
 import { ApprovalBatchCard, QuoteActions } from './ApprovalBatchCard'
 import { OutputThumb } from './OutputStrip'
+import { ReportButton } from '../OutputViewer'
 import { StepList } from './StepList'
 import type { ChatExecution } from './execution'
 
@@ -78,6 +79,7 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
 
       {outputs.length > 0 && <section className="mt-4 shrink-0" aria-label="任务产出">
         <div className="flex items-center text-[13px] font-semibold text-ink">产出<span className="ml-1.5 font-medium tabular-nums text-[var(--ink-3)]">{outputs.length}</span>
+          <ReportButton outputs={outputs} className="ml-2" />
           <button onClick={() => go('image', 'view=library')} className="ml-auto flex items-center gap-0.5 text-[12px] font-normal text-[var(--ink-2)] hover:text-ink">素材库<ArrowRight size={13} /></button>
         </div>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5">

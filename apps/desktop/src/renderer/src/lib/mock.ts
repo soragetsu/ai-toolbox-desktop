@@ -39,6 +39,60 @@ export function mockImage(i: number, _label: string, w = 768, h = 768) {
 
 const SAMPLE_PROMPTS = ['极简风咖啡店海报，暖色调，晨光', '赛博朋克城市夜景，霓虹灯', '国潮风格月饼礼盒包装', '清新日系护肤品主图', '3D 卡通吉祥物，圆润可爱', '高级感香水电商主图']
 
+/** 浏览器预览：产出卡片点开时（files.readText）回放的示例内容，排版与真实拆片报告一致 */
+const MOCK_REPORT_MD = `# 拆片报告：冬天手裂口 7 天救回来
+
+> 痛点开场 + 对比实验 + 价格锚点，结尾用评论引导成交。
+
+- 格式：**口播种草（痛点型）**，置信度 86%。开场 3 秒直接点名人群。
+- 原片：28.4 秒 · 1080×1920 · 14 个镜头 · 口播 212 字
+- 核对：通过 21 条，删除 3 条，降级 1 条，未核对 2 条
+
+## 钩子（开场 3 秒）
+
+- 手法：否定式断言、人群点名
+- 口播：「冬天手干到裂口的姐妹看过来」
+- 画面：手部特写 + 大字「裂口 7 天」
+
+## 分段时间线
+
+| 时间 | 系统 | 动作 | 服务 |
+| --- | --- | --- | --- |
+| 0.0–3.2 | hook | 痛点大字弹出 | 留人 |
+| 3.2–9.8 | demo | 左右分屏上手对比 | 建立信任 |
+| 9.8–20.5 | proof | 7 天记录拼图 | 打消疑虑 |
+| 20.5–28.4 | cta | 价格锚点 + 评论引导 | 促单 |
+
+## 复刻建议
+
+**必须保留：**
+
+- 开场 3 秒点名人群
+- 对比实验的左右分屏
+
+**必须重做：**
+
+- 把卖点换成我们自己的成分表
+- 结尾引导语改成「评论区扣 1」
+`
+
+const MOCK_ANALYSIS_JSON = {
+  schemaVersion: 2,
+  source: { path: '参考爆款.mp4', durationMs: 28400, width: 1080, height: 1920 },
+  format: { id: 'pain-point-demo', confidence: 0.86, why: '开场直接点名人群，随后用对比实验证明' },
+  hook: { mechanism: ['否定式断言', '人群点名'], visual: '手部特写 + 大字', confidence: 'checked' },
+  pacing: { avgShotMs: 2030, cutsInHook: 3, charsPerSecond: 7.5 },
+  sections: [
+    { id: 's1', phase: '钩子', startMs: 0, endMs: 3200 },
+    { id: 's2', phase: '对比', startMs: 3200, endMs: 9800 },
+    { id: 's3', phase: '证明', startMs: 9800, endMs: 20500 },
+    { id: 's4', phase: '促单', startMs: 20500, endMs: 28400 },
+  ],
+  transferable: ['开场 3 秒点名人群', '对比实验的左右分屏'],
+  notTransferable: ['原片的产品镜头'],
+  openQuestions: ['结尾的口播是否需要保留主播口癖？'],
+}
+
 export function installMock() {
   if ((window as any).toolbox) return
   const progressSubs = new Set<(p: { taskId: string; value: number; note?: string }) => void>()
@@ -307,6 +361,12 @@ export function installMock() {
       pathOf: (f: File) => f.name,
       showInFolder: async () => {},
       openPath: async () => '',
+      // 产出预览：按扩展名回放示例内容（真实桌面端走 files:readText 读本机文件）
+      readText: async (p: string) => {
+        if (/\.(md|markdown)$/i.test(p)) return { text: MOCK_REPORT_MD, truncated: false }
+        if (/\.jsonl?$/i.test(p)) return { text: JSON.stringify(MOCK_ANALYSIS_JSON, null, 2), truncated: false }
+        return { text: `（浏览器预览示例）${p}\n\n这里显示文本类产出的内容。`, truncated: false }
+      },
       // 示例图片文件名（非 data: / http）映射为占位图，其它原样返回
       mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
       isDir: async (p: string) => !/\.\w+$/.test(p),
