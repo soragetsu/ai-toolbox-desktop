@@ -23,6 +23,7 @@ type Template = {
   experts: CangcangExpert[]; owner: string; cost: number; visual: 'product' | 'video' | 'comments' | 'image' | 'edit' | 'service'
 }
 const TEMPLATES: Template[] = [
+  { id: 'clone', category: '短视频', title: '一键复刻爆款', desc: '先免费拆片和出模板，确认报价后再出片', prompt: '@爆款导演 帮我复刻一条爆款视频。请使用我附上的抖音链接或本机视频作为参考，并以我接下来提供的产品名称、真实卖点和目标观众为准。先只做拆片报告和复刻模板，等我确认结构后再汇总报价；我确认报价前不要生成配音、素材或成片，也不要编造任何产品数据。', experts: ['guan', 'jian'], owner: '爆款导演、阿剪', cost: 0, visual: 'video' },
   { id: 'product', category: '电商主图', title: '新品主图一套', desc: '3 张白底主图 + 2 张居家场景图，电商风', prompt: '给新品扫地机做一套 618 主图：3 张白底主图和 2 张居家场景图，先等我确认方向再生成。', experts: ['ya'], owner: '小雅', cost: 36, visual: 'product' },
   { id: 'video', category: '短视频', title: '15 秒种草视频', desc: '居家生活感，结尾露出到手价', prompt: '做一条 15 秒扫地机种草视频，居家生活感，结尾露出到手价。先给我脚本和分镜。', experts: ['ya', 'jian'], owner: '小雅、阿剪', cost: 80, visual: 'video' },
   { id: 'leads', category: '获客', title: '评论区找意向客户', desc: '按意向打分，引导私信', prompt: '分析扫地机相关视频评论区，找出高意向客户并按意向打分，先不要发送任何私信。', experts: ['tuo'], owner: '阿拓', cost: 10, visual: 'comments' },

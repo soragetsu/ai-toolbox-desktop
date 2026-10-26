@@ -10,7 +10,7 @@ import { probeMedia, type TtsResult } from '@toolbox/plugin-editor'
 import { needsApproval, type LlmCallRequest, type PluginContext } from '@toolbox/plugin-sdk'
 import { routeFromSettings, toolLabel } from '@toolbox/office'
 import clonePlugin, {
-  buildClone, checkSlotScript, generateAssets, readBuildRecord, scriptEstimate, synthesizeVoice, unsupportedNumbers, writeScript,
+  addReviewComment, applyReviewRevision, buildClone, checkSlotScript, generateAssets, matrixEstimate, readBuildRecord, readReview, runMatrix, scriptEstimate, synthesizeVoice, unsupportedNumbers, writeScript,
   type BuildRecord, type Template,
 } from '../src/index'
 import { makeSample } from '../../analyze/test/sample'
@@ -102,6 +102,9 @@ test('clone.voice：TTS 词级时间映射回模板标记并生成整数帧时�
   assert.equal(result.timeline.events[0].startFrame >= 30, true)
   assert.ok(existsSync(result.audio) && existsSync(result.timelinePath))
   assert.equal(result.outputs[0], result.audio)
+  const variant = await synthesizeVoice({ project: 'p2', template, script, voiceId: 'product-en' }, ctxOf(dir), { synthesize: fakeTts(dir, false) })
+  assert.notEqual(variant.path, result.path)
+  assert.match(variant.path, /voice[\\/]product-en[\\/]voice\.json$/)
 })
 
 test('clone.assets：主图 → B-roll 两层、哈希缓存与上游变化失效', async () => {
@@ -157,5 +160,73 @@ test('clone.script → clone.voice → clone.build：真实 FFmpeg 出主轨与�
   assert.ok(record.steps.every((s) => s.status === 'done'))
   for (const path of Object.values(record.snapshots)) assert.ok(existsSync(path), path)
   assert.ok(existsSync(record.artifacts.log))
+
+  const same = await buildClone({ project: 'demo', from: result.recordPath, buildId: 'build-same' }, ctxOf(dataDir), {
+    render: async () => { throw new Error('完全相同的派生构建不应重渲') },
+  })
+  const sameRecord = await readBuildRecord(same.recordPath)
+  assert.deepEqual(sameRecord.reuse?.steps.sort(), ['base', 'composite', 'layer', 'timeline'])
+  await assert.rejects(buildClone({ project: 'demo', from: result.recordPath, script: { slots: [{ id: 'hook', text: '{hook}换文案{/hook}啦！' }, script.slots[1]] } }, ctxOf(dataDir)), /先用 clone.voice/)
+
+  const modified = structuredClone(template)
+  modified.events[0].text = '可拆洗杯盖'
+  let renderedFrames = 0
+  const patched = await buildClone({ project: 'demo', from: result.recordPath, template: modified, buildId: 'build-patched' }, ctxOf(dataDir), {
+    render: async (local, _ctx, o) => {
+      renderedFrames += local.totalFrames
+      const layer = join(o.dir, 'layer.mov')
+      const composite = join(o.dir, 'rendered.mp4')
+      await writeFile(layer, 'offline-render-placeholder')
+      await copyFile(o.base, composite)
+      return { layer, composite }
+    },
+  })
+  const patchedRecord = await readBuildRecord(patched.recordPath)
+  assert.deepEqual(patchedRecord.reuse?.affectedRanges, [[30, 60]])
+  assert.ok(patchedRecord.reuse?.steps.includes('base'))
+  assert.equal(renderedFrames, 30)
+  assert.equal(patchedRecord.derivedFrom?.id, 'build-1')
+  assert.equal((await readBuildRecord(result.recordPath)).artifacts.composite, result.composite)
+  assert.ok(Math.abs((await probeMedia(patched.composite, FFPROBE)).duration - 2) < 0.2)
+
+  let scriptCalls = 0
+  let voiceCalls = 0
+  let buildCalls = 0
+  const matrix = await runMatrix({
+    from: result.recordPath, matrixId: 'matrix-test',
+    subjects: [{ id: 'original' }, { id: 'other', base }],
+    products: [{ id: 'p1', product }, { id: 'p2', product: { ...product, name: '另一个产品' } }],
+    ratios: [{ id: 'vertical', width: 1080, height: 1920 }, { id: 'wide', width: 1920, height: 1080 }],
+  }, ctxOf(dataDir), {
+    script: async () => { scriptCalls++; return { script, path: 'script.json', slots: [], calls: 1, warnings: [] } },
+    voice: async () => { voiceCalls++; return { path: voice.path } as any },
+    build: async (input: any) => { buildCalls++; return { id: input.buildId, outputs: [`${input.buildId}.mp4`], composite: `${input.buildId}.mp4` } as any },
+  })
+  assert.equal(matrix.variants.length, 8)
+  assert.equal(scriptCalls, 2)
+  assert.equal(voiceCalls, 2)
+  assert.equal(buildCalls, 8)
+  assert.equal(matrixEstimate({ from: result.recordPath, products: [{ id: 'p1', product }], ratios: [{ id: 'a', width: 100, height: 100 }, { id: 'b', width: 200, height: 200 }] }, record, script, 'cloud').cloudCalls, 4)
+  const ratioOnly = await runMatrix({ from: result.recordPath, ratios: [{ id: 'wide', width: 1920, height: 1080 }] }, ctxOf(dataDir), {
+    script: async () => { throw new Error('比例变化不应改写') }, voice: async () => { throw new Error('比例变化不应配音') },
+    build: async () => ({ outputs: [], composite: 'wide.mp4' }) as any,
+  })
+  assert.equal(ratioOnly.variants.length, 1)
+
+  const comment = await addReviewComment({ build: result.recordPath, atMs: 1500, text: '这里换成可拆洗杯盖', eventId: 'e1' })
+  const revised = await applyReviewRevision({ build: result.recordPath, commentId: comment.id }, ctxOf(dataDir), {
+    render: async (local, _ctx, o) => {
+      const layer = join(o.dir, 'layer.mov')
+      const composite = join(o.dir, 'rendered.mp4')
+      await writeFile(layer, 'offline-render-placeholder')
+      await copyFile(o.base, composite)
+      return { layer, composite }
+    },
+  })
+  const review = await readReview(result.recordPath)
+  assert.equal(review.comments[0].status, 'applied')
+  assert.equal(review.revisions[0].buildId, revised.id)
+  assert.deepEqual((await readBuildRecord(revised.recordPath)).reuse?.affectedRanges, [[30, 60]])
+  assert.equal((await readBuildRecord(revised.recordPath)).revisionOf?.commentId, comment.id)
   await assert.rejects(buildClone({ project: 'demo', template, script, voice: voice.path, base, buildId: 'build-1' }, ctxOf(dataDir)), /已存在/)
 })

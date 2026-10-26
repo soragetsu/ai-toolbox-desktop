@@ -528,6 +528,8 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
     { id: 'zh_male_taocheng_uranus_bigtts', name: '小天 2.0', gender: 'male' },
   ]
   const LINES = ['家人们看过来', '这款是今年的爆款', '限时五折', '点击左下角链接', '马上抢购']
+  const reviewComments: any[] = []
+  const reviewRevisions: any[] = []
   /** 生成一段正弦波 wav（blob URL），供试听 */
   const tone = (sec: number) => {
     const rate = 8000, n = Math.round(rate * Math.min(sec, 15))
@@ -615,6 +617,34 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
       const id = i?.buildId ?? 'mock-build'
       const dir = `clone/${i?.project ?? 'mock'}/builds/${id}`
       return { id, dir, recordPath: `${dir}/build.json`, base: `${dir}/base.mp4`, timeline: `${dir}/target-timeline.json`, composite: `${dir}/composite.mp4`, layer: `${dir}/render/layer.mov`, warnings: [], outputs: [`${dir}/composite.mp4`] }
+    },
+    'clone.matrix': async (i) => {
+      await sleep(700)
+      const id = i?.matrixId ?? 'matrix-mock'
+      const variants = (i?.ratios ?? [{ id: 'vertical', width: 1080, height: 1920 }]).map((ratio: any) => ({ id: `original--original--${ratio.id}`, subject: 'original', product: 'original', hook: 'original', language: 'zh', ratio: ratio.id, contentKey: 'original', build: { composite: `clone/mock/builds/${id}-${ratio.id}/composite.mp4` } }))
+      return { path: `clone/mock/matrices/${id}/matrix.json`, id, variants, quote: { items: [], totalCredits: 0, ownCalls: 0, cloudCalls: 0 }, executed: i?.execute !== false, outputs: variants.map((v: any) => v.build.composite) }
+    },
+    'clone.review': async (i) => {
+      await sleep(250)
+      const dir = String(i?.build ?? 'clone/mock/builds/mock-build/build.json').replace(/build\.json$/i, '')
+      return {
+        record: { schemaVersion: 1, kind: 'clone.build', id: 'mock-build', project: 'mock', outcome: 'complete', createdAt: '', updatedAt: '', inputs: {}, snapshots: {}, assets: [], params: { width: 1080, height: 1920, fps: 30, fit: 'blur', codec: 'qtrle', keepFrames: false }, artifacts: { voice: `${dir}voice.mp3`, base: `${dir}base.mp4`, timeline: `${dir}target-timeline.json`, composite: `${dir}composite.mp4`, log: `${dir}build.log` }, steps: [], warnings: [], reuse: { steps: ['base'], affectedRanges: [[30, 60]] } },
+        timeline: { fps: 30, totalFrames: 90, durationMs: 3000, slots: [{ id: 'hook', startFrame: 0, endFrame: 90, text: '省心杯真的省心' }], units: [...'省心杯真的省心'].map((show, index) => ({ slot: 'hook', index, show, say: show, startFrame: index * 12, endFrame: (index + 1) * 12, approx: false })), marks: {}, events: [{ id: 'e1', system: 'headline', track: 'headline', kind: 'enter', component: 'headline', startFrame: 30, endFrame: 84, startMs: 1000, endMs: 2800, approx: false, text: '可拆洗杯盖', serves: '真实卖点' }], warnings: [] },
+        comments: reviewComments, revisions: reviewRevisions,
+      }
+    },
+    'clone.comment': async (i) => {
+      const comment = { id: `c-mock-${reviewComments.length + 1}`, atMs: i.atMs, text: i.text, status: 'open', instruction: i.eventId ? { operation: 'set-event-text', eventId: i.eventId, value: i.value ?? i.text } : { operation: 'upsert-headline', slot: i.slot, unit: i.unit, value: i.value ?? i.text }, createdAt: new Date().toISOString() }
+      reviewComments.push(comment)
+      return comment
+    },
+    'clone.revise': async (i) => {
+      await sleep(600)
+      const comment = reviewComments.find((c) => c.id === i.commentId)
+      if (comment) { comment.status = 'applied'; comment.buildId = 'mock-revised' }
+      const recordPath = 'clone/mock/builds/mock-revised/build.json'
+      reviewRevisions.push({ id: 'r-mock-1', commentId: i.commentId, parentBuildId: 'mock-build', buildId: 'mock-revised', recordPath, instruction: comment?.instruction, createdAt: new Date().toISOString() })
+      return { id: 'mock-revised', recordPath, composite: 'clone/mock/builds/mock-revised/composite.mp4', outputs: ['clone/mock/builds/mock-revised/composite.mp4'] }
     },
     // 动画层渲染（固定结果：20 秒竖屏）
     'render.layer': async (i) => {

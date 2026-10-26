@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { definePlugin, defineTool, quoteCalls } from '@toolbox/plugin-sdk'
 import { expectedCalls, expectedImages, readClone, visionRoute, type ReadInput, type ReadResult } from './read'
 import { runTemplate, type TemplateInput, type TemplateResult } from './template-tool'
@@ -6,6 +7,8 @@ import { scriptEstimate, writeScript, type ScriptInput, type ScriptResult } from
 import { synthesizeVoice, voiceEstimate, type VoiceInput, type VoiceResult } from './voice'
 import { assetsEstimate, generateAssets, type AssetsInput, type AssetsResult } from './assets'
 import { buildClone, buildEstimate, type BuildInput, type BuildResult } from './build'
+import { matrixEstimate, runMatrix, type MatrixInput, type MatrixResult } from './matrix'
+import { addReviewComment, applyReviewRevision, readReview, reviewEstimate, type CommentInput, type ReviewComment, type ReviewResult } from './review'
 
 export * from './formats'
 export * from './schema'
@@ -23,6 +26,9 @@ export * from './script'
 export * from './voice'
 export * from './assets'
 export * from './build'
+export * from './derived'
+export * from './matrix'
+export * from './review'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
@@ -104,7 +110,7 @@ export default definePlugin({
         type: 'object',
         properties: {
           project: { type: 'string' }, template: { type: 'object', description: 'template.json 路径或对象' }, script: { type: 'object', description: 'clone.script 的 script.json 路径或对象' },
-          voice: { type: 'string', description: '音色 ID，默认剪辑语音设置' }, speed: { type: 'number', description: '语速 0.5–2' },
+          voice: { type: 'string', description: '音色 ID，默认剪辑语音设置' }, speed: { type: 'number', description: '语速 0.5–2' }, voiceId: { type: 'string', description: '可选变体内容键，用于隔离配音目录' },
         },
         required: ['project', 'template', 'script'],
       },
@@ -131,18 +137,69 @@ export default definePlugin({
     }),
     defineTool<BuildInput, BuildResult>({
       name: 'clone.build',
-      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。产物和输入快照、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖',
+      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。传 from=既有 build.json 可显式派生：仅复用父构建 done 步骤且哈希一致的产物；模板局部变化只重渲受影响槽位。文案变化必须先跑 clone.voice 并显式传新 voice',
       parameters: {
         type: 'object',
         properties: {
-          project: { type: 'string' }, template: { type: 'object' }, script: { type: 'object' }, voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
+          project: { type: 'string' }, from: { type: 'string', description: '可选：父构建 build.json；缺省输入、参数和素材从父构建继承' }, template: { type: 'object' }, script: { type: 'object' }, voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
           base: { type: 'string', description: '不用 assets 时的主视觉视频 / 图片' }, clips: { type: 'array', items: { type: 'string' }, description: '或按槽循环使用的视觉素材' }, bgm: { type: 'string' }, buildId: { type: 'string' },
           width: { type: 'number' }, height: { type: 'number' }, fit: { type: 'string', enum: ['crop', 'pad', 'blur'] }, codec: { type: 'string', enum: ['qtrle', 'vp9'] }, concurrency: { type: 'number' }, keepFrames: { type: 'boolean' }, render: { type: 'boolean', description: 'false 只出主轨（调试用），默认 true' },
         },
-        required: ['project', 'template', 'script', 'voice'],
+        required: ['project'],
       },
       estimate: buildEstimate,
       run: (i, ctx) => buildClone(i, ctx),
     }),
+    defineTool<MatrixInput, MatrixResult>({
+      name: 'clone.matrix',
+      description: '变体矩阵：主体 × 产品 × 钩子 × 语言 × 比例，从既有构建派生。产品 / 钩子 / 语言每个内容键只改写 + 配音 + 对齐一次；比例只换画布，不重跑生成。执行前 estimate 汇总全部唯一付费步骤，一次审批后顺序出片',
+      parameters: {
+        type: 'object',
+        properties: {
+          from: { type: 'string', description: '父构建 build.json' },
+          subjects: { type: 'array', items: { type: 'object', description: '{id,assets?|assetsInput?|base?|clips?}' } },
+          products: { type: 'array', items: { type: 'object', description: '{id,product:{name,facts,...}}' } },
+          hooks: { type: 'array', items: { type: 'object', description: '{id,text?,slot?}；text 为含必要标记的完整槽位文案' } },
+          languages: { type: 'array', items: { type: 'object', description: '{id,language}；每种语言重新改写、配音、对齐' } },
+          ratios: { type: 'array', items: { type: 'object', description: '{id,width,height}；只换画布，不重新生成内容' } },
+          matrixId: { type: 'string' }, execute: { type: 'boolean', description: 'false 只展开和报价，默认 true' },
+        },
+        required: ['from'],
+      },
+      requiresApproval: (i) => i.execute !== false,
+      estimate: (i, route) => {
+        const parent = readBuildRecordSync(i.from)
+        const script = JSON.parse(readFileSync(parent.snapshots.script, 'utf8'))
+        return matrixEstimate(i, parent, script, route)
+      },
+      run: (i, ctx) => runMatrix(i, ctx),
+    }),
+    defineTool<{ build: string }, ReviewResult>({
+      name: 'clone.review',
+      description: '打开复刻审阅：读取构建、逐词目标时间线、评论和修订历史，本机操作',
+      parameters: { type: 'object', properties: { build: { type: 'string', description: 'build.json 路径' } }, required: ['build'] },
+      estimate: reviewEstimate,
+      run: (i) => readReview(i.build),
+    }),
+    defineTool<CommentInput, ReviewComment>({
+      name: 'clone.comment',
+      description: '在成片某一时刻留评论，并转成明确修订指令：修改事件文字，或在某个词上新增 / 更新大字。保存到父构建 review.json',
+      parameters: { type: 'object', properties: { build: { type: 'string' }, atMs: { type: 'number' }, text: { type: 'string' }, value: { type: 'string', description: '修订后的文字，缺省同 text' }, eventId: { type: 'string' }, slot: { type: 'string' }, unit: { type: 'number' } }, required: ['build', 'atMs', 'text'] },
+      estimate: reviewEstimate,
+      run: (i) => addReviewComment(i),
+    }),
+    defineTool<{ build: string; commentId: string }, BuildResult>({
+      name: 'clone.revise',
+      description: '应用一条未处理评论：把指令写到模板对应事件 / 词锚，保留修订历史，并从父构建派生新构建，只增量重渲受影响段',
+      parameters: { type: 'object', properties: { build: { type: 'string' }, commentId: { type: 'string' } }, required: ['build', 'commentId'] },
+      estimate: reviewEstimate,
+      run: (i, ctx) => applyReviewRevision(i, ctx),
+    }),
   ],
 })
+
+function readBuildRecordSync(path: string) {
+  const record = JSON.parse(readFileSync(path, 'utf8'))
+  if (record.kind !== 'clone.build') throw new Error('from 不是有效的构建记录')
+  return record as import('./build').BuildRecord
+}
