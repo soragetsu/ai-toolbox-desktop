@@ -33,8 +33,10 @@ export function OutputStrip({ outputs, running, size = 124, max = 6, onOpenImage
 export function OutputThumb({ output, size, onClick }: { output: OutputRef; size: number | 'fill'; onClick?(): void }) {
   const Icon = ICONS[output.kind]
   const style = size === 'fill' ? undefined : { width: size, height: size }
+  const revealVideo = output.kind === 'video' && output.ref ? () => { void window.toolbox.files.showInFolder(output.ref!) } : undefined
+  const open = onClick ?? revealVideo
   return (
-    <motion.button initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }} type="button" onClick={onClick} disabled={!onClick} title={output.name} style={style} data-testid="execution-output"
+    <motion.button initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18, ease: EASE }} type="button" onClick={open} disabled={!open} title={`${output.name}${revealVideo ? ' · 点击在文件夹中显示' : ''}`} style={style} data-testid="execution-output"
       className={clsx('group relative grid min-w-0 shrink-0 overflow-hidden rounded-[var(--r-md)] bg-[var(--bg-card)] text-left shadow-[var(--shadow-card)] disabled:cursor-default', size === 'fill' && 'aspect-[4/3] w-full')}>
       {output.kind === 'image' && output.ref
         ? <img src={assetUrl(output.ref)} alt={output.name} className="h-full w-full object-cover" />

@@ -50,8 +50,13 @@ export function installMock() {
     kind: 'image',
     size: 1_200_000,
     mtime: now - (i + 1) * 3_600_000,
+    source: 'assets',
     meta: { prompt, seed: 1000 + i * 37, width: 1024, height: 1024, ratio: '1:1', model: DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' },
   }))
+  assets.unshift(
+    { path: 'mock_export.mp4', name: '信息流成片-01.mp4', kind: 'video', size: 8_000_000, mtime: now - 30 * 60_000, source: 'exports' },
+    { path: 'mock_composite.mp4', name: 'composite.mp4', kind: 'video', size: 6_000_000, mtime: now - 45 * 60_000, source: 'render' },
+  )
   let settings: Settings = { imageMode: 'grsai', comfyUrl: 'http://127.0.0.1:8188', cloudUrl: 'http://127.0.0.1:8787', advancedAgent: false, llmAssistant: { providerId: 'cloud' }, llmService: { providerId: 'cloud' }, theme: 'system', reduceTransparency: false, nativeGlass: false, llmDefault: { providerId: 'cloud' }, llmFeatures: {} }
   let savedRaw: Record<string, unknown> = { llmDefault: settings.llmDefault }
   try { savedRaw = JSON.parse(localStorage.getItem('toolbox:settings') ?? '{}'); settings = { ...settings, ...savedRaw } } catch {}
@@ -81,7 +86,7 @@ export function installMock() {
     const images = Array.from({ length: n }, (_, i) => mockImage(assets.length + i, String(input?.prompt ?? '').slice(0, 8), input?.width ?? 768, input?.height ?? 768))
     const grsai = settings.imageMode === 'grsai'
     const meta = { ...input, seed, ...(grsai ? { model: input?.model ?? DEFAULT_GRSAI_IMAGE_MODEL, provider: 'grsai' } : {}) }
-    images.forEach((p, i) => assets.unshift({ path: p, name: `mock_${Date.now()}_${i}.png`, kind: 'image', size: 0, mtime: Date.now(), meta }))
+    images.forEach((p, i) => assets.unshift({ path: p, name: `mock_${Date.now()}_${i}.png`, kind: 'image', size: 0, mtime: Date.now(), source: 'assets', meta }))
     return { images, seed }
   }
 
@@ -104,7 +109,7 @@ export function installMock() {
     for (let k = 0; k <= 10; k++) { emit({ taskId, value: k / 10, note: k < 10 ? '生成中' : '完成' }); await sleep(120) }
     const path = `mock_video_${Date.now()}.mp4`
     const refs = i.mode === 't2v' ? [] : [i.image, ...(i.images ?? [])].filter(Boolean)
-    assets.unshift({ path, name: 'video.mp4', kind: 'video', size: 0, mtime: Date.now(), meta: { kind: 'video', prompt: i.prompt, mode: refs.length ? 'i2v' : 't2v', refMode: i.mode, ratio: i.ratio, seconds: i.seconds, model: i.model, provider: i.provider ?? 'grsai' } })
+    assets.unshift({ path, name: 'video.mp4', kind: 'video', size: 0, mtime: Date.now(), source: 'assets', meta: { kind: 'video', prompt: i.prompt, mode: refs.length ? 'i2v' : 't2v', refMode: i.mode, ratio: i.ratio, seconds: i.seconds, model: i.model, provider: i.provider ?? 'grsai' } })
     return path
   }
   const extraTools = mockTools(generate, sleep, generateVideo)
