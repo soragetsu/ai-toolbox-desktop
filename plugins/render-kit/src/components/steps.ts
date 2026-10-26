@@ -33,6 +33,8 @@ export interface StepsParams {
   accent: string
   line: string
   nodeFill: string
+  /** 步骤底卡片 */
+  cardFill: string
   stroke: number
 }
 
@@ -50,8 +52,9 @@ const DEFAULTS: StepsParams = {
   fontSize: 56,
   color: '#ffffff',
   accent: '#ffd84a',
-  line: 'rgba(255,255,255,0.55)',
-  nodeFill: 'rgba(17,17,17,0.82)',
+  line: 'rgba(255,255,255,0.6)',
+  nodeFill: 'radial-gradient(circle at 35% 28%, #3a4263, #14172a)',
+  cardFill: 'linear-gradient(160deg, rgba(36,42,66,0.94), rgba(15,18,32,0.94))',
   stroke: 5,
 }
 
@@ -119,32 +122,64 @@ export interface Layout {
   centers: Point[]
   /** 标签框：左上角 + 宽 */
   labels: { x: number; y: number; w: number; align: 'left' | 'center' }[]
+  /** 每步的底卡片（竖排整行卡、横排节点骑在卡片上沿） */
+  cards?: { x: number; y: number; w: number; h: number }[]
+  /** 整块内容的上下沿（标题、完成胶囊据此摆位） */
+  top?: number
+  bottom?: number
+  /** 横排标签框高（两行） */
+  labelH?: number
+  /** 竖排「第 N 步」小标的右边界与宽 */
+  tagW?: number
 }
 
 function layout(p: StepsParams, stage: Stage): Layout {
   const n = p.steps.length
   const W = stage.width
   const H = stage.height
+  const u = stage.u
   const column = p.direction === 'auto' ? H >= W : p.direction === 'column'
-  const r = (p.nodeSize * stage.u) / 2
+  let r = (p.nodeSize * u) / 2
   const ax = p.area.x * W
   const ay = p.area.y * H
   const aw = p.area.width * W
   const ah = p.area.height * H
   const centers: Point[] = []
   const labels: Layout['labels'] = []
-  for (let i = 0; i < n; i++) {
-    if (column) {
-      const cy = n === 1 ? ay + ah / 2 : ay + r + (i * (ah - 2 * r)) / (n - 1)
-      centers.push([ax + r, cy])
-      labels.push({ x: ax + 2 * r + 28 * stage.u, y: cy, w: aw - 2 * r - 28 * stage.u, align: 'left' })
-    } else {
-      const cx = ax + ((i + 0.5) * aw) / n
-      centers.push([cx, ay + r])
-      labels.push({ x: cx - aw / n / 2, y: ay + 2 * r + 22 * stage.u, w: aw / n, align: 'center' })
+  const cards: NonNullable<Layout['cards']> = []
+  if (column) {
+    const pad = 34 * u
+    const tagW = 150 * u
+    const cardH = Math.min(2 * r + 64 * u, (ah - (n - 1) * 36 * u) / n)
+    r = Math.min(r, (cardH - 24 * u) / 2)
+    for (let i = 0; i < n; i++) {
+      const top = n === 1 ? ay + (ah - cardH) / 2 : ay + (i * (ah - cardH)) / (n - 1)
+      const cy = top + cardH / 2
+      const lx = ax + pad + 2 * r + 30 * u
+      centers.push([ax + pad + r, cy])
+      labels.push({ x: lx, y: cy, w: ax + aw - pad - tagW - lx, align: 'left' })
+      cards.push({ x: ax, y: top, w: aw, h: cardH })
     }
+    return { column, r, centers, labels, cards, top: cards[0].y, bottom: cards[n - 1].y + cardH, tagW }
   }
-  return { column, r, centers, labels }
+  const gap = 28 * u
+  const cw = (aw - gap * (n - 1)) / n
+  const inner = cw - 40 * u
+  const probe: Layout = { column, r, centers: [], labels: Array.from({ length: n }, () => ({ x: 0, y: 0, w: inner, align: 'center' as const })) }
+  const fs = labelFontSize(p, probe, stage)
+  const longest = Math.max(2, ...p.steps.map((t) => [...t].length))
+  const labelH = (longest * fs * 1.02 > inner ? 2 : 1) * fs * 1.15
+  const cardH = r + 22 * u + labelH + 28 * u
+  const blockH = r + cardH
+  const blockTop = ay + (ah - blockH) / 2
+  const cy = blockTop + r
+  for (let i = 0; i < n; i++) {
+    const x = ax + i * (cw + gap)
+    centers.push([x + cw / 2, cy])
+    labels.push({ x: x + 20 * u, y: cy + r + 22 * u, w: inner, align: 'center' })
+    cards.push({ x, y: cy, w: cw, h: cardH })
+  }
+  return { column, r, centers, labels, cards, top: blockTop, bottom: blockTop + blockH, labelH }
 }
 
 /** 第 i → i+1 条连线的贝塞尔四点（端点收到节点边缘外一点，S 形弯曲） */
@@ -189,7 +224,7 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
   sch.links.forEach(([a, b], i) => {
     const k = progress(t, a, b)
     if (k <= 0) return
-    const [p0, c1, c2, p3] = linkPoints(lay.centers[i], lay.centers[i + 1], lay.r, p.curve)
+    const [p0, c1, c2, p3] = linkPoints(lay.centers[i], lay.centers[i + 1], lay.r, p.curve * 0.35)
     const g = out5(k)
     links.push(h('path', undefined, [], { d: bezierPath(p0, c1, c2, p3), fill: 'none', stroke: p.line, 'stroke-width': num(6 * u), 'stroke-linecap': 'round', ...strokeDash(g) }))
     if (k < 1) {
@@ -207,19 +242,33 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
     if (pk <= 0) return
     const [cx, cy] = lay.centers[i]
     const ck = sch.checks.length ? progress(t, sch.checks[i][0], sch.checks[i][1]) : 0
-    nodes.push(h('div', { position: 'absolute', left: px(cx - lay.r), top: px(cy - lay.r), width: px(D), height: px(D), transform: `scale(${num(Math.max(0, settle(pk)))})`, opacity: num(clamp(pk * 4, 0, 1)) }, [
-      h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', borderRadius: '50%', background: p.nodeFill, border: `${px(5 * u)} solid ${p.accent}` }),
-      ck > 0 ? h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', borderRadius: '50%', background: p.accent, opacity: num(ck) }) : null,
-      h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: px(D * 0.46), lineHeight: 1, opacity: num(1 - ck) },
-        h('span', textPaint({ color: p.color, stroke: 3, strokeColor: '#111111' }, u), String(i + 1))),
-    ]))
     const lb = lay.labels[i]
+    const cd = lay.cards![i]
     const lk = out5(progress(t, sch.nodes[i][0] + 2, sch.nodes[i][1] + 4))
     const slide = (1 - lk) * 36 * u
-    nodes.push(h('div', {
-      position: 'absolute', left: px(lb.x + (lay.column ? slide : 0)), top: px(lay.column ? lb.y : lb.y + slide), width: px(lb.w),
-      transform: lay.column ? 'translateY(-50%)' : 'none', textAlign: lb.align, fontSize: px(labelFs), ...(lay.column ? {} : { textWrap: 'balance' }), lineHeight: 1.15, opacity: num(lk),
-    }, h('span', textPaint({ color: p.color, stroke: p.stroke, strokeColor: '#111111', shadow: 10 }, u), label)))
+    // 底卡片：随节点滑入，打勾后描边点亮
+    const cardBox = { position: 'absolute', left: px(cd.x + (lay.column ? slide : 0)), top: px(cd.y + (lay.column ? 0 : slide)), width: px(cd.w), height: px(cd.h), borderRadius: px((lay.column ? 40 : 36) * u) } as const
+    nodes.push(h('div', { ...cardBox, opacity: num(lk), background: p.cardFill, border: `${px(2.5 * u)} solid rgba(255,255,255,0.16)`, boxShadow: `0 ${px(14 * u)} ${px(36 * u)} rgba(0,0,0,0.38), inset 0 ${px(2 * u)} 0 rgba(255,255,255,0.08)`, boxSizing: 'border-box' }))
+    if (ck > 0) nodes.push(h('div', { ...cardBox, opacity: num(ck), border: `${px(3 * u)} solid ${p.accent}`, boxSizing: 'border-box' }))
+    nodes.push(h('div', { position: 'absolute', left: px(cx - lay.r), top: px(cy - lay.r), width: px(D), height: px(D), transform: `scale(${num(Math.max(0, settle(pk)))})`, opacity: num(clamp(pk * 4, 0, 1)) }, [
+      h('div', { position: 'absolute', left: px(-8 * u), top: px(-8 * u), width: px(D + 16 * u), height: px(D + 16 * u), borderRadius: '50%', border: `${px(2 * u)} solid ${p.accent}`, opacity: 0.35, boxSizing: 'border-box' }),
+      h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', borderRadius: '50%', background: p.nodeFill, border: `${px(4.5 * u)} solid ${p.accent}`, boxShadow: `0 ${px(8 * u)} ${px(20 * u)} rgba(0,0,0,0.45)`, boxSizing: 'border-box' }),
+      ck > 0 ? h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', borderRadius: '50%', background: p.accent, opacity: num(ck) }) : null,
+      h('div', { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: px(D * 0.44), lineHeight: 1, opacity: num(1 - ck) },
+        h('span', textPaint({ color: p.color }, u), String(i + 1))),
+    ]))
+    if (lay.column) {
+      nodes.push(h('div', {
+        position: 'absolute', left: px(lb.x + slide), top: px(lb.y), width: px(lb.w), transform: 'translateY(-50%)', textAlign: 'left', whiteSpace: 'nowrap', fontSize: px(labelFs), lineHeight: 1.15, opacity: num(lk),
+      }, h('span', textPaint({ color: p.color, stroke: p.stroke * 0.6, strokeColor: '#111111', shadow: 8 }, u), label)))
+      nodes.push(h('div', {
+        position: 'absolute', left: px(cd.x + cd.w - lay.tagW! - 34 * u + slide), top: px(lb.y), width: px(lay.tagW!), transform: 'translateY(-50%)', textAlign: 'right', whiteSpace: 'nowrap', fontSize: px(labelFs * 0.5), lineHeight: 1, opacity: num(lk * 0.8),
+      }, h('span', textPaint({ color: p.accent }, u), `第${i + 1}步`)))
+    } else {
+      nodes.push(h('div', {
+        position: 'absolute', left: px(lb.x), top: px(lb.y + slide), width: px(lb.w), height: px(lay.labelH!), display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center', fontSize: px(labelFs), textWrap: 'balance', lineHeight: 1.15, opacity: num(lk),
+      }, h('span', textPaint({ color: p.color, stroke: p.stroke * 0.6, strokeColor: '#111111', shadow: 8 }, u), label)))
+    }
     if (ck > 0) {
       const d = [[cx - D * 0.24, cy + D * 0.02], [cx - D * 0.06, cy + D * 0.2], [cx + D * 0.26, cy - D * 0.16]]
       checks.push(h('path', undefined, [], { d: `M ${num(d[0][0])} ${num(d[0][1])} L ${num(d[1][0])} ${num(d[1][1])} L ${num(d[2][0])} ${num(d[2][1])}`, fill: 'none', stroke: '#111111', 'stroke-width': num(10 * u), 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...strokeDash(out5(ck)) }))
@@ -229,8 +278,8 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
   const parts: VNode[] = []
   if (p.title) {
     const tk = vis(t, s, null, 6)
-    parts.push(h('div', { ...place({ x: 0.5, y: Math.max(0.04, p.area.y - 0.07), anchor: 'center' }, stage), whiteSpace: 'nowrap', fontSize: px(p.fontSize * 1.15 * u), opacity: num(tk) },
-      h('span', textPaint({ color: p.accent, stroke: p.stroke, strokeColor: '#111111', shadow: 12 }, u), p.title)))
+    parts.push(h('div', { ...place({ x: 0.5, y: Math.max(0.05, (lay.top! - 58 * u) / stage.height), anchor: 'bottom' }, stage), whiteSpace: 'nowrap', fontSize: px(p.fontSize * 1.3 * u), lineHeight: 1.1, opacity: num(tk) },
+      h('span', textPaint({ color: p.accent, stroke: p.stroke * 0.8, strokeColor: '#111111', shadow: 14 }, u), p.title)))
   }
   parts.push(h('svg', svgBox, links, svgAttrs))
   parts.push(...nodes)
@@ -238,8 +287,8 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
   if (sch.done) {
     const dk = progress(t, sch.done[0], sch.done[1])
     if (dk > 0) {
-      const belowY = Math.min(0.94, p.area.y + p.area.height + 0.08)
-      parts.push(h('div', { ...place({ x: 0.5, y: belowY, anchor: 'center' }, stage, `scale(${num(Math.max(0, spring(dk)))})`), opacity: num(clamp(dk * 4, 0, 1)), whiteSpace: 'nowrap', background: p.accent, borderRadius: px(60 * u), padding: `${px(12 * u)} ${px(46 * u)}`, boxShadow: `0 ${px(6 * u)} ${px(16 * u)} rgba(0,0,0,0.35)`, fontSize: px(p.fontSize * 1.1 * u), lineHeight: 1.15 },
+      const topY = Math.min(0.94 * stage.height - 110 * u, lay.bottom! + 64 * u)
+      parts.push(h('div', { ...place({ x: 0.5, y: topY / stage.height, anchor: 'top' }, stage, `scale(${num(Math.max(0, spring(dk)))})`), opacity: num(clamp(dk * 4, 0, 1)), whiteSpace: 'nowrap', background: p.accent, borderRadius: px(60 * u), padding: `${px(14 * u)} ${px(60 * u)}`, boxShadow: `0 ${px(10 * u)} ${px(28 * u)} rgba(0,0,0,0.4), inset 0 ${px(-5 * u)} 0 rgba(0,0,0,0.12)`, fontSize: px(p.fontSize * 1.1 * u), lineHeight: 1.15 },
         h('span', textPaint({ color: '#111111' }, u), p.done)))
     }
   }

@@ -135,7 +135,7 @@ test('拆解图：校验；卡片落位不越界；概念 → 拆解 → 收拢�
   assert.doesNotMatch(at(5), /字效/)
   assert.match(at(80), /字效/)
   assert.match(at(80), /路径/)
-  assert.doesNotMatch(at(80), /蒸馏/) // 概念字已淡出
+  assert.match(at(80), /蒸馏/) // 概念字缩成顶部标题并保留，不留大块空白
   assert.doesNotMatch(at(80), /剪辑手法/)
   assert.match(at(185), /剪辑手法 → Skill/)
   assert.doesNotMatch(at(185), /字效/) // 卡片已收拢进面板
