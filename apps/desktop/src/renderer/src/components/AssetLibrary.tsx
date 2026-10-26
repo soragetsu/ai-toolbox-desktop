@@ -37,11 +37,11 @@ export function useAssetFilter(page: string, initial: AssetFilter) {
   return [filter, setFilter] as const
 }
 
-export const filterAssets = (assets: Asset[], f: AssetFilter) => (f === 'all' ? assets : assets.filter((a) => f === 'exports' || f === 'render' ? a.source === f : a.kind === f))
+export const filterAssets = (assets: Asset[], f: AssetFilter) => (f === 'all' ? assets : assets.filter((a) => f === 'video' ? a.source === 'assets' && a.kind === 'video' : f === 'exports' || f === 'render' ? a.source === f : a.kind === f))
 export const countLabel = (n: number, f: AssetFilter) => `${n} ${UNIT[f]}`
 
 export function AssetFilterTabs({ value, onChange }: { value: AssetFilter; onChange: (v: AssetFilter) => void }) {
-  return <Segmented inline size="sm" value={value} onChange={onChange} options={[{ value: 'all', label: '全部' }, { value: 'image', label: '图片' }, { value: 'video', label: '视频' }, { value: 'exports', label: '剪辑成片' }, { value: 'render', label: '复刻成片' }]} />
+  return <Segmented inline size="sm" value={value} onChange={onChange} options={[{ value: 'all', label: '全部' }, { value: 'image', label: '图片' }, { value: 'video', label: '生成视频' }, { value: 'exports', label: '剪辑视频' }, { value: 'render', label: '复刻视频' }]} />
 }
 
 const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
