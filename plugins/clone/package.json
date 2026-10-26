@@ -11,6 +11,9 @@
   },
   "dependencies": {
     "@toolbox/plugin-analyze": "workspace:*",
+    "@toolbox/plugin-editor": "workspace:*",
+    "@toolbox/plugin-image": "workspace:*",
+    "@toolbox/plugin-render-kit": "workspace:*",
     "@toolbox/plugin-sdk": "workspace:*"
   },
   "devDependencies": {

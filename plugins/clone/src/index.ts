@@ -2,6 +2,10 @@ import { definePlugin, defineTool, quoteCalls } from '@toolbox/plugin-sdk'
 import { expectedCalls, expectedImages, readClone, visionRoute, type ReadInput, type ReadResult } from './read'
 import { runTemplate, type TemplateInput, type TemplateResult } from './template-tool'
 import { FORMAT_IDS } from './formats'
+import { scriptEstimate, writeScript, type ScriptInput, type ScriptResult } from './script'
+import { synthesizeVoice, voiceEstimate, type VoiceInput, type VoiceResult } from './voice'
+import { assetsEstimate, generateAssets, type AssetsInput, type AssetsResult } from './assets'
+import { buildClone, buildEstimate, type BuildInput, type BuildResult } from './build'
 
 export * from './formats'
 export * from './schema'
@@ -15,6 +19,10 @@ export * from './template'
 export * from './resolve'
 export * from './generate'
 export * from './template-tool'
+export * from './script'
+export * from './voice'
+export * from './assets'
+export * from './build'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
@@ -70,6 +78,71 @@ export default definePlugin({
         },
       },
       run: (i, ctx) => runTemplate(i, ctx),
+    }),
+    defineTool<ScriptInput, ScriptResult>({
+      name: 'clone.script',
+      description: '复刻改写：按 template.json 逐槽生成老板产品的口播，遵守槽位字数与语气，保留 analysis.hook.mechanism 和全部必放语义标记。只使用 product.facts，资料外数字会被拒绝；每槽校验失败自动重试一次。输出 script.json，供 clone.voice 使用',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'C1/C2 的 taskId；默认读该目录 template.json / analysis.json' },
+          project: { type: 'string', description: '项目 id（无 taskId 时必填）' },
+          template: { type: 'object', description: 'template.json 路径、JSON 文本或对象' },
+          analysis: { type: 'object', description: '可选 analysis.json 路径或对象，用于保留钩子机制' },
+          product: { type: 'object', description: '{name,facts:[真实卖点/参数],audience?,tone?,extra?}；facts 至少一条', required: ['name', 'facts'] },
+        },
+        required: ['product'],
+      },
+      requiresApproval: () => true,
+      estimate: scriptEstimate,
+      run: (i, ctx) => writeScript(i, ctx),
+    }),
+    defineTool<VoiceInput, VoiceResult>({
+      name: 'clone.voice',
+      description: '复刻配音与目标时间线：按槽用 editor 的火山 / OpenAI 兼容 TTS 合成，优先取 TTS 字级时间；没有时 ASR 回测，最后按字数插值并标 approx。用 C1 对齐器把词时间映射回脚本，解析模板标记为整数帧。输出 voice.json、voice.mp3、target-timeline.json',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' }, template: { type: 'object', description: 'template.json 路径或对象' }, script: { type: 'object', description: 'clone.script 的 script.json 路径或对象' },
+          voice: { type: 'string', description: '音色 ID，默认剪辑语音设置' }, speed: { type: 'number', description: '语速 0.5–2' },
+        },
+        required: ['project', 'template', 'script'],
+      },
+      requiresApproval: true,
+      estimate: voiceEstimate,
+      run: (i, ctx) => synthesizeVoice(i, ctx),
+    }),
+    defineTool<AssetsInput, AssetsResult>({
+      name: 'clone.assets',
+      description: '复刻素材依赖图：主图（人像 / 产品）→ 派生 A-roll / B-roll，深度最多 2。复用现有 grsai image/video 通道；每个素材按提示词 + 参数 + 上游哈希缓存，同参数不重复生成。输出 assets.json',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' },
+          main: { type: 'object', description: '{prompt,path?,params?}；给 path 则不生成主图' },
+          broll: { type: 'array', items: { type: 'object', description: '{id,kind:image|video,prompt,path?,params?}' } },
+          aroll: { type: 'array', items: { type: 'object', description: '可选 A-roll，结构与 broll 相同' } },
+        },
+        required: ['project', 'main'],
+      },
+      requiresApproval: true,
+      estimate: assetsEstimate,
+      run: (i, ctx) => generateAssets(i, ctx),
+    }),
+    defineTool<BuildInput, BuildResult>({
+      name: 'clone.build',
+      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。产物和输入快照、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖',
+      parameters: {
+        type: 'object',
+        properties: {
+          project: { type: 'string' }, template: { type: 'object' }, script: { type: 'object' }, voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
+          base: { type: 'string', description: '不用 assets 时的主视觉视频 / 图片' }, clips: { type: 'array', items: { type: 'string' }, description: '或按槽循环使用的视觉素材' }, bgm: { type: 'string' }, buildId: { type: 'string' },
+          width: { type: 'number' }, height: { type: 'number' }, fit: { type: 'string', enum: ['crop', 'pad', 'blur'] }, codec: { type: 'string', enum: ['qtrle', 'vp9'] }, concurrency: { type: 'number' }, keepFrames: { type: 'boolean' }, render: { type: 'boolean', description: 'false 只出主轨（调试用），默认 true' },
+        },
+        required: ['project', 'template', 'script', 'voice'],
+      },
+      estimate: buildEstimate,
+      run: (i, ctx) => buildClone(i, ctx),
     }),
   ],
 })

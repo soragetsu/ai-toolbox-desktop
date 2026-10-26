@@ -313,4 +313,22 @@ await ok('词级（words: true）：火山 / API Key / OpenAI / 云端四条路�
   assert.deepEqual(await co.transcribe(Buffer.from('a'), 'mp3', { words: true }), { segments: [{ start: 0, end: 1, text: '旧' }], duration: 1, wordLevel: 'none' })
 })
 
+await ok('火山 TTS 2.0 字级字幕：enable_subtitle、宽松解析 sentence、拼接后平移词时间', async () => {
+  const f = fakeFetch((url, body) => {
+    const lines = [
+      { code: 0, data: silentMp3(2).toString('base64') },
+      { code: 0, sentence: { text: body.req_params.text, words: [{ word: body.req_params.text[0], startTime: 0, endTime: 0.03, confidence: 0.9 }] } },
+      { code: 20000000 },
+    ]
+    return new Response(lines.map((x) => `data: ${JSON.stringify(x)}`).join('\n'), { headers: { 'content-type': 'text/event-stream' } })
+  })
+  const c = createSpeechClient(makeCtx(VOLC_KEY), { fetch: f.fn })
+  const r = await c.synthesize('你好。世界。', { voice: 'zh_female_vv_uranus_bigtts', speed: 1, words: true })
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.calls[0].body.req_params.audio_params.enable_subtitle, true)
+  assert.equal(r.wordLevel, 'exact')
+  assert.deepEqual(r.words.map((w) => [w.text, w.start, w.end]), [['你', 0, 0.03], ['世', 0.072, 0.102]])
+  assert.deepEqual(r.sentences.map((s) => s.words.length), [1, 1])
+})
+
 console.log(`\n语音客户端全部通过：${pass} 项`)
