@@ -40,7 +40,7 @@ export interface ParsedSlot {
   warnings: string[]
 }
 
-export type TargetScript = { slots: { id: string; text: string }[]; language?: string } | Record<string, string>
+export type TargetScript = { slots: { id: string; text: string }[]; language?: string; kind?: string } | Record<string, string>
 
 const TOKEN = /\{(\/?)([\w-]{1,40})\}|\[([^\[\]|]*)\|([^\[\]]*)\]/g
 
@@ -100,7 +100,7 @@ export function parseSlotScript(id: string, text: string): ParsedSlot {
 
 export function normalizeScript(script: TargetScript): { id: string; text: string }[] {
   if (Array.isArray((script as any)?.slots)) return (script as any).slots.map((x: any) => ({ id: String(x?.id ?? ''), text: String(x?.text ?? '') }))
-  return Object.entries(script ?? {}).filter(([k]) => k !== 'language').map(([id, text]) => ({ id, text: String(text ?? '') }))
+  return Object.entries(script ?? {}).filter(([k]) => k !== 'language' && k !== 'kind').map(([id, text]) => ({ id, text: String(text ?? '') }))
 }
 
 /** 字幕文字（显示侧，去掉标记） */
@@ -238,7 +238,19 @@ export function resolveTemplate(templateInput: Template | unknown, script: Targe
     let base: number
     let approx = false
     let slot = a.cue
-    if (a.word === null) base = a.edge === 'start' ? sl.startFrame : sl.endFrame
+    if (a.text) {
+      const us = slotUnits.get(a.cue) ?? []
+      const span = findTextUnits(us, a.text)
+      if (!span) {
+        warnings.push(`事件 ${id}.${role} 的文字锚「${a.text}」在新文案槽位 ${a.cue} 里找不到，已按槽位起点放（approx），请核对文案或模板`)
+        base = sl.startFrame
+        approx = true
+      } else {
+        const u = a.edge === 'start' ? us[span[0]] : us[span[1]]
+        base = a.edge === 'start' ? u.startFrame : u.endFrame
+        approx = u.approx
+      }
+    } else if (a.word === null) base = a.edge === 'start' ? sl.startFrame : sl.endFrame
     else if (typeof a.word === 'number') {
       const us = slotUnits.get(a.cue) ?? []
       if (!us.length) { base = sl.startFrame; approx = true }
@@ -279,7 +291,11 @@ export function resolveTemplate(templateInput: Template | unknown, script: Targe
     list.sort((x, y) => x.startFrame - y.startFrame || x.order - y.order)
     // 起点严格递增：同帧的顺延一帧
     for (let k = 1; k < list.length; k++) {
-      if (list[k].startFrame <= list[k - 1].startFrame) { list[k].startFrame = list[k - 1].startFrame + 1; list[k].approx = true }
+      if (list[k].startFrame <= list[k - 1].startFrame) {
+        warnings.push(`轨道 ${track} 的事件 ${list[k].id} 与 ${list[k - 1].id} 起点撞在同一帧，已顺延 1 帧（approx）：多半是锚点没落到各自的词上，请核对模板锚点`)
+        list[k].startFrame = list[k - 1].startFrame + 1
+        list[k].approx = true
+      }
     }
     for (let k = 0; k < list.length; k++) {
       const d = list[k]
@@ -288,6 +304,9 @@ export function resolveTemplate(templateInput: Template | unknown, script: Targe
       let end = d.hasUntil ? d.endFrame : d.slotEnd > d.startFrame ? d.slotEnd : (next?.startFrame ?? total)
       if (next) end = Math.min(end, next.startFrame)
       d.endFrame = Math.min(total, Math.max(d.startFrame + 1, end))
+      if (d.endFrame - d.startFrame === 1 && d.startFrame < total && !ONE_FRAME_OK.has(d.component)) {
+        warnings.push(`事件 ${d.id}（${d.component}）只有 1 帧，画面上几乎看不见：多半是同轨下一个事件紧贴着开始或 until 锚错了，请核对模板锚点`)
+      }
     }
     const kept = list.filter((d) => {
       if (d.startFrame < total && d.endFrame > d.startFrame) return true
@@ -302,6 +321,29 @@ export function resolveTemplate(templateInput: Template | unknown, script: Targe
   }
   events.sort((x, y) => x.startFrame - y.startFrame || x.track.localeCompare(y.track))
   return { fps, totalFrames: total, durationMs: Math.round(total * frameMs), slots, units, marks, events, warnings: [...new Set(warnings)] }
+}
+
+/** 音效这类瞬时事件 1 帧是正常的，不提示 */
+const ONE_FRAME_OK = new Set(['sfx', 'music'])
+
+const textKey = (v: string) => v.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+
+/** 文字锚：在槽位的显示单元里找第一次出现 text 的位置（忽略空白与标点、大小写），返回 [首单元, 末单元] */
+export function findTextUnits(units: Pick<ResolvedUnit, 'show' | 'say'>[], text: string): [number, number] | null {
+  const needle = textKey(text)
+  if (!needle) return null
+  for (const side of ['show', 'say'] as const) {
+    let hay = ''
+    const owner: number[] = []
+    units.forEach((u, k) => {
+      const t = textKey(u[side])
+      hay += t
+      for (let n = 0; n < t.length; n++) owner.push(k)
+    })
+    const at = hay.indexOf(needle)
+    if (at >= 0) return [owner[at], owner[at + needle.length - 1]]
+  }
+  return null
 }
 
 /** 按字数权重在槽位里找相对位置对应的显示单元（end = 区间结束：取包含该位置的单元） */

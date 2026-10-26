@@ -1,19 +1,25 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { appendFile, copyFile, mkdir, readFile, stat, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { resolveFont } from '@toolbox/plugin-analyze'
 import { buildMixCommand, ffprobeFrom, probeMedia, resolveClip, runFfmpeg, type ClipInput, type FitMode } from '@toolbox/plugin-editor'
 import { quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import type { AssetGraph } from './assets'
-import { loadTemplate } from './template'
+import { loadScriptInput, loadTemplateInput, PreflightError, type ScriptOrigin, type TemplateOrigin } from './guard'
 import { resolveTemplate, type ResolvedTimeline, type TargetScript } from './resolve'
 import type { VoiceDocument } from './voice'
 
 export interface BuildInput {
   project: string
-  template: unknown
+  /** template.json 路径（推荐）或对象；不给时用 taskId 目录里的 template.json */
+  template?: unknown
+  /** clone.template 用的 taskId（找模板与参考片原文） */
+  taskId?: string
+  /** clone.script 的 script.json 路径（推荐）或对象 */
   script: unknown
+  /** 老板明确给了自己的口播原文：不要求来自 clone.script */
+  userScript?: boolean
   voice: unknown
   assets?: unknown
   /** 直接给主视觉素材；仍按目标时间线裁切、配音并叠加动画层 */
@@ -50,8 +56,9 @@ export interface BuildRecord {
   outcome: 'running' | 'complete' | 'failed' | 'cancelled'
   createdAt: string
   updatedAt: string
-  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[]; background?: string }
-  snapshots: { template: string; script: string; voice: string; assets?: string }
+  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[]; background?: string; templateOrigin?: TemplateOrigin; scriptOrigin?: ScriptOrigin }
+  /** audio = 配音音频的副本（之后重跑 clone.voice 也不会改到这次构建用的声音） */
+  snapshots: { template: string; script: string; voice: string; assets?: string; audio?: string }
   assets: { id: string; hash: string; path: string; cached: boolean }[]
   /** 主轨来源（纯色底也记成一种来源，父构建复用 / 增量重渲按 hash 判定） */
   base?: BaseRecord
@@ -200,8 +207,11 @@ async function defaultRender(timeline: ResolvedTimeline, ctx: PluginContext, o: 
 
 export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildDeps = {}): Promise<BuildResult> {
   const project = safeId(i.project)
-  if (!project) throw new Error('project 只能用字母、数字、- 和 _（最多 64 字）')
+  if (!project) throw new PreflightError('project 只能用字母、数字、- 和 _（最多 64 字）')
   const background = normalizeBackground(i.background) ?? normalizeBackground(i.bg)
+  // 输入关口放在建构建目录之前：模板 / 文案不合格不占用 buildId
+  const loaded = await loadTemplateInput(i, ctx)
+  const scriptIn = await loadScriptInput(i, loaded.template, ctx)
   const id = i.buildId ? safeId(i.buildId) : `${new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')}-${randomUUID().slice(0, 8)}`
   if (!id) throw new Error('buildId 含非法字符')
   const dir = join(ctx.dataDir, 'clone', project, 'builds', id)
@@ -216,23 +226,28 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   const voicePath = inputPath(i.voice)
   const voiceDoc = await inputJson(i.voice, '配音产物') as VoiceDocument
   if (!voiceDoc?.audio || !voiceDoc.slots) throw new Error('voice 必须是 clone.voice 的 voice.json 或其对象')
+  if (!existsSync(voiceDoc.audio)) throw new Error(`配音音频不存在：${voiceDoc.audio}；请重跑 clone.voice（已合成的槽位会走缓存，不重复扣费）`)
   const timelineVoice = Object.fromEntries(Object.entries(voiceDoc.slots).map(([key, value]) => [key, { durationMs: value.durationMs, words: value.words }]))
   const graph = i.assets ? await inputJson(i.assets, '素材依赖图') as AssetGraph : undefined
   const record: BuildRecord = {
     schemaVersion: 1, kind: 'clone.build', id, project, outcome: 'running', createdAt: now(), updatedAt: now(),
     inputs: {
-      template: inputPath(i.template), script: inputPath(i.script), voice: voicePath,
+      template: loaded.path ?? '(inline)', script: scriptIn.path ?? '(inline)', voice: voicePath,
+      templateOrigin: loaded.origin, scriptOrigin: scriptIn.origin,
       ...(i.assets ? { assets: inputPath(i.assets) } : {}), ...(i.base ? { base: i.base } : {}), ...(i.clips ? { clips: i.clips } : {}),
       ...(background ? { background } : {}),
     },
-    snapshots: { template: join(inputDir, 'template.json'), script: join(inputDir, 'script.json'), voice: join(inputDir, 'voice.json'), ...(i.assets ? { assets: join(inputDir, 'assets.json') } : {}) },
+    snapshots: {
+      template: join(inputDir, 'template.json'), script: join(inputDir, 'script.json'), voice: join(inputDir, 'voice.json'),
+      ...(i.assets ? { assets: join(inputDir, 'assets.json') } : {}), audio: join(inputDir, `voice${extname(voiceDoc.audio) || '.mp3'}`),
+    },
     assets: (graph?.nodes ?? []).map((n) => ({ id: n.id, hash: n.hash, path: n.path, cached: n.cached })),
     params: {
       width: i.width ?? 1080, height: i.height ?? 1920, fps: 30, fit: i.fit ?? 'blur', codec: i.codec ?? 'qtrle',
       ...(i.concurrency ? { concurrency: i.concurrency } : {}), keepFrames: i.keepFrames ?? false, ...(i.bgm ? { bgm: i.bgm } : {}),
       ...(background ? { background } : {}),
     },
-    artifacts: { voice: voiceDoc.audio, log: logPath }, steps, warnings: [],
+    artifacts: { voice: voiceDoc.audio, log: logPath }, steps, warnings: [...loaded.warnings, ...scriptIn.warnings],
   }
   const save = async () => { record.updatedAt = now(); await writeFile(recordPath, JSON.stringify(record, null, 2), 'utf8') }
   const step = async (name: BuildStep['id'], fn: () => Promise<void>) => {
@@ -254,9 +269,11 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   let composite = ''
   try {
     await step('inputs', async () => {
-      const template = await inputJson(i.template, '复刻模板')
-      const script = await inputJson(i.script, '改写文案') as TargetScript
-      loadTemplate(template)
+      const template = loaded.raw
+      const script: TargetScript = scriptIn.script
+      await copyFile(voiceDoc.audio, record.snapshots.audio!)
+      // 构建用的声音以快照为准
+      record.artifacts.voice = record.snapshots.audio!
       await Promise.all([
         writeFile(record.snapshots.template, JSON.stringify(template, null, 2), 'utf8'),
         writeFile(record.snapshots.script, JSON.stringify(script, null, 2), 'utf8'),
@@ -287,7 +304,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         if (!background) throw new Error('没有主视觉素材：请给 assets、base、clips 或 background（纯色底，如 #ffffff）')
         await runFfmpeg(buildColorBaseCommand({
           color: background, width: record.params.width, height: record.params.height, fps: timeline.fps,
-          duration, voiceover: voiceDoc.audio, bgm: i.bgm, out: base,
+          duration, voiceover: record.artifacts.voice, bgm: i.bgm, out: base,
         }), {
           ffmpegPath: ctx.settings.ffmpegPath || 'ffmpeg', duration,
           onProgress: (p) => ctx.progress(`clone-build-${id}`, p * 0.45, 'FFmpeg 生成纯色底主轨并混配音'),
@@ -310,7 +327,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         entries.push({ path, ...(node ? { hash: node.hash } : { fingerprint: await fileFingerprint(path) }), duration: resolved.duration })
       }
       await runFfmpeg(buildMixCommand({
-        clips, voiceover: voiceDoc.audio, voiceoverMode: 'replace', keepOriginalAudio: false,
+        clips, voiceover: record.artifacts.voice, voiceoverMode: 'replace', keepOriginalAudio: false,
         bgm: i.bgm, width: record.params.width, height: record.params.height, fps: timeline.fps, fit: record.params.fit, output: base,
       }), {
         ffmpegPath: ctx.settings.ffmpegPath || 'ffmpeg', duration,

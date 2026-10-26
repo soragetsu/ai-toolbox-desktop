@@ -36,7 +36,8 @@ const template: Template = {
 }
 
 const product = { name: '省心杯', facts: ['可拆洗杯盖', '食品接触用不锈钢内胆'], tone: '直接、口语化' }
-const script = { slots: [{ id: 'hook', text: '{hook}选省心杯{/hook}真的省心！' }, { id: 'proof', text: '{proof}杯盖能拆洗，日常清洁方便。' }] }
+// clone.script 产出的形状（kind 标明来源）：clone.voice / clone.build 只收 clone.script 的文案，或显式 userScript
+const script = { kind: 'clone.script', slots: [{ id: 'hook', text: '{hook}选省心杯{/hook}真的省心！' }, { id: 'proof', text: '{proof}杯盖能拆洗，日常清洁方便。' }] }
 
 function ctxOf(dataDir: string, llm?: PluginContext['llm']): PluginContext {
   return { dataDir, settings: { ffmpegPath: FFMPEG, ffprobePath: FFPROBE }, log() {}, progress() {}, cloud: async () => { throw new Error('测试不应走云端') }, ...(llm ? { llm } : {}) }

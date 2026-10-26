@@ -23,6 +23,7 @@ export * from './script'
 export * from './voice'
 export * from './assets'
 export * from './build'
+export * from './guard'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
@@ -67,7 +68,7 @@ export default definePlugin({
     defineTool<TemplateInput, TemplateResult>({
       name: 'clone.template',
       description:
-        '复刻模板：把 clone.read 的读片结果（analysis.json / timeline.json + structure.json）转成 template.json——槽位（每段改写字数）、语义标记（新文案里用 {标记名} 放到同一个意思的词上）、挂在标记上的事件（大字 / 贴纸 / 榜单 / 音效…）。目标时间以后由新配音的逐字时间决定，参考片秒数只作证据。已有 template.json（老板可能手改过）时只校验并沿用，force 才重新生成。本机执行，不调模型。还没读片时可只给 format 出格式库默认模板',
+        '复刻模板：把 clone.read 的读片结果（analysis.json / timeline.json + structure.json）转成 template.json——槽位（每段改写字数）、语义标记（新文案里用 {标记名} 放到同一个意思的词上）、挂在标记上的事件（大字 / 贴纸 / 榜单 / 音效…）。目标时间以后由新配音的逐字时间决定，参考片秒数只作证据。已有 template.json（老板可能手改过）时只校验并沿用，force 才重新生成。本机执行，不调模型。还没读片时可只给 format 出格式库默认模板。复刻必须基于完整读片：读片是快速粗读（depth: quick）或读不出任何事件时直接报错，请先 clone.read depth: full、force: true 重读',
       parameters: {
         type: 'object',
         properties: {
@@ -99,14 +100,17 @@ export default definePlugin({
     }),
     defineTool<VoiceInput, VoiceResult>({
       name: 'clone.voice',
-      description: '复刻配音与目标时间线：按槽用 editor 的火山 / OpenAI 兼容 TTS 合成，优先取 TTS 字级时间；没有时 ASR 回测，最后按字数插值并标 approx。用 C1 对齐器把词时间映射回脚本，解析模板标记为整数帧。输出 voice.json、voice.mp3、target-timeline.json',
+      description: '复刻配音与目标时间线：按槽用 editor 的火山 / OpenAI 兼容 TTS 合成，优先取 TTS 字级时间；没有时 ASR 回测，最后按字数插值并标 approx。用 C1 对齐器把词时间映射回脚本，解析模板标记为整数帧。每槽配音按文字 + 音色 + 语速缓存，重跑只为变了的槽位付费；输出按内容哈希分目录（voice.json、voice.mp3、target-timeline.json），不覆盖旧的。template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path；内联模板会进警告，和参考片原文几乎一样的文案会被拒绝',
       parameters: {
         type: 'object',
         properties: {
-          project: { type: 'string' }, template: { type: 'object', description: 'template.json 路径或对象' }, script: { type: 'object', description: 'clone.script 的 script.json 路径或对象' },
+          project: { type: 'string' }, template: { type: 'object', description: 'clone.template 返回的 template.json 路径（推荐）或对象；不传则用 taskId 目录的 template.json' },
+          taskId: { type: 'string', description: 'clone.template 用的 taskId：找模板与参考片原文' },
+          script: { type: 'object', description: 'clone.script 返回的 script.json 路径（推荐）或对象' },
+          userScript: { type: 'boolean', description: '只有老板明确给了自己的口播原文（或明确要沿用原片文案）时传 true；否则文案必须来自 clone.script' },
           voice: { type: 'string', description: '音色 ID，默认剪辑语音设置' }, speed: { type: 'number', description: '语速 0.5–2' },
         },
-        required: ['project', 'template', 'script'],
+        required: ['project', 'script'],
       },
       requiresApproval: true,
       estimate: voiceEstimate,
@@ -114,7 +118,7 @@ export default definePlugin({
     }),
     defineTool<AssetsInput, AssetsResult>({
       name: 'clone.assets',
-      description: '复刻素材依赖图：主图（人像 / 产品）→ 派生 A-roll / B-roll，深度最多 2。复用现有 grsai image/video 通道；每个素材按提示词 + 参数 + 上游哈希缓存，同参数不重复生成。输出 assets.json',
+      description: '复刻素材依赖图：主图（人像 / 产品）→ 派生 A-roll / B-roll，深度最多 2。复用现有 grsai image/video 通道；每个素材按提示词 + 参数 + 上游哈希缓存，同参数不重复生成；提交成功即落盘回执，重跑按回执续取、不重复扣费，提交结果不明时不自动重提。输出 assets.json',
       parameters: {
         type: 'object',
         properties: {
@@ -131,18 +135,22 @@ export default definePlugin({
     }),
     defineTool<BuildInput, BuildResult>({
       name: 'clone.build',
-      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。没有素材时给 background（如 #ffffff）用纯色底出片（白底复刻）；动画层、构建记录与纯色底主轨一致，主轨来源按哈希记进构建记录。产物和输入快照、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖',
+      description: '复刻出片：读取 clone.voice 的目标时间线，按槽拼接主视觉并混配音 / BGM，render-kit 渲动画层并 overlay 成片。没有素材时给 background（如 #ffffff）用纯色底出片（白底复刻）；动画层、构建记录与纯色底主轨一致，主轨来源按哈希记进构建记录。产物和输入快照（含配音音频副本）、素材哈希、参数、日志、步骤状态都写入 dataDir/clone/<项目>/builds/<id>/，旧构建不覆盖；模板校验提示、内联模板、同帧 / 1 帧事件都会进 warnings',
       parameters: {
         type: 'object',
         properties: {
-          project: { type: 'string' }, template: { type: 'object' }, script: { type: 'object' }, voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
+          project: { type: 'string' }, template: { type: 'object', description: 'clone.template 返回的 template.json 路径（推荐）或对象；不传则用 taskId 目录的 template.json' },
+          taskId: { type: 'string', description: 'clone.template 用的 taskId：找模板与参考片原文' },
+          script: { type: 'object', description: 'clone.script 返回的 script.json 路径（推荐）或对象' },
+          userScript: { type: 'boolean', description: '只有老板明确给了自己的口播原文时传 true' },
+          voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },
           base: { type: 'string', description: '不用 assets 时的主视觉视频 / 图片' }, clips: { type: 'array', items: { type: 'string' }, description: '或按槽循环使用的视觉素材' },
           background: { type: 'string', description: '纯色底，如 #ffffff / white / 0xFFFFFF；没有 assets / base / clips 时用它当主视觉，按画布、帧率和目标时长生成主轨（白底复刻用这个）' },
           bg: { type: 'object', description: '{color:"#ffffff"}，同 background 的对象写法；两个都给时以 background 为准' },
           bgm: { type: 'string' }, buildId: { type: 'string' },
           width: { type: 'number' }, height: { type: 'number' }, fit: { type: 'string', enum: ['crop', 'pad', 'blur'] }, codec: { type: 'string', enum: ['qtrle', 'vp9'] }, concurrency: { type: 'number' }, keepFrames: { type: 'boolean' }, render: { type: 'boolean', description: 'false 只出主轨（调试用），默认 true' },
         },
-        required: ['project', 'template', 'script', 'voice'],
+        required: ['project', 'script', 'voice'],
       },
       estimate: buildEstimate,
       run: (i, ctx) => buildClone(i, ctx),
