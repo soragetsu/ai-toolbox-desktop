@@ -1,6 +1,7 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { dirname, extname } from 'node:path'
+import { basename, dirname, extname } from 'node:path'
+import type { TaskFile, TaskFileKind } from '@toolbox/office'
 import { Readable } from 'node:stream'
 import { BrowserWindow, dialog, ipcMain, protocol, shell, type CustomScheme } from 'electron'
 
@@ -65,6 +66,13 @@ const FILTERS: Record<string, Electron.FileFilter[]> = {
 
 export interface OpenFilesOptions { kind?: keyof typeof FILTERS; multiple?: boolean; title?: string }
 
+export function taskFileKind(path: string): TaskFileKind {
+  const ext = extname(path).toLowerCase()
+  if (/^\.(mp4|mov|m4v|webm|mkv|avi|flv|ts)$/.test(ext)) return 'video'
+  if (/^\.(png|jpe?g|webp|gif|bmp)$/.test(ext)) return 'image'
+  return 'file'
+}
+
 /** 在 app ready 之后调用：注册协议处理与文件相关 IPC */
 export function registerMediaHandlers() {
   protocol.handle(MEDIA_SCHEME, handleMedia)
@@ -77,6 +85,19 @@ export function registerMediaHandlers() {
     }
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return r.canceled ? [] : r.filePaths
+  })
+  ipcMain.handle('files:pickFile', async (e): Promise<TaskFile[]> => {
+    const win = BrowserWindow.fromWebContents(e.sender)
+    const opts: Electron.OpenDialogOptions = {
+      title: '选择要交给员工的文件',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '视频 / 图片 / 文档', extensions: ['mp4', 'mov', 'm4v', 'webm', 'mkv', 'avi', 'flv', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'txt', 'md', 'markdown', 'doc', 'docx', 'pdf', 'xls', 'xlsx', 'csv', 'ppt', 'pptx', 'srt', 'ass'] },
+        { name: '所有文件', extensions: ['*'] },
+      ],
+    }
+    const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
+    return r.canceled ? [] : r.filePaths.map((path) => ({ path, name: basename(path), kind: taskFileKind(path) }))
   })
   ipcMain.handle('files:pickDir', async (e) => {
     const win = BrowserWindow.fromWebContents(e.sender)

@@ -6,7 +6,7 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, buildEmployees, type ApprovalDecision, type Employee, type ExpertLike, type OfficeEngine } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, buildEmployees, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine } from '@toolbox/office'
 
 /**
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
@@ -96,10 +96,16 @@ const svc = () => {
 export function registerOfficeIpc() {
   ipcMain.handle('office:employees', async () => (await svc()).employees())
   ipcMain.handle('office:listTasks', async () => (await svc()).listTasks())
-  ipcMain.handle('office:createTask', async (_e, req: { goal: string; title?: string }) => {
+  ipcMain.handle('office:createTask', async (_e, req: CreateTaskRequest) => {
     const goal = String(req?.goal ?? '').trim()
     if (!goal) throw new Error('请先写下任务目标')
-    return (await svc()).createTask({ goal, title: req?.title ? String(req.title) : undefined })
+    return (await svc()).createTask({
+      goal,
+      title: req?.title ? String(req.title) : undefined,
+      assignTo: req?.assignTo ? String(req.assignTo) : undefined,
+      files: Array.isArray(req?.files) ? req.files : undefined,
+      workDir: req?.workDir ? String(req.workDir) : undefined,
+    })
   })
   ipcMain.handle('office:confirmQuote', async (_e, taskId: string, accept: boolean) => (await svc()).confirmQuote(String(taskId), Boolean(accept)))
   ipcMain.handle('office:resolveApproval', async (_e, id: string, decision: ApprovalDecision) => {

@@ -2,7 +2,7 @@
  * 数据来源：有 window.toolbox.office（P1-2 的 preload / lib/mock.ts）就用它；没有时用这里的离线假脚本兜底，
  * 和 mock 共用 @toolbox/office 的 buildDemoScript / DemoRunner，保证浏览器预览离线也能完整演示一遍。
  */
-import { DemoRunner, EMPLOYEES, buildDemoScript, demoTask, type ApprovalDecision, type Employee, type OfficeApi, type OfficeEvent, type Task } from '@toolbox/office'
+import { DemoRunner, EMPLOYEES, buildDemoScript, demoTask, type ApprovalDecision, type CreateTaskRequest, type Employee, type OfficeApi, type OfficeEvent, type Task } from '@toolbox/office'
 
 export interface DemoControls {
   readonly playing: boolean
@@ -107,11 +107,11 @@ class DemoOffice implements OfficeApi {
 
   async employees(): Promise<Employee[]> { return EMPLOYEES }
   async listTasks(): Promise<Task[]> { return this.task ? [this.task] : [] }
-  async createTask(req: { goal: string; title?: string }): Promise<Task> {
+  async createTask(req: CreateTaskRequest): Promise<Task> {
     this.stop()
     this.remaps = []
     this.runner = new DemoRunner(buildDemoScript(req.goal))
-    this.task = demoTask(req.goal)
+    this.task = { ...demoTask(req.goal), title: req.title || req.goal.slice(0, 24), assignTo: req.assignTo, files: req.files, workDir: req.workDir }
     this.playing = true
     this.changed()
     this.kick(0)

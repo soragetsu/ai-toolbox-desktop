@@ -6,6 +6,7 @@ import { Markdown } from '../Markdown'
 import { ToolCard } from '../ToolCard'
 import { Avatar, flyAvatar } from './Avatar'
 import type { Expert, Item } from './types'
+import { TaskAttachmentChips, TaskWorkDirChip } from './TaskAttachments'
 
 type Props = {
   items: Item[]
@@ -41,7 +42,9 @@ export function Thread({ items, experts, working, onOpenImage, onForward, render
                     <Avatar expert={byId(id)} size={20} />{byId(id)?.name ?? id}
                   </span>
                 ))}
-                {it.text && <span className="whitespace-pre-wrap">{it.text}</span>}
+                {it.text && <span className="whitespace-pre-wrap"><MentionText text={it.text} /></span>}
+                {it.files?.length ? <div className="w-full pt-1"><TaskAttachmentChips files={it.files} /></div> : null}
+                <TaskWorkDirChip path={it.workDir} />
               </motion.div>
             )
           case 'join':
@@ -108,6 +111,12 @@ function ExpertMsg({ item, expert, isNew, fly, working, onOpenImage, onForward }
       </div>
     </motion.div>
   )
+}
+
+function MentionText({ text }: { text: string }) {
+  return <>{text.split(/(@[^\s@，。！？、,.!?]+)/g).map((part, index) => part.startsWith('@')
+    ? <span key={index} className="rounded-[5px] bg-[var(--bg-hover)] px-1 py-0.5 font-semibold text-ink">{part}</span>
+    : part)}</>
 }
 
 function Typing() {
