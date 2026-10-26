@@ -1,0 +1,242 @@
+/**
+ * L2 模板 template.json（CLONE-PLAN §4.3；行为以 docs/clone/SPEC-HYPIT-BEHAVIOR.md Q2 / Q3 为准）。
+ * - template.json 是唯一真源：老板 / 导演手改后直接能跑（validateTemplate 归一化 + 中文报错）。
+ * - 槽位 = 目标脚本的段；标记 = 零宽语义锚点（「揭晓第一名的名字」），由新脚本里的同名标记落到具体的词上；
+ * - 事件挂在四元组锚点 (cue, word, edge, offsetMs) 上：cue = 槽位 id，word = 标记名 | 槽内单元序号 | null（槽位边界），
+ *   edge = start | end，offsetMs = 解析出词边界之后再加的派生偏移（不写进标记本身，SPEC Q2）。
+ * - 参考片的秒数只放在 events[].source 里作证据，不参与目标时间（SPEC Q3）。
+ */
+
+export const TEMPLATE_SCHEMA_VERSION = 1
+export const TEMPLATE_FILE = 'template.json'
+export const DEFAULT_FPS = 30
+/** 估时口径（SPEC Q3「我们怎么做」）：只用于报价和 TTS 分段，不产生锚点 */
+export const CHARS_PER_SECOND = 4.5
+/** 从参考片继承的派生偏移上限（再大说明锚词找错了） */
+export const MAX_OFFSET_MS = 1500
+
+export type Edge = 'start' | 'end'
+
+/** 四元组锚点 */
+export interface TemplateAnchor {
+  /** 槽位 id */
+  cue: string
+  /** 标记名（推荐）/ 槽内显示单元序号（从 0 起，手改用）/ null = 槽位本身的边界 */
+  word: string | number | null
+  edge: Edge
+  /** 派生偏移（毫秒，可负）：落到帧时四舍五入 */
+  offsetMs: number
+}
+
+export interface TemplateSlot {
+  id: string
+  name: string
+  /** 这一槽在片子里干什么（给文案改写看） */
+  purpose: string
+  /** 改写字数范围 [最少, 最多]（不含标点） */
+  chars: [number, number]
+  /** 参考片这一槽说的话（只作参考） */
+  sourceText?: string
+  /** 参考片这一槽的时长（只作证据） */
+  sourceMs?: number
+  /** 按字数估的时长（报价 / TTS 分段用，不产生锚点） */
+  estimateMs?: number
+}
+
+export interface TemplateMark {
+  /** 新脚本里用 {name} 标出（区间用 {name}…{/name}） */
+  name: string
+  /** 所在槽位 */
+  cue: string
+  /** 这个标记代表什么意思（文案改写时据此放标记） */
+  meaning: string
+  /** 在原槽位里的相对位置（按字数权重 0–1）：新脚本漏了这个标记时的兜底（SPEC Q3） */
+  ratio: number
+  /** 区间标记的结束位置（同上） */
+  ratioEnd?: number
+  /** 新脚本必须放置（缺了 L3 校验失败重试）；false = 跟画面 / 动作走的时刻，没放就按比例 */
+  required: boolean
+  /** 参考片里落在哪个词（证据） */
+  sourceWord?: { id: string; text: string; context?: string }
+}
+
+export interface TemplateEvent {
+  id: string
+  /** 系统 id（analysis.systems[].id 或组件名） */
+  system: string
+  /** 同轨事件不重叠（默认 = system） */
+  track: string
+  /** 进入 / 变化 / 停留 */
+  kind: string
+  /** L4 组件：caption | headline | sticker | ranking | graphic | broll | sfx | music | person | transition | other */
+  component: string
+  at: TemplateAnchor
+  /** 结束锚点；缺省 = 同轨下一个事件开始，或所在槽位结束 */
+  until?: TemplateAnchor
+  /** 参考片上的文字（L3 按新文案改写） */
+  text?: string
+  style?: { position?: string; sizeTier?: string; color?: string; motion?: string; box?: [number, number, number, number]; stroke?: boolean }
+  /** 服务哪句话 / 什么作用 */
+  serves: string
+  /** 参考片证据（源片时间只作证据） */
+  source?: { atMs?: number; untilMs?: number; evidence?: string[]; word?: string }
+}
+
+export interface Template {
+  schemaVersion: 1
+  kind: 'clone.template'
+  format: { id: string; name: string; def: string }
+  fps: number
+  slots: TemplateSlot[]
+  marks: TemplateMark[]
+  events: TemplateEvent[]
+  transferable: string[]
+  notTransferable: string[]
+  source?: { dir?: string; structure?: string; analysis?: string; timeline?: string; durationMs?: number; language?: string }
+  meta: { from: 'analysis' | 'format'; generator: string; createdAt: string; warnings?: string[] }
+}
+
+export class TemplateError extends Error {
+  constructor(readonly errors: string[]) {
+    super(`模板不能用：${errors.slice(0, 6).join('；')}${errors.length > 6 ? `（另有 ${errors.length - 6} 处）` : ''}`)
+  }
+}
+
+const ID = /^[\w-]{1,40}$/
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const s = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+
+/**
+ * 校验并归一化（手改的 JSON 直接能跑）：缺省字段补默认值、数值夹到合法范围；结构性错误（引用不存在的槽位 / 标记、id 重复）报中文错误。
+ */
+export function validateTemplate(input: unknown): { template: Template; errors: string[]; notes: string[] } {
+  const errors: string[] = []
+  const notes: string[] = []
+  const t: any = typeof input === 'string' ? safeParse(input, errors) : input
+  if (!t || typeof t !== 'object') return { template: t as Template, errors: errors.length ? errors : ['模板不是 JSON 对象'], notes }
+  if (t.schemaVersion !== undefined && t.schemaVersion !== 1) errors.push(`不认识的 schemaVersion：${t.schemaVersion}`)
+
+  const fps = isNum(t.fps) && t.fps > 0 && t.fps <= 120 ? t.fps : DEFAULT_FPS
+  if (t.fps !== undefined && fps !== t.fps) notes.push(`fps 不合法，按 ${DEFAULT_FPS}`)
+
+  const slots: TemplateSlot[] = []
+  if (!Array.isArray(t.slots) || !t.slots.length) errors.push('slots 至少要有一个槽位')
+  for (const [k, x] of (Array.isArray(t.slots) ? t.slots : []).entries()) {
+    const id = s(x?.id, 40)
+    if (!ID.test(id)) { errors.push(`slots[${k}].id「${x?.id ?? ''}」只能用字母、数字、- 和 _`); continue }
+    if (slots.some((y) => y.id === id)) { errors.push(`槽位 id 重复：${id}`); continue }
+    let chars: [number, number] = [0, 0]
+    if (Array.isArray(x.chars) && x.chars.length === 2 && x.chars.every(isNum)) {
+      const lo = Math.max(0, Math.round(Math.min(x.chars[0], x.chars[1])))
+      chars = [lo, Math.max(lo, Math.round(Math.max(x.chars[0], x.chars[1])))]
+    } else if (x.chars !== undefined) errors.push(`槽位 ${id} 的 chars 要写成 [最少, 最多]`)
+    slots.push({
+      id, name: s(x.name, 40) || id, purpose: s(x.purpose), chars,
+      ...(s(x.sourceText, 2000) ? { sourceText: s(x.sourceText, 2000) } : {}),
+      ...(isNum(x.sourceMs) ? { sourceMs: Math.max(0, Math.round(x.sourceMs)) } : {}),
+      estimateMs: isNum(x.estimateMs) ? Math.max(0, Math.round(x.estimateMs)) : estimateMs(chars),
+    })
+  }
+  const slotIds = new Set(slots.map((x) => x.id))
+
+  const marks: TemplateMark[] = []
+  for (const [k, x] of (Array.isArray(t.marks) ? t.marks : []).entries()) {
+    const name = s(x?.name, 40)
+    if (!ID.test(name)) { errors.push(`marks[${k}].name「${x?.name ?? ''}」只能用字母、数字、- 和 _`); continue }
+    if (marks.some((y) => y.name === name)) { errors.push(`标记重名：${name}`); continue }
+    const cue = s(x.cue, 40)
+    if (!slotIds.has(cue)) { errors.push(`标记 ${name} 的槽位「${cue}」不存在`); continue }
+    const ratio = clamp01(isNum(x.ratio) ? x.ratio : 0)
+    const ratioEnd = isNum(x.ratioEnd) ? Math.max(ratio, clamp01(x.ratioEnd)) : undefined
+    marks.push({
+      name, cue, meaning: s(x.meaning), ratio, ...(ratioEnd !== undefined ? { ratioEnd } : {}), required: x.required !== false,
+      ...(x.sourceWord && typeof x.sourceWord === 'object' ? { sourceWord: { id: s(x.sourceWord.id, 40), text: s(x.sourceWord.text, 40), ...(s(x.sourceWord.context, 200) ? { context: s(x.sourceWord.context, 200) } : {}) } } : {}),
+    })
+  }
+  const markNames = new Set(marks.map((x) => x.name))
+
+  const anchor = (a: any, where: string): TemplateAnchor | undefined => {
+    if (!a || typeof a !== 'object') { errors.push(`${where} 缺锚点`); return undefined }
+    const cue = s(a.cue, 40)
+    if (!slotIds.has(cue)) { errors.push(`${where} 的槽位「${a.cue ?? ''}」不存在`); return undefined }
+    let word: TemplateAnchor['word'] = null
+    if (typeof a.word === 'string' && a.word.trim()) {
+      word = a.word.trim()
+      if (!markNames.has(word as string)) { errors.push(`${where} 引用的标记「${word}」不存在`); return undefined }
+    } else if (isNum(a.word)) {
+      if (a.word < 0 || !Number.isInteger(a.word)) { errors.push(`${where} 的 word 序号要是 ≥ 0 的整数`); return undefined }
+      word = a.word
+    } else if (a.word !== undefined && a.word !== null && a.word !== '') { errors.push(`${where} 的 word 只能是标记名、单元序号或 null`); return undefined }
+    const edge: Edge = a.edge === 'end' ? 'end' : 'start'
+    if (a.edge !== undefined && a.edge !== 'start' && a.edge !== 'end') errors.push(`${where} 的 edge 只能是 start / end`)
+    const offsetMs = isNum(a.offsetMs) ? Math.round(a.offsetMs) : 0
+    if (a.offsetMs !== undefined && !isNum(a.offsetMs)) errors.push(`${where} 的 offsetMs 要是数字（毫秒）`)
+    return { cue, word, edge, offsetMs }
+  }
+
+  const events: TemplateEvent[] = []
+  for (const [k, x] of (Array.isArray(t.events) ? t.events : []).entries()) {
+    const id = s(x?.id, 40) || `e${k + 1}`
+    if (!ID.test(id)) { errors.push(`events[${k}].id「${id}」只能用字母、数字、- 和 _`); continue }
+    if (events.some((y) => y.id === id)) { errors.push(`事件 id 重复：${id}`); continue }
+    const at = anchor(x.at, `事件 ${id}.at`)
+    if (!at) continue
+    const until = x.until === undefined || x.until === null ? undefined : anchor(x.until, `事件 ${id}.until`)
+    if (x.until && !until) continue
+    const system = s(x.system, 40) || s(x.component, 40) || 'other'
+    events.push({
+      id, system, track: s(x.track, 40) || system, kind: s(x.kind, 20) || 'enter', component: s(x.component, 40) || 'other',
+      at, ...(until ? { until } : {}),
+      ...(s(x.text, 400) ? { text: s(x.text, 400) } : {}),
+      ...(x.style && typeof x.style === 'object' ? { style: x.style } : {}),
+      serves: s(x.serves),
+      ...(x.source && typeof x.source === 'object' ? { source: x.source } : {}),
+    })
+  }
+
+  const fmt = t.format && typeof t.format === 'object' ? t.format : {}
+  const template: Template = {
+    schemaVersion: 1,
+    kind: 'clone.template',
+    format: { id: s(fmt.id, 40) || 'custom', name: s(fmt.name, 40) || '自定义', def: s(fmt.def) },
+    fps,
+    slots,
+    marks,
+    events,
+    transferable: strList(t.transferable),
+    notTransferable: strList(t.notTransferable),
+    ...(t.source && typeof t.source === 'object' ? { source: t.source } : {}),
+    meta: {
+      from: t.meta?.from === 'format' ? 'format' : 'analysis',
+      generator: s(t.meta?.generator, 40) || 'hand',
+      createdAt: s(t.meta?.createdAt, 40) || new Date(0).toISOString(),
+      ...(Array.isArray(t.meta?.warnings) ? { warnings: strList(t.meta.warnings) } : {}),
+    },
+  }
+  return { template, errors, notes }
+}
+
+/** 校验不过直接抛中文错误 */
+export function loadTemplate(input: unknown): Template {
+  const r = validateTemplate(input)
+  if (r.errors.length) throw new TemplateError(r.errors)
+  return r.template
+}
+
+export const estimateMs = (chars: [number, number]) => Math.round((((chars[0] + chars[1]) / 2) / CHARS_PER_SECOND) * 1000)
+
+/** 给文案（L3）看的放标记清单 */
+export function marksForScript(t: Template): { name: string; cue: string; meaning: string; range: boolean; required: boolean }[] {
+  return t.marks.map((m) => ({ name: m.name, cue: m.cue, meaning: m.meaning, range: m.ratioEnd !== undefined, required: m.required }))
+}
+
+function safeParse(text: string, errors: string[]) {
+  try {
+    return JSON.parse(text)
+  } catch (e: any) {
+    errors.push(`template.json 不是合法 JSON：${String(e?.message ?? e).slice(0, 120)}`)
+    return null
+  }
+}
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
+const strList = (v: unknown) => (Array.isArray(v) ? v.map((x) => s(x, 200)).filter(Boolean) : [])
