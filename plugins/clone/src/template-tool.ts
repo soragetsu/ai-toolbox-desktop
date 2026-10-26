@@ -35,6 +35,22 @@ export interface TemplateResult {
   warnings: string[]
 }
 
+/** clone.template 遇到快速粗读（analysis.meta.depth === 'quick'）的读片结果：不自动重读（重读要审批、可能扣费），给出下一步 */
+export class QuickReadError extends Error {
+  constructor(task: string) {
+    super(`读片结果是快速粗读（depth: quick），只够「看个大概」，不能用来复刻（没有分段细读和画面读字，timeline 往往 0 个事件）。请先用 clone.read 传 taskId: "${task}"、depth: "full"、force: true 完整读片，再跑 clone.template`)
+  }
+}
+
+async function readDepth(dir: string): Promise<string | undefined> {
+  try {
+    const a = JSON.parse(await readFile(join(dir, 'analysis.json'), 'utf8')) as Partial<Analysis>
+    return a?.meta?.depth
+  } catch {
+    return undefined
+  }
+}
+
 const safeId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : '')
 
 function summarize(t: Template, path: string, reused: boolean, warnings: string[]): TemplateResult {
@@ -65,10 +81,14 @@ export async function runTemplate(i: TemplateInput, ctx: PluginContext): Promise
   }
   const dir = id ? join(ctx.dataDir, 'assets', id) : dirIn
   const out = join(dir, TEMPLATE_FILE)
+  // 复刻一律要完整读片：快速粗读不做分段细读 / 读字，timeline 往往一个事件都没有
+  const depth = await readDepth(dir)
+  if (depth === 'quick') throw new QuickReadError(id || basename(dir))
 
   if (existsSync(out) && !i?.force) {
     const r = validateTemplate(await readFile(out, 'utf8'))
     if (r.errors.length) throw new Error(`已有的 ${TEMPLATE_FILE} 校验不过（手改后请按提示修，或传 force: true 重新生成）：${r.errors.slice(0, 6).join('；')}`)
+    if (!r.template.events.length) throw new Error(`已有的 ${TEMPLATE_FILE} 没有任何事件（0 个），出片只会有字幕没有动效：请传 force: true 按完整读片结果重新生成，或在 events 里补上事件`)
     return summarize(r.template, out, true, ['沿用已有的 template.json（可能已手改）；要按读片结果重新生成请传 force: true', ...r.notes])
   }
 

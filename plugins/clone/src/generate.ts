@@ -15,6 +15,13 @@ import type { Analysis, Timeline } from './types'
 
 export const TEMPLATE_GENERATOR = 'clone.template@1'
 
+/** 读片里一个可迁移事件都没有（timeline 0 事件、也没有画面大字 / 贴纸） */
+export class ZeroEventsError extends Error {
+  constructor(depth?: string) {
+    super(`读片结果里没有任何可迁移的事件（timeline 0 个事件，也没有画面大字 / 贴纸），生成的模板会是空的、出片只有字幕没有动效。${depth === 'quick' ? '这次是快速粗读（depth: quick），' : ''}请用 clone.read 传同一个 taskId、depth: "full"、force: true 完整读片后再跑 clone.template；参考片确实没有任何动效时，可以只给 format 用格式库的默认模板起稿`)
+  }
+}
+
 /** analysis.systems[].kind → L4 组件 */
 const COMPONENT_OF: Record<string, string> = {
   caption: 'caption', headline: 'headline', sticker: 'sticker', graphic: 'graphic', broll: 'broll', sfx: 'sfx', music: 'music', person: 'person', other: 'other',
@@ -230,7 +237,8 @@ export function templateFromAnalysis(i: GenerateInput): { template: Template; wa
     })
   }
 
-  if (!events.length) warnings.push('读片没有可迁移的事件（timeline 为空），模板只有槽位和标记')
+  // 0 事件的模板出片只有字幕、没有动效，下游还会照常接受：直接报错，不静默产出空模板
+  if (!events.length) throw new ZeroEventsError(a.meta?.depth)
   if (s.speech?.wordLevel === 'approx') warnings.push('参考片的逐字时间是插值的（approx），锚词可能偏一两个字，请核对标记的参考词')
   if (!words.length) warnings.push('参考片没有逐字转写，事件都只能按槽位比例放（不强制标记）')
 
