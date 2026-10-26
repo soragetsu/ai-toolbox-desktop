@@ -70,7 +70,7 @@
 | `feat/template-fix` | 实测三修续：模板槽位引用别名归一（`cue` / `slot` / `slotId` / `segment`）与带可用槽位、正确字段、最小示例的可行动报错（`plugins/clone/src/template.ts`）；`editor.copywrite` 输出预算按条数 / 时长 / 输入自适应、撞长度上限换更大预算重试一次并给可执行建议（`plugins/editor/src/copywrite.ts`）；同一工具连续 3 次失败且输入没有实质变化时立即结束会话、本步不再重试（`packages/office/src/task-service.ts` 的 `SAME_TOOL_FAILURES_BEFORE_STOP`） | 已合并（#83，含刹车后人设重注入修复），待实测 |
 | `feat/white-bg` | 爆款复刻实测三修：`clone.build` 支持纯色底（`background` / `bg:{color}`，FFmpeg color 源按画布 / 帧率 / 目标时长生成主轨，构建记录用 base 哈希标来源；`plugins/clone/src/build.ts`、`src/index.ts` schema）；`clone.script` 输出预算自适应（按槽位字数与重试放大 maxTokens、长度上限错误换预算重试并给下一步，`plugins/clone/src/script.ts`）；工具连续失败不再当完成（`packages/office/src/task-service.ts` 的连续失败计数、步骤 summary 兜底，`components/assistant/TaskCard.tsx` / `ExecutionRail.tsx` 显示失败原因与「继续」）；`packages/office/src/employees.ts` 剪辑师提示补纯色底 | 已合并（#82），待实测 |
 | `feat/clone-guard` | 爆款复刻防跑偏 + 防重复扣费：`plugins/clone`（`clone.template` 强制完整读解、0 事件报错、内联模板标记与校验提示透出、`at.text` 锚点、同帧 / 1 帧告警、文案与原片近似拒绝、素材回执落盘续取、配音按槽位缓存并按内容隔离、构建快照音频）、`plugins/image/src/video.ts` 回执落盘续取、`packages/office` 付费步骤不自动重试与 director 说明追加（基于 feat/template-fix） | 已合并（#85），待实测 |
-| `fix/paid-stop-persona` | 付费失败停步后重开会话不注入人设：`packages/office/src/task-service.ts` 按 sessionId 清除 `introduced`、`task-service.test.ts` 回归断言 | 已开 PR |
+| `fix/paid-stop-persona` | 付费失败停步后重开会话不注入人设：`packages/office/src/task-service.ts` 按 sessionId 清除 `introduced`、`task-service.test.ts` 回归断言 | 已合并（#86） |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
