@@ -2,12 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import clsx from 'clsx'
 import { ChevronDown, Cpu, FolderOpen, ImagePlus, Images, Loader2, RefreshCw, Sparkles, Trash2, Wand2, X } from 'lucide-react'
-import { Button, Card, Chip, EmptyState, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
+import { Button, Chip, Disclosure, EmptyState, IconButton, Notice, inputCls } from '../components/ui'
+import { ParamPanel, ResultPane, ToolPage } from '../components/ui/ToolPage'
+import { videoHandoff } from '../lib/handoff'
 import { DropZone, errMsg, Field, mediaUrl, ProgressBar, Segmented, useTaskProgress, VideoModal } from '../components/media'
 import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 import { AssetPreview, type PreviewItem } from '../components/AssetPreview'
 import { AssetFilterTabs, AssetGrid, AssetPicker, countLabel, filterAssets, useAssetFilter, useAssetLibrary } from '../components/AssetLibrary'
-import { Segmented as InlineSegmented } from '../components/ui'
 import { takeHashParam, useNav } from '../lib/nav'
 import type { GrsaiVideoMode } from '@toolbox/plugin-image/src/grsai-models'
 
@@ -50,6 +51,7 @@ export function VideoPage() {
   const { assets, refresh } = useAssetLibrary()
   const [filter, setFilter] = useAssetFilter('video', 'all')
   const [view, setView] = useState<'records' | 'library'>(() => (results.length ? 'records' : 'library'))
+  const [moreOpen, setMoreOpen] = useState(false)
   const [picking, setPicking] = useState<'first' | 'ref' | null>(null)
   const [libPreview, setLibPreview] = useState<number | null>(null)
   const [progress, setProgress] = useTaskProgress(TASK)
@@ -112,11 +114,20 @@ export function VideoPage() {
   const frames = cur ? Math.min(60, Math.max(1, Math.round((seconds * cur.fps - 1) / 4))) * 4 + 1 : 0
 
   return (
-    <Stagger>
-      <PageHeader title="AI 生视频" desc="文生视频 / 图生视频，默认使用 grsai 云端模型（Agnes Video / MiniMax H3），无需显卡，按条扣积分"
-        actions={<Chip tone="accent" round>{grsai ? <><Wand2 size={11} />grsai 云端模型</> : <><Cpu size={11} />本地 ComfyUI</>}</Chip>} />
-      <div className="grid grid-cols-[380px_minmax(0,1fr)] items-start gap-4">
-        <Card hover={false} className="space-y-5">
+    <>
+    <ToolPage title="AI 生视频" leftWidth={380} handoff={videoHandoff({ prompt, ratio, seconds, mode: MODE_LABEL[vmode] })}
+      desc="文生视频 / 图生视频，默认使用 grsai 云端模型（Agnes Video / MiniMax H3），无需显卡，按条扣积分"
+      badge={<span className="flex items-center gap-1.5">{grsai ? <><Wand2 size={13} strokeWidth={1.6} />grsai 云端模型</> : <><Cpu size={13} strokeWidth={1.6} />本地 ComfyUI</>}</span>}
+      left={
+      <ParamPanel footer={<>
+          {grsai && <GrsaiHint s={grsaiSettings} />}
+          <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
+          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy || needImage} title={needImage ? (vmode === 'first' ? '请先选择首帧图片' : '请至少添加一张参考图') : undefined} onClick={run}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}{busy ? '生成中…' : '生成视频'}
+            {!busy && <span className="font-normal opacity-60">· {grsai ? (own ? '自己的 grsai Key · 不扣积分' : 'grsai · 按条扣积分') : '本地显卡 · 不扣积分'}</span>}
+          </Button>
+          {err && <Notice tone="error"><span className="select-text whitespace-pre-wrap break-all">{err.slice(0, 500)}</span></Notice>}
+      </>}>
           <Field label="画面描述" hint={<Chip tone={vmode === 't2v' ? 'mid' : 'accent'}>{MODE_LABEL[vmode]}</Chip>}>
             <textarea rows={5} className={clsx(inputCls, '!h-auto resize-none !rounded-2xl leading-relaxed')} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="描述主体、动作、运镜、光线…" />
             <div className="mt-2 flex flex-wrap gap-1.5">
@@ -159,7 +170,9 @@ export function VideoPage() {
               {refs.length < maxRefs && <PickTiles multiple compact={refs.length > 0} onFiles={addRefs} onLibrary={() => setPicking('ref')} />}
             </Field>
           )}
-
+          <Field label="比例"><Segmented value={ratio} onChange={setRatio} options={ratios.map((r) => ({ value: r, label: r }))} /></Field>
+          <Field label="时长" hint={`${seconds} 秒`}><Segmented value={String(seconds)} onChange={(v) => setSeconds(+v)} options={secondsOpts.map((s) => ({ value: String(s), label: `${s}s` }))} /></Field>
+          <Disclosure open={moreOpen} onToggle={() => setMoreOpen((v) => !v)} title="更多参数" extra={<span className="text-faint">模型 / 分辨率 / 本地 ComfyUI</span>} bodyClassName="space-y-5">
           {grsai && gModels.length > 0 && (
             <Field label="模型" hint={own ? '自己的 grsai Key · 不扣积分' : '按条扣积分'}>
               <div className="space-y-1.5">
@@ -167,9 +180,6 @@ export function VideoPage() {
               </div>
             </Field>
           )}
-
-          <Field label="比例"><Segmented value={ratio} onChange={setRatio} options={ratios.map((r) => ({ value: r, label: r }))} /></Field>
-          <Field label="时长" hint={`${seconds} 秒`}><Segmented value={String(seconds)} onChange={(v) => setSeconds(+v)} options={secondsOpts.map((s) => ({ value: String(s), label: `${s}s` }))} /></Field>
           {grsai && gcur && <Field label="分辨率"><Segmented value={resolution || gcur.defaultResolution} onChange={setResolution} options={gcur.resolutions.map((r) => ({ value: r, label: r }))} /></Field>}
 
           <div className="rounded-2xl bg-fill">
@@ -195,33 +205,17 @@ export function VideoPage() {
               )}
             </AnimatePresence>
           </div>
-
-          {grsai && <GrsaiHint s={grsaiSettings} />}
-          <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
-          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy || needImage} title={needImage ? (vmode === 'first' ? '请先选择首帧图片' : '请至少添加一张参考图') : undefined} onClick={run}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}{busy ? '生成中…' : '生成视频'}
-            {!busy && <span className="font-normal opacity-60">· {grsai ? (own ? '自己的 grsai Key · 不扣积分' : 'grsai · 按条扣积分') : '本地显卡 · 不扣积分'}</span>}
-          </Button>
-          {err && <Notice tone="error"><span className="select-text whitespace-pre-wrap break-all">{err.slice(0, 500)}</span></Notice>}
-        </Card>
-
-        <Card hover={false} className="min-w-0 !p-4">
-          <div className="mb-3 flex items-center gap-2 px-1.5">
-            <Sparkles size={14} className="text-accent" />
-            <span className="text-[15px] font-semibold tracking-tight">
-              {view === 'library' ? <>素材库 <span className="font-normal text-sub">{countLabel(shown.length, filter)}</span></> : <>生成记录 <span className="font-normal text-sub">{results.length} 个</span></>}
-            </span>
-            <div className="ml-auto flex items-center gap-2">
-              {view === 'library' ? <><AssetFilterTabs value={filter} onChange={setFilter} /><IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton></>
-                : results.length > 0 && <Button variant="quiet" size="sm" onClick={() => setResults(() => [])}>清空记录</Button>}
-              <InlineSegmented inline value={view} onChange={setView} options={[{ value: 'records', label: '生成记录' }, { value: 'library', label: '素材库' }]} />
-            </div>
-          </div>
+          </Disclosure>
+      </ParamPanel>}
+      right={
+      <ResultPane tab={view} onTab={setView} tabs={[{ value: 'records', label: <>生成记录 <span className="font-normal text-[var(--ink-3)]">{results.length || ''}</span></> }, { value: 'library', label: <>素材库 <span className="font-normal text-[var(--ink-3)]">{countLabel(shown.length, filter)}</span></> }]}
+        actions={view === 'library' ? <><AssetFilterTabs value={filter} onChange={setFilter} /><IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton></>
+          : results.length > 0 ? <Button variant="quiet" size="sm" onClick={() => setResults(() => [])}>清空记录</Button> : undefined}>
           {view === 'library' ? (
             <AssetGrid items={shown} onOpen={setLibPreview} onToVideo={(a) => toSlot(a.path)} toVideoLabel={slotLabel}
-              empty={<EmptyState className="h-[520px]" size="page" title={filter === 'video' ? '还没有视频' : '还没有作品，给仓仓一个任务试试'} desc="生图和生视频的结果都会自动保存到这里" action={filter === 'video' ? undefined : <button type="button" onClick={() => go('home')} className="h-9 rounded-[var(--r-sm)] bg-[var(--ink)] px-4 text-[14px] font-medium text-[var(--bg-app)]">去首页</button>} />} />
+              empty={<EmptyState className="min-h-[360px]" size="page" title={filter === 'video' ? '还没有视频' : '还没有作品，给仓仓一个任务试试'} desc="生图和生视频的结果都会自动保存到这里" action={filter === 'video' ? undefined : <button type="button" onClick={() => go('home')} className="h-9 rounded-[var(--r-sm)] bg-[var(--ink)] px-4 text-[14px] font-medium text-[var(--bg-app)]">去首页</button>} />} />
           ) : results.length === 0 && !busy ? (
-            <EmptyState className="h-[520px]" size="page" title="写好描述，点生成" desc="默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟" />
+            <EmptyState className="min-h-[360px]" size="page" title="写好描述，点生成" desc="默认使用 grsai 云端模型，无需显卡；视频生成通常需要几分钟" />
           ) : (
             <>
               <div className="grid grid-cols-3 gap-3 2xl:grid-cols-4">
@@ -253,13 +247,12 @@ export function VideoPage() {
               </div>
             </>
           )}
-        </Card>
-      </div>
+      </ResultPane>} />
       <AnimatePresence>{preview && <VideoModal src={preview} onClose={() => setPreview(null)} />}</AnimatePresence>
       <AssetPreview items={shown as PreviewItem[]} index={libPreview} onClose={() => setLibPreview(null)} onIndex={setLibPreview} onToVideo={(a) => toSlot(a.path)} toVideoLabel={slotLabel} />
       <AssetPicker open={!!picking} assets={assets} title={picking === 'ref' ? '从素材库选择参考图' : '从素材库选择首帧'} onClose={() => setPicking(null)}
         onPick={(a) => { if (picking === 'ref') addRefs([a.path]); else setImage(a.path); setPicking(null) }} />
-    </Stagger>
+    </>
   )
 }
 
