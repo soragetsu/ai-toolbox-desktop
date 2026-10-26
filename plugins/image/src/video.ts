@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { defineTool, quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import type { ComfyClient } from './comfy'
 import { cloudWithHint, downloadResults, pollStatus, toDataUrl, writeMeta } from './grsai'
 import { GrsaiError, grsaiDirectOf, grsaiVideoBody, localTaskId, mapState } from './grsai-direct'
+import { clearReceipt, readReceipt, resumable, submitWithReceipt, writeReceipt } from './receipt'
 import { DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_VIDEO_MODELS, isGrsaiVideoModel, type GrsaiVideoMode } from './grsai-models'
 import { buildWanWorkflow, checkWorkflowLinks, resolveVideoParams, VIDEO_MODELS, type VideoModelId, type VideoModelPreset, type VideoRatio } from './video-workflows'
 
@@ -71,53 +73,93 @@ export interface CloudVideoStatus {
   error?: string
 }
 
+export interface CloudCallOptions {
+  /**
+   * 付费回执路径（如 clone 的 assets/cache/<hash>.pending.json）：提交成功立刻写远端任务 id，重跑时按回执续取、不重复提交；
+   * 提交结果不明时不自动重提（见 receipt.ts）。不给就是原来的一次性提交。
+   */
+  receipt?: string
+}
+
 /**
  * 云端生视频：submit → status 轮询 → 下载到 dataDir/assets/<任务ID>/video.mp4 + meta.json。
  * 默认经 server 中转（/v1/video/*）；设置里选了自己的 grsai Key 时直连 grsai（不扣积分）。
  */
-export async function generateViaCloud(i: VideoGenerateInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 3000) {
+export async function generateViaCloud(i: VideoGenerateInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 3000, opts: CloudCallOptions = {}) {
   const model = i.cloudModel ?? (isGrsaiVideoModel(i.model) ? i.model : DEFAULT_GRSAI_VIDEO_MODEL)
   const body: CloudVideoSubmit = { prompt: i.prompt, negative: i.negative, seconds: i.seconds ?? 5, ratio: i.ratio ?? '16:9', model, resolution: i.resolution, seed: i.seed, ...(i.mode ? { mode: i.mode } : {}) }
   const direct = grsaiDirectOf(ctx)
-  const max = GRSAI_VIDEO_MODELS.find((m) => m.id === model)?.maxImages ?? 9
-  if (i.mode !== 't2v') {
-    if (i.image) body.image = await toDataUrl(i.image)
-    if (i.mode !== 'first' && i.images?.length) body.images = await Promise.all(i.images.slice(0, max - (i.image ? 1 : 0)).map(toDataUrl))
+  const channel = direct ? 'own-key' as const : 'cloud' as const
+  const receiptPath = opts.receipt
+  const prior = receiptPath ? resumable(receiptPath, await readReceipt(receiptPath), 'video') : undefined
+  if (prior?.state === 'collected' && prior.files?.[0] && existsSync(prior.files[0])) {
+    onProgress(1, '按回执取回已下载的视频')
+    return { file: prior.files[0], meta: { model: prior.model ?? model, seconds: prior.seconds ?? body.seconds, resolution: prior.resolution ?? i.resolution, taskId: prior.taskId!, provider: 'grsai', resumed: true } as Record<string, any> }
   }
   let sub: { taskId: string; model?: string; seconds?: number; resolution?: string }
   let get: () => Promise<CloudVideoStatus>
-  if (direct) {
-    const v = grsaiVideoBody(body)
-    const t = await direct.submit(v.body)
-    const m = mapState(t)
-    if (m.status === 'failed') throw new GrsaiError(`grsai 拒绝生成：${m.error}`)
-    if (!t.id) throw new Error('grsai 未返回任务 ID')
-    sub = { taskId: localTaskId('grsai'), model: v.model, seconds: v.seconds, resolution: v.resolution }
-    get = async () => {
-      const r = mapState(await direct.result(t.id))
-      return { status: r.status, progress: r.progress, videoUrl: r.urls[0], error: r.error }
-    }
+  const directGet = (client: NonNullable<typeof direct>, id: string) => async (): Promise<CloudVideoStatus> => {
+    const r = mapState(await client.result(id))
+    return { status: r.status, progress: r.progress, videoUrl: r.urls[0], error: r.error }
+  }
+  if (prior) {
+    // 有回执：续轮询，不再提交（不重复扣费）
+    if (prior.channel !== channel) throw new Error(`回执 ${receiptPath} 是用${prior.channel === 'own-key' ? '自己的 grsai Key' : '官方云端'}提交的，现在设置是${direct ? '自己的 grsai Key' : '官方云端'}：请切回原来的通道续取，避免重复扣费`)
+    sub = { taskId: prior.taskId!, model: prior.model, seconds: prior.seconds, resolution: prior.resolution }
+    get = direct ? directGet(direct, prior.remoteIds?.[0] ?? '') : async () => (await ctx.cloud('/v1/video/status', { taskId: sub.taskId })) as CloudVideoStatus
+    onProgress(0.02, '按回执续取上次已提交的任务（不重新提交）…')
   } else {
-    sub = (await cloudWithHint(ctx.cloud('/v1/video/submit', body))) as typeof sub
-    get = async () => (await ctx.cloud('/v1/video/status', { taskId: sub.taskId })) as CloudVideoStatus
+    if (i.mode !== 't2v') {
+      const max = GRSAI_VIDEO_MODELS.find((m) => m.id === model)?.maxImages ?? 9
+      if (i.image) body.image = await toDataUrl(i.image)
+      if (i.mode !== 'first' && i.images?.length) body.images = await Promise.all(i.images.slice(0, max - (i.image ? 1 : 0)).map(toDataUrl))
+    }
+    if (direct) {
+      const v = grsaiVideoBody(body)
+      const { value: t } = await submitWithReceipt(receiptPath, { media: 'video', channel }, async () => {
+        const t = await direct.submit(v.body)
+        const m = mapState(t)
+        if (m.status === 'failed') throw new GrsaiError(`grsai 拒绝生成：${m.error}`)
+        if (!t.id) throw new Error('grsai 未返回任务 ID')
+        return { t, local: localTaskId('grsai') }
+      }, ({ t, local }) => ({ taskId: local, remoteIds: [t.id], model: v.model, seconds: v.seconds, resolution: v.resolution }))
+      sub = { taskId: t.local, model: v.model, seconds: v.seconds, resolution: v.resolution }
+      get = directGet(direct, t.t.id)
+    } else {
+      const { value } = await submitWithReceipt(receiptPath, { media: 'video', channel }, async () => (await cloudWithHint(ctx.cloud('/v1/video/submit', body))) as typeof sub,
+        (s) => ({ taskId: s?.taskId, model: s?.model ?? model, seconds: s?.seconds, resolution: s?.resolution }))
+      sub = value
+      get = async () => (await ctx.cloud('/v1/video/status', { taskId: sub.taskId })) as CloudVideoStatus
+    }
   }
   const taskId = sub?.taskId
   if (!taskId) throw new Error('云端未返回任务 ID')
   const s = await pollStatus<CloudVideoStatus>(get, (st, ms) => {
     onProgress(Math.min(0.95, Math.max(st.progress ?? 0, 0.9 * (1 - Math.exp(-ms / 180_000)))), st.status === 'queued' ? '云端排队中…' : direct ? 'grsai 生成中…' : '云端生成中…')
-  }, { pollMs, timeoutMs: 40 * 60_000 })
-  if (s.status === 'failed') throw new Error(`${direct ? 'grsai 生成失败' : '云端生成失败'}：${s.error ?? '未知原因'}`)
+  }, { pollMs, timeoutMs: 40 * 60_000 }).catch((e) => {
+    throw receiptPath ? new Error(`${String(e?.message ?? e)}；任务已提交，回执在 ${receiptPath}，重跑会按回执续取、不会重新提交`) : e
+  })
+  if (s.status === 'failed') {
+    // 远端明确失败：这张回执已结清（再生成是一次新的付费提交，交给老板决定）
+    if (receiptPath) await clearReceipt(receiptPath)
+    throw new Error(`${direct ? 'grsai 生成失败' : '云端生成失败'}：${s.error ?? '未知原因'}`)
+  }
   if (!s.videoUrl) throw new Error('云端未返回视频地址')
   onProgress(0.97, '下载视频…')
   const dir = join(ctx.dataDir, 'assets', taskId)
   const [file] = await downloadResults([s.videoUrl], dir, 'video', '.mp4')
   const meta = {
-    kind: 'video', prompt: i.prompt, negative: i.negative, mode: body.image || body.images ? 'i2v' : 't2v', refMode: i.mode, image: body.image ? i.image : undefined,
+    kind: 'video', prompt: i.prompt, negative: i.negative, mode: (prior ? i.mode !== 't2v' && (i.image || i.images?.length) : body.image || body.images) ? 'i2v' : 't2v', refMode: i.mode, image: (prior ? i.mode !== 't2v' && i.image : body.image) ? i.image : undefined,
     images: body.images ? i.images?.slice(0, body.images.length) : undefined, ratio: body.ratio,
     seconds: sub.seconds ?? body.seconds, resolution: sub.resolution ?? i.resolution, model: sub.model ?? model, seed: i.seed, provider: 'grsai', taskId,
     ...(direct ? { channel: 'own-key' } : {}),
+    ...(prior ? { resumed: true } : {}),
   }
   await writeMeta(dir, meta)
+  if (receiptPath) {
+    const r = (await readReceipt(receiptPath)) ?? prior
+    if (r) await writeReceipt(receiptPath, { ...r, state: 'collected', files: [file] })
+  }
   return { file, meta }
 }
 

@@ -1,0 +1,124 @@
+{
+  "schemaVersion": 1,
+  "sections": [
+    {
+      "id": "t1",
+      "startMs": 0,
+      "endMs": 5080,
+      "phase": "反问开场（设问钩子）",
+      "words": [
+        "w1",
+        "w25"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-01"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t2",
+      "startMs": 5080,
+      "endMs": 8330,
+      "phase": "反转结论（抛出「陷阱」）",
+      "words": [
+        "w26",
+        "w44"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-01"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t3",
+      "startMs": 8330,
+      "endMs": 15230,
+      "phase": "原理一：色素调色盘",
+      "words": [
+        "w45",
+        "w75"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-01"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t4",
+      "startMs": 15230,
+      "endMs": 19760,
+      "phase": "原理二：土壤酸碱变色",
+      "words": [
+        "w76",
+        "w99"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-02"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t5",
+      "startMs": 19880,
+      "endMs": 28960,
+      "phase": "原理三：香气=空中电台",
+      "words": [
+        "w100",
+        "w150"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-03"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t6",
+      "startMs": 29040,
+      "endMs": 33470,
+      "phase": "互利结论：顺手完成繁衍",
+      "words": [
+        "w151",
+        "w176"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-04"
+      ],
+      "openQuestions": []
+    },
+    {
+      "id": "t7",
+      "startMs": 33600,
+      "endMs": 38220,
+      "phase": "收尾升华 + 行动号召",
+      "words": [
+        "w177",
+        "w206"
+      ],
+      "events": [],
+      "onScreenText": [],
+      "shots": [],
+      "pages": [
+        "p-overview-04"
+      ],
+      "openQuestions": []
+    }
+  ]
+}

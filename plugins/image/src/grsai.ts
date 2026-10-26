@@ -1,8 +1,10 @@
+import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import { DEFAULT_GRSAI_IMAGE_MODEL, ratioOf, type GrsaiImageSize } from './grsai-models'
 import { GRSAI_SETTINGS_HINT, GrsaiError, grsaiDirectOf, grsaiImageBody, localTaskId, mapState, type GrsaiDirectClient } from './grsai-direct'
+import { clearReceipt, readReceipt, resumable, submitWithReceipt, writeReceipt } from './receipt'
 
 /**
  * grsai 通道（AI 生图 / 生视频默认）：默认经 server 中转（鉴权 + 扣积分，Key 只在 server）；
@@ -100,33 +102,57 @@ export async function cloudWithHint<T>(p: Promise<T>): Promise<T> {
   }
 }
 
-/** grsai 生图：提交 → 轮询 → 下载到 dataDir/assets/<任务ID>/ + meta.json，返回本地图片路径 */
-export async function generateImagesViaGrsai(input: GrsaiImageInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 2000) {
+/**
+ * grsai 生图：提交 → 轮询 → 下载到 dataDir/assets/<任务ID>/ + meta.json，返回本地图片路径。
+ * opts.receipt：付费回执路径，提交成功立刻写任务 id，重跑按回执续取、不重复提交（见 receipt.ts）。
+ */
+export async function generateImagesViaGrsai(input: GrsaiImageInput, ctx: PluginContext, onProgress: (p: number, note?: string) => void, pollMs = 2000, opts: { receipt?: string } = {}) {
   const model = input.model || DEFAULT_GRSAI_IMAGE_MODEL
   const ratio = input.ratio || ratioOf(input.width, input.height)
   const count = Math.max(1, Math.min(8, Math.round(input.count ?? 1)))
   const direct = grsaiDirectOf(ctx)
-  onProgress(0, '提交任务')
-  const images = await Promise.all((input.images ?? []).filter(Boolean).map(toDataUrl))
-  const req = { prompt: input.prompt, negative: input.negative, model, ratio, size: input.size, images: images.length ? images : undefined, count }
+  const channel = direct ? 'own-key' as const : 'cloud' as const
+  const receiptPath = opts.receipt
+  const prior = receiptPath ? resumable(receiptPath, await readReceipt(receiptPath), 'image') : undefined
+  if (prior?.state === 'collected' && prior.files?.length && prior.files.every((f) => existsSync(f))) {
+    onProgress(1, '按回执取回已下载的图片')
+    return { images: prior.files, taskId: prior.taskId!, model: prior.model ?? model }
+  }
+  onProgress(0, prior ? '按回执续取上次已提交的任务（不重新提交）' : '提交任务')
   let taskId: string
   let get: () => Promise<GrsaiImageStatus>
-  if (direct) {
-    const sub = await submitImagesDirect(direct, req, count)
-    taskId = sub.taskId
-    get = sub.status
+  if (prior) {
+    if (prior.channel !== channel) throw new Error(`回执 ${receiptPath} 是用${prior.channel === 'own-key' ? '自己的 grsai Key' : '官方云端'}提交的，现在设置是${direct ? '自己的 grsai Key' : '官方云端'}：请切回原来的通道续取，避免重复扣费`)
+    taskId = prior.taskId!
+    get = direct
+      ? directImageStatus(direct, (prior.remoteIds ?? []).map((id) => ({ id, done: false, urls: [] })))
+      : async () => (await ctx.cloud('/v1/grsai/image/status', { taskId })) as GrsaiImageStatus
   } else {
-    const sub = (await cloudWithHint(ctx.cloud('/v1/grsai/image/submit', req))) as { taskId: string; count: number }
-    if (!sub?.taskId) throw new Error('云端未返回任务 ID')
-    taskId = sub.taskId
-    get = async () => (await ctx.cloud('/v1/grsai/image/status', { taskId })) as GrsaiImageStatus
+    const images = await Promise.all((input.images ?? []).filter(Boolean).map(toDataUrl))
+    const req = { prompt: input.prompt, negative: input.negative, model, ratio, size: input.size, images: images.length ? images : undefined, count }
+    if (direct) {
+      const { value: sub } = await submitWithReceipt(receiptPath, { media: 'image', channel }, () => submitImagesDirect(direct, req, count), (sub) => ({ taskId: sub.taskId, remoteIds: sub.ids, model }))
+      taskId = sub.taskId
+      get = sub.status
+    } else {
+      const { value: sub } = await submitWithReceipt(receiptPath, { media: 'image', channel }, async () => (await cloudWithHint(ctx.cloud('/v1/grsai/image/submit', req))) as { taskId: string; count: number },
+        (sub) => ({ taskId: sub?.taskId, model }))
+      if (!sub?.taskId) throw new Error('云端未返回任务 ID')
+      taskId = sub.taskId
+      get = async () => (await ctx.cloud('/v1/grsai/image/status', { taskId })) as GrsaiImageStatus
+    }
   }
   const s = await pollStatus<GrsaiImageStatus>(get, (st, ms) => {
     // grsai 有进度时用它，否则按时间估算（单张约 10~40 秒）
     const est = 0.9 * (1 - Math.exp(-ms / 25_000))
     onProgress(Math.min(0.95, 0.03 + 0.92 * Math.max(st.progress ?? 0, est)), st.total > 1 ? `生成中 ${st.done}/${st.total}` : '生成中')
-  }, { pollMs, timeoutMs: 15 * 60_000 })
-  if (s.status === 'failed') throw new Error(`grsai 生图失败：${s.error ?? '未知原因'}`)
+  }, { pollMs, timeoutMs: 15 * 60_000 }).catch((e) => {
+    throw receiptPath ? new Error(`${String(e?.message ?? e)}；任务已提交，回执在 ${receiptPath}，重跑会按回执续取、不会重新提交`) : e
+  })
+  if (s.status === 'failed') {
+    if (receiptPath) await clearReceipt(receiptPath)
+    throw new Error(`grsai 生图失败：${s.error ?? '未知原因'}`)
+  }
   onProgress(0.97, '下载结果')
   const dir = join(ctx.dataDir, 'assets', taskId)
   const files = await downloadResults(s.urls, dir, 'image', '.png')
@@ -135,16 +161,23 @@ export async function generateImagesViaGrsai(input: GrsaiImageInput, ctx: Plugin
     seed: input.seed, model, mode: 'grsai', provider: 'grsai', taskId, refImages: input.images?.length ? input.images : undefined,
     ...(direct ? { channel: 'own-key' } : {}),
     ...(s.error ? { partialError: s.error } : {}),
+    ...(prior ? { resumed: true } : {}),
   })
+  if (receiptPath) {
+    const r = (await readReceipt(receiptPath)) ?? prior
+    if (r) await writeReceipt(receiptPath, { ...r, state: 'collected', files })
+  }
   onProgress(1, '完成')
   return { images: files, taskId, model }
 }
+
+type DirectSub = { id: string; done: boolean; ok?: boolean; urls: string[]; progress?: number; error?: string }
 
 /** 直连：每张图一个 grsai 任务（与 server 中转一致），聚合成一个本地任务；部分提交失败时继续，全部失败才报错 */
 async function submitImagesDirect(client: GrsaiDirectClient, req: Parameters<typeof grsaiImageBody>[0], count: number) {
   const body = grsaiImageBody(req)
   const settled = await Promise.allSettled(Array.from({ length: count }, () => client.submit(body)))
-  const subs: { id: string; done: boolean; ok?: boolean; urls: string[]; progress?: number; error?: string }[] = []
+  const subs: DirectSub[] = []
   let lastErr: unknown
   for (const r of settled) {
     if (r.status === 'rejected') { lastErr = r.reason; continue }
@@ -154,7 +187,11 @@ async function submitImagesDirect(client: GrsaiDirectClient, req: Parameters<typ
   }
   if (!subs.length) throw lastErr instanceof Error ? lastErr : new Error('grsai 提交失败')
   const submitErr = subs.length < count && lastErr ? String((lastErr as any)?.message ?? lastErr) : undefined
-  const status = async (): Promise<GrsaiImageStatus> => {
+  return { taskId: localTaskId('gi'), ids: subs.map((x) => x.id), status: directImageStatus(client, subs, submitErr) }
+}
+
+function directImageStatus(client: GrsaiDirectClient, subs: DirectSub[], submitErr?: string) {
+  return async (): Promise<GrsaiImageStatus> => {
     await Promise.all(subs.filter((x) => !x.done).map(async (x) => {
       const m = mapState(await client.result(x.id))
       x.progress = m.progress
@@ -168,5 +205,4 @@ async function submitImagesDirect(client: GrsaiDirectClient, req: Parameters<typ
     const error = subs.find((x) => x.error)?.error ?? submitErr
     return urls.length ? { status: 'succeeded', progress: 1, urls, error, done: total, total } : { status: 'failed', error: error ?? '生成失败', urls: [], done: total, total }
   }
-  return { taskId: localTaskId('gi'), status }
 }
