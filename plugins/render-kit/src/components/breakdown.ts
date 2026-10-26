@@ -135,6 +135,12 @@ export function cardSlots(n: number, stage: Stage, cardHeight: number): { slots:
   return { slots, w, hgt }
 }
 
+/** 卡片文字字号：不超过设定值，且保证最长的字一行放得下、序号 + 文字放得进卡片高度（横屏 5 张两行时卡片很扁） */
+export function cardFontSize(parts: string[], w: number, hgt: number, base: number, u: number): number {
+  const longest = Math.max(2, ...parts.map((t) => [...t].length))
+  return Math.min(base, (w - 40 * u) / longest, hgt / 2.2)
+}
+
 function renderFrame(p: BreakdownParams, _tMs: number, ctx: FrameCtx): VNode | null {
   const { frame: f, startFrame: s, endFrame: e, stage } = ctx
   const u = stage.u
@@ -161,6 +167,7 @@ function renderFrame(p: BreakdownParams, _tMs: number, ctx: FrameCtx): VNode | n
 
   // 卡片：飞出（出弧线 + 回弹） → 停留 → 收拢（进弧线 + 缩小淡出）
   const { slots, w, hgt } = cardSlots(n, stage, p.cardHeight)
+  const fs = cardFontSize(p.parts, w, hgt, p.fontSize * u, u)
   p.parts.forEach((label, i) => {
     const fk = progress(t, sch.fly[i][0], sch.fly[i][1])
     if (fk <= 0) return
@@ -186,8 +193,8 @@ function renderFrame(p: BreakdownParams, _tMs: number, ctx: FrameCtx): VNode | n
       position: 'absolute', left: px(pos[0] - w / 2), top: px(pos[1] - hgt / 2), width: px(w), height: px(hgt), opacity: num(opacity), transform: `scale(${num(Math.max(0, scale))})`,
       background: p.card, border: `${px(4 * u)} solid ${p.accent}`, borderRadius: px(28 * u), display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: px(8 * u),
     }, [
-      h('div', { fontSize: px(p.fontSize * 0.5 * u), lineHeight: 1 }, h('span', textPaint({ color: p.accent }, u), `0${i + 1}`)),
-      h('div', { fontSize: px(p.fontSize * u), lineHeight: 1.15, whiteSpace: 'nowrap' }, h('span', textPaint({ color: p.color, stroke: 4, strokeColor: '#111111' }, u), label)),
+      h('div', { fontSize: px(fs * 0.5), lineHeight: 1 }, h('span', textPaint({ color: p.accent }, u), `0${i + 1}`)),
+      h('div', { fontSize: px(fs), lineHeight: 1.15, whiteSpace: 'nowrap' }, h('span', textPaint({ color: p.color, stroke: 4, strokeColor: '#111111' }, u), label)),
     ]))
   })
 

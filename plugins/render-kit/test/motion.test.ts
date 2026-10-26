@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import {
-  COMPONENTS, back, bezier, bezierPath, breakdownSchedule, cardSlots, expo, frameHtml, frameTable, linkPoints, makeStage, out5, pageHtml, planLayer, settle,
+  COMPONENTS, back, bezier, bezierPath, breakdownSchedule, cardFontSize, cardSlots, expo, frameHtml, frameTable, labelFontSize, linkPoints, makeStage, out5, pageHtml, planLayer, settle,
   smooth5, spring, stepsSchedule, strokeDash, toHtml, vis, type FrameCtx,
 } from '../src/index'
 import { makeTimeline } from './fixture'
@@ -175,4 +175,43 @@ test('截图页：脚本能编译，图片解码带「只等可见图、失败�
   assert.match(script, /图片解码重试失败/)
   assert.match(script, /painted/)
   assert.ok(readFileSync(join(import.meta.dirname, '..', 'THIRD-PARTY-NOTICES.md'), 'utf8').includes('Copyright (c) 2026 阿杜Next'))
+})
+
+// ---------- 真渲染（Chromium 截图）后发现的版式问题的回归 ----------
+
+test('拆解图：卡片文字字号随卡片宽高收缩，最长的字一行放得下、序号 + 文字放得进卡高', () => {
+  const land = makeStage(1920, 1080, 30, 200)
+  const cases: [string, ReturnType<typeof makeStage>, string[]][] = [
+    ['竖屏 3 张 6 字', stage, ['教师模型加', '学生模型加', '软标签加强']],
+    ['横屏 5 张两行', land, ['教师模型', '学生模型', '软标签', '温度参数', '损失函数']],
+  ]
+  for (const [name, st, parts] of cases) {
+    const { w, hgt } = cardSlots(parts.length, st, 230)
+    const fs = cardFontSize(parts, w, hgt, 54 * st.u, st.u)
+    assert.ok(fs * Math.max(...parts.map((t) => [...t].length)) <= w, `${name}：一行放不下`)
+    assert.ok(fs * (0.5 + 1.15) + 8 * st.u <= hgt, `${name}：卡片高度放不下 ${fs} / ${hgt}`)
+  }
+  // 默认的 3 张 4 字竖屏卡片不受影响
+  const { w, hgt } = cardSlots(3, stage, 230)
+  assert.equal(cardFontSize(['大模型', '教小模型', '更快更省'], w, hgt, 54, 1), 54)
+})
+
+test('流程图：横排标签字号缩到一行放得下（不低于 6 成）；竖排不变；多行时 text-wrap: balance', () => {
+  const land = makeStage(1920, 1080, 30, 210)
+  const mk = (steps: string[], st: typeof land) => COMPONENTS.steps.normalize({ steps, done: '好' }, st, [0, 210]).params
+  const pc = mk(['写文案', '生成画面', 'AI配音', '一键剪辑'], stage)
+  assert.equal(labelFontSize(pc, { column: true, r: 48, centers: [], labels: [] }, stage), 56)
+  const lay = (p: ReturnType<typeof mk>, st: typeof land) => {
+    const n = p.steps.length
+    const aw = p.area.width * st.width
+    return { column: false, r: 48, centers: [], labels: Array.from({ length: n }, () => ({ x: 0, y: 0, w: aw / n, align: 'center' as const })) }
+  }
+  const four = mk(['写文案', '生成画面', 'AI配音', '一键剪辑'], land)
+  const f4 = labelFontSize(four, lay(four, land), land)
+  assert.ok(f4 * 4 <= (0.84 * 1920) / 4 && f4 <= 56 * land.u, `四步横排 ${f4}`)
+  const six = mk(['确定选题方向', '写好口播文案', '生成画面素材', 'AI智能配音', '一键自动剪辑', '导出发布'], land)
+  assert.equal(labelFontSize(six, lay(six, land), land), 56 * land.u * 0.6)
+  const html = toHtml(COMPONENTS.steps.renderFrame(six, 0, ctxAt(150, 0, 210, land))!)
+  assert.match(html, /text-wrap:balance/)
+  assert.doesNotMatch(toHtml(COMPONENTS.steps.renderFrame(pc, 0, ctxAt(150, 0, 210))!), /text-wrap/)
 })

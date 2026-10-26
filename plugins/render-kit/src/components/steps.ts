@@ -113,7 +113,7 @@ function normalize(input: unknown, _stage: Stage, window: [number, number]) {
   return { params: p, errors, warnings }
 }
 
-interface Layout {
+export interface Layout {
   column: boolean
   r: number
   centers: Point[]
@@ -165,6 +165,14 @@ export function linkPoints(a: Point, b: Point, r: number, curve: number): [Point
   return [p0, c1, c2, p3]
 }
 
+/** 横排时标签只有一列宽：字号缩到最长的标签一行放得下，最小不低于设定值的 6 成（再长就换行，换行时 text-wrap: balance 匀开） */
+export function labelFontSize(p: StepsParams, lay: Layout, stage: Stage): number {
+  const base = p.fontSize * stage.u
+  if (lay.column) return base
+  const longest = Math.max(2, ...p.steps.map((t) => [...t].length))
+  return Math.max(base * 0.6, Math.min(base, (lay.labels[0].w * 0.92) / longest))
+}
+
 function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null {
   const { frame: f, startFrame: s, endFrame: e, stage } = ctx
   const u = stage.u
@@ -193,6 +201,7 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
   const nodes: VNode[] = []
   const checks: VNode[] = []
   const D = lay.r * 2
+  const labelFs = labelFontSize(p, lay, stage)
   p.steps.forEach((label, i) => {
     const pk = progress(t, sch.nodes[i][0], sch.nodes[i][1])
     if (pk <= 0) return
@@ -209,7 +218,7 @@ function renderFrame(p: StepsParams, _tMs: number, ctx: FrameCtx): VNode | null 
     const slide = (1 - lk) * 36 * u
     nodes.push(h('div', {
       position: 'absolute', left: px(lb.x + (lay.column ? slide : 0)), top: px(lay.column ? lb.y : lb.y + slide), width: px(lb.w),
-      transform: lay.column ? 'translateY(-50%)' : 'none', textAlign: lb.align, fontSize: px(p.fontSize * u), lineHeight: 1.15, opacity: num(lk),
+      transform: lay.column ? 'translateY(-50%)' : 'none', textAlign: lb.align, fontSize: px(labelFs), ...(lay.column ? {} : { textWrap: 'balance' }), lineHeight: 1.15, opacity: num(lk),
     }, h('span', textPaint({ color: p.color, stroke: p.stroke, strokeColor: '#111111', shadow: 10 }, u), label)))
     if (ck > 0) {
       const d = [[cx - D * 0.24, cy + D * 0.02], [cx - D * 0.06, cy + D * 0.2], [cx + D * 0.26, cy - D * 0.16]]
