@@ -4,7 +4,7 @@
  * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）。
  */
 // 只从包入口引入（纯 TS，无 Node 依赖）；@toolbox/office/node 只给主进程用
-import { DemoRunner, DEMO_TASK_ID, EMPLOYEES, buildDemoScript, initialState, reduce, type ApprovalDecision, type OfficeApi, type OfficeEvent, type OfficeState, type Task } from '@toolbox/office'
+import { DemoRunner, DEMO_TASK_ID, EMPLOYEES, buildDemoScript, emptySpend, initialState, reduce, type ApprovalDecision, type DemoItem, type OfficeApi, type OfficeEvent, type OfficeState, type Task, type TaskFile } from '@toolbox/office'
 
 export function createOfficeMock(): Required<OfficeApi> {
   const q = new URLSearchParams(location.search)
@@ -44,11 +44,11 @@ export function createOfficeMock(): Required<OfficeApi> {
   const api: Required<OfficeApi> = {
     employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools] })),
     listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
-    async createTask({ goal }) {
+    async createTask({ goal, assignTo, files }) {
       stop()
       // 假脚本只有一条任务（id 固定 t1）：重新下任务时从头回放
       state = initialState(EMPLOYEES)
-      runner = new DemoRunner(buildDemoScript(goal?.trim() || undefined), EMPLOYEES)
+      runner = new DemoRunner(assignTo || files?.length ? buildDispatchDemoScript(goal, assignTo, files) : buildDemoScript(goal?.trim() || undefined), EMPLOYEES)
       stopped = false
       pump()
       return structuredClone(state.tasks[DEMO_TASK_ID] as Task)
@@ -91,4 +91,35 @@ export function createOfficeMock(): Required<OfficeApi> {
     },
   }
   return api
+}
+
+function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFile[] = []): DemoItem[] {
+  const employee = EMPLOYEES.find((item) => item.id === assignTo) ?? EMPLOYEES[0]
+  const now = Date.now()
+  const task: Task = {
+    id: DEMO_TASK_ID, title: goal.slice(0, 24), goal, assignTo: employee.id, files,
+    owner: 'butler', status: 'draft', steps: [], spent: emptySpend(), outputs: [], createdAt: now, updatedAt: now,
+  }
+  const step = { id: 's1', title: task.title, expert: employee.id, tools: employee.tools, route: 'local' as const, needs: [], status: 'pending' as const, progress: 0, note: '', error: null, retries: 0, outputs: [], spent: emptySpend() }
+  const quote = { items: [], totalCredits: 0, ownCalls: 0, cloudCalls: 0 }
+  const output = { id: 'o-dispatch', kind: 'text' as const, name: '任务说明', taskId: task.id, stepId: step.id, employeeId: employee.id, preview: `${employee.name}已收到任务${files.length ? `和 ${files.length} 个附件` : ''}。`, at: now }
+  return [
+    { lane: 'main', wait: 0, ev: { type: 'task.created', task } },
+    { lane: 'main', wait: 200, ev: { type: 'task.planned', taskId: task.id, steps: [step] } },
+    { lane: 'main', wait: 200, ev: { type: 'task.quoted', taskId: task.id, quote } },
+    {
+      lane: 'main', wait: 200,
+      approval: { id: 'quote-dispatch', taskId: task.id, employeeId: 'butler', kind: 'quote', cls: 'quote', batch: false, blockAll: true, title: '确认报价，开工', credits: 0 },
+      onApprove: [
+        { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'running' } },
+        { lane: employee.id, wait: 200, ev: { type: 'step.started', taskId: task.id, stepId: step.id, employeeId: employee.id } },
+        { lane: employee.id, wait: 500, ev: { type: 'log', employeeId: employee.id, entry: { at: now, kind: 'think', text: `老板点名由我处理。${files.length ? `\n本机文件：\n${files.map((file) => `${file.name}（${file.path}）`).join('\n')}` : ''}`, taskId: task.id, stepId: step.id } } },
+        { lane: employee.id, wait: 300, ev: { type: 'step.output', taskId: task.id, stepId: step.id, output } },
+        { lane: employee.id, wait: 100, ev: { type: 'step.done', taskId: task.id, stepId: step.id } },
+        { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'done' } },
+        { lane: 'main', wait: 0, brief: '任务已完成' },
+      ],
+      onReject: [{ lane: 'main', wait: 0, ev: { type: 'task.status', taskId: task.id, status: 'canceled', reason: '老板取消报价' } }],
+    },
+  ]
 }

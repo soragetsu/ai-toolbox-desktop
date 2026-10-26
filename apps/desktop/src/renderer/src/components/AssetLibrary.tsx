@@ -118,11 +118,11 @@ export function AssetCell({ n, path, kind = 'image', title, name, caption, secon
   )
 }
 
-/** 从素材库选一张图片（新的在前），用于生视频首帧等 */
-export function AssetPicker({ open, assets, title = '从素材库选择图片', onClose, onPick }: {
-  open: boolean; assets: Asset[]; title?: string; onClose: () => void; onPick: (a: Asset) => void
+/** 从素材库选素材（新的在前），默认选图片用于生视频首帧，也可选全部作为任务附件 */
+export function AssetPicker({ open, assets, kind = 'image', title = '从素材库选择图片', onClose, onPick }: {
+  open: boolean; assets: Asset[]; kind?: 'image' | 'video' | 'all'; title?: string; onClose: () => void; onPick: (a: Asset) => void
 }) {
-  const images = assets.filter((a) => a.kind === 'image')
+  const items = assets.filter((a) => kind === 'all' || a.kind === kind)
   useEffect(() => {
     if (!open) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -138,18 +138,19 @@ export function AssetPicker({ open, assets, title = '从素材库选择图片', 
           <motion.div {...popIn} className="glass-pop flex max-h-full w-[min(920px,100%)] flex-col rounded-[22px] p-5" onClick={(e) => e.stopPropagation()}>
             <div className="mb-4 flex items-center gap-2">
               <span className="text-[15px] font-semibold tracking-tight">{title}</span>
-              <span className="text-xs text-sub">{images.length} 张 · 点击即用作首帧</span>
+              <span className="text-xs text-sub">{items.length} {kind === 'image' ? '张' : '项'} · {kind === 'image' ? '点击即用作首帧' : '点击即可添加'}</span>
               <button onClick={onClose} className="ml-auto grid h-8 w-8 place-items-center rounded-full text-sub hover:bg-fill hover:text-ink"><X size={16} /></button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-              {images.length === 0 ? (
-                <EmptyState className="h-64" title="素材库里还没有图片" desc="先到「AI 生图」生成图片，或直接上传本地图片" />
+              {items.length === 0 ? (
+                <EmptyState className="h-64" title={kind === 'all' ? '素材库里还没有素材' : `素材库里还没有${kind === 'video' ? '视频' : '图片'}`} desc="先生成或导入素材，也可以直接选择本机文件" />
               ) : (
                 <div className="grid grid-cols-3 gap-3 md:grid-cols-4">
-                  {images.map((a) => (
+                  {items.map((a) => (
                     <button key={a.path} onClick={() => onPick(a)} title={a.meta?.prompt ?? a.name} className="group flex min-w-0 flex-col gap-1.5 text-left outline-none">
                       <span className="relative block aspect-square overflow-hidden rounded-[16px] bg-fill transition-shadow group-hover:shadow-[0_0_0_3px_rgb(10_132_255/0.5)] group-focus-visible:shadow-[0_0_0_3px_#0A84FF]">
-                        <img src={assetUrl(a.path)} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
+                        {a.kind === 'image' ? <img src={assetUrl(a.path)} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 ease-out group-hover:scale-[1.04]" />
+                          : <video src={assetUrl(a.path)} muted preload="metadata" className="absolute inset-0 h-full w-full object-cover" />}
                       </span>
                       <span className="line-clamp-2 px-1 text-[11px] leading-4 text-ink-2">{assetName(a)}</span>
                       <span className="px-1 text-[10px] tabular-nums text-sub">{fmtTime(a.mtime)}</span>

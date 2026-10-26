@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ToolPart } from '../ToolCard'
+import type { TaskFile } from '@toolbox/office'
 import type { ExpertEvent, Item, Part, ThreadId } from './types'
 
 const uid = () => Math.random().toString(36).slice(2)
@@ -94,12 +95,12 @@ export function useThreads(host: string) {
     setBusyAll(busyRef.current)
   }, [])
 
-  const send = useCallback(async (tid: ThreadId, text: string, mentions: string[] = []) => {
+  const send = useCallback(async (tid: ThreadId, text: string, mentions: string[] = [], files: TaskFile[] = []) => {
     const cid = activeRef.current
     if (busyRef.current[cid]?.[tid]) return
     setBusy(cid, tid, true)
     const dm = tid.startsWith('dm:') ? tid.slice(3) : undefined
-    const user: Item = { kind: 'user', id: uid(), text, mentions }
+    const user: Item = { kind: 'user', id: uid(), text, mentions, files }
     const conv = convsRef.current.find((c) => c.id === cid)
     const history = toHistory([...(conv?.threads[tid] ?? []), user])
     patch(cid, tid, (items) => [...items, user])

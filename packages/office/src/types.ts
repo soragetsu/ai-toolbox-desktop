@@ -100,10 +100,29 @@ export interface Step {
   endedAt?: number
 }
 
+export type TaskFileKind = 'video' | 'image' | 'file'
+
+export interface TaskFile {
+  path: string
+  name: string
+  kind: TaskFileKind
+}
+
+export interface CreateTaskRequest {
+  goal: string
+  title?: string
+  assignTo?: string
+  files?: TaskFile[]
+}
+
 export interface Task {
   id: string
   title: string
   goal: string
+  /** 老板点名的员工；指定后不再由管家自由拆解 */
+  assignTo?: string
+  /** 老板附带的本机 / 素材库文件 */
+  files?: TaskFile[]
   /** 负责员工（经理） */
   owner: string
   status: TaskStatus
@@ -386,7 +405,7 @@ export interface PlanInput {
 export interface OfficeApi {
   employees(): Promise<Employee[]>
   listTasks(): Promise<Task[]>
-  createTask(req: { goal: string; title?: string }): Promise<Task>
+  createTask(req: CreateTaskRequest): Promise<Task>
   /** 报价确认 = resolveApproval(报价审批 id, approve / reject) 的快捷方式 */
   confirmQuote(taskId: string, accept: boolean): Promise<void>
   resolveApproval(approvalId: string, decision: ApprovalDecision): Promise<void>

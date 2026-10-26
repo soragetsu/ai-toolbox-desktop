@@ -21,6 +21,7 @@ import { AppearanceProvider } from './lib/appearance'
 import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
+import type { ChatDraft } from './components/assistant/dispatch'
 
 const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> = {
   image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
@@ -92,7 +93,7 @@ function Shell() {
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
     setPage(p)
   }
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState<ChatDraft | null>(null)
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
   const { threads, busy, send, forward, reset, conversations, active, busyAll, switchTo, append, linkTask, adoptTask } = useThreads(host)
@@ -116,11 +117,11 @@ function Shell() {
                 transition={{ duration: 0.15, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
                 <PresenceContext.Provider value={null}>
                   {page === 'home' ? (
-                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(text) => { reset(); setDraft(text); go('chat') }} />
+                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(next) => { reset(); setDraft(next); go('chat') }} />
                   ) : page === 'chat' ? (
                     <ExpertHall experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
-                      draft={draft} onDraftConsumed={() => setDraft('')} links={{ conversation: active, append, linkTask, adoptTask }} />
+                      draft={draft ?? undefined} onDraftConsumed={() => setDraft(null)} links={{ conversation: active, append, linkTask, adoptTask }} />
                   ) : Page && <Page />}
                 </PresenceContext.Provider>
               </motion.div>

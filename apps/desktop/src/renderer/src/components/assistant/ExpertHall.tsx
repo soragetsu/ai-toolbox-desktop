@@ -19,7 +19,8 @@ import { TaskMessages } from './TaskCard'
 import { handoffGoal, hashQuery, selectChatExecution } from './execution'
 import { newItemId, type Conversation } from './useThreads'
 import type { Expert, Item, ThreadId } from './types'
-import { DEMO_GOAL } from '@toolbox/office'
+import { DEMO_GOAL, type Employee, type TaskFile } from '@toolbox/office'
+import { mergeTaskFiles, resolveAssignTo, type ChatDraft } from './dispatch'
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -39,10 +40,10 @@ export function ExpertHall({ experts, reload, host, threads, busy, working, send
   threads: Record<string, Item[]>
   busy: Record<string, boolean>
   working: Set<string>
-  send(tid: ThreadId, text: string, mentions?: string[]): Promise<void>
+  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[]): Promise<void>
   forward(expert: string, item: Item): void
   reset(): void
-  draft?: string
+  draft?: ChatDraft
   onDraftConsumed?(): void
   links: ChatLinks
 }) {
@@ -63,10 +64,10 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   threads: Record<string, Item[]>
   busy: Record<string, boolean>
   working: Set<string>
-  send(tid: ThreadId, text: string, mentions?: string[]): Promise<void>
+  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[]): Promise<void>
   forward(expert: string, item: Item): void
   reset(): void
-  draft?: string
+  draft?: ChatDraft
   onDraftConsumed?(): void
   links: ChatLinks
 }) {
@@ -86,6 +87,8 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   const [demo, setDemo] = useState(false)
   const [taskError, setTaskError] = useState('')
   const [handing, setHanding] = useState(false)
+  const [employees, setEmployees] = useState<Employee[]>([])
+  useEffect(() => { store.src.employees().then(setEmployees).catch(() => setEmployees([])) }, [store.src])
   const demoRun = useRef(0)
   const demoStarted = useRef(false)
   const officeStarted = useRef(false)
@@ -101,12 +104,13 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
     : task?.status === 'done' ? `已完成 · ${task.spent.credits > 0 ? `用了 ${task.spent.credits} 积分` : '积分暂不计'} · ${execution!.outputs.length} 件产出`
       : task ? `已交给办公室 · ${execution!.completedSteps}/${task.steps.length} 步` : `${experts.length} 位成员 · 输入 @ 点名`
 
-  /** 明确「交给办公室」：把本段对话里用户的需求原样交给 office:createTask，由办公室拆步骤与报价 */
+  /** 明确「交给办公室」：@员工时直达派工；附件和报价审批信息仍随同一任务流转 */
   async function handoff(text = goal, cid = conversation.id) {
     if (!text.trim() || handing) return
     setHanding(true); setTaskError('')
     try {
-      const created = await store.src.createTask({ goal: text })
+      const files = mergeTaskFiles([], group.flatMap((item) => item.kind === 'user' ? item.files ?? [] : []))
+      const created = await store.src.createTask({ goal: text, assignTo: resolveAssignTo(text, employees), files })
       linkTask(cid, created.id)
       append({ kind: 'office', id: newItemId(), taskId: created.id }, cid)
       stick.current = true
@@ -154,7 +158,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
     setCard(null); setDm(null)
     window.setTimeout(() => { composer.current?.addChip(id); composer.current?.focus() }, 0)
   }
-  const sendGroup = (text: string, mentions: string[]) => { stick.current = true; void send('group', text, mentions) }
+  const sendGroup = (text: string, mentions: string[], files: TaskFile[]) => { stick.current = true; void send('group', text, mentions, files) }
 
   // 浏览器预览 ?experts=demo：保留原有群聊接力、@成员与私聊演示。
   async function runDemo() {
@@ -243,8 +247,8 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
           </div>
         )}
         <div className="mx-auto w-full max-w-[804px] shrink-0 px-4 pb-3 pt-2">
-          <Composer ref={composer} experts={experts} busy={busy.group} onSend={sendGroup} initialText={draft}
-            placeholder={chatting ? '继续说，或 @ 某位成员' : '说说你要做什么，输入 @ 点名专家'} />
+          <Composer ref={composer} experts={experts} employees={employees} busy={busy.group} onSend={sendGroup} initialText={draft?.text} initialFiles={draft?.files}
+            placeholder={chatting ? '继续说，或 @ 某位成员' : '说说你要做什么，输入 @ 点名员工'} />
         </div>
 
         <AnimatePresence>

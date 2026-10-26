@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, ArrowUp, AtSign, ImageIcon, MessageCircle, Paperclip, Play, Scissors, Video } from 'lucide-react'
+import { ArrowRight, ArrowUp, AtSign, ImageIcon, MessageCircle, Play, Scissors, Video } from 'lucide-react'
 import clsx from 'clsx'
 import { Cangcang, type CangcangExpert } from '../components/ui/Cangcang'
 import { AssetPreview, assetUrl } from '../components/AssetPreview'
@@ -7,6 +7,9 @@ import { useAccount } from '../lib/account'
 import { useNav } from '../lib/nav'
 import { useOffice } from '../components/office/shared/useOffice'
 import type { Asset } from '../../../preload'
+import type { TaskFile } from '@toolbox/office'
+import { TaskAttachmentButton, TaskAttachmentChips } from '../components/assistant/TaskAttachments'
+import { mergeTaskFiles, type ChatDraft } from '../components/assistant/dispatch'
 import vacTop from '../assets/home/vac-top-black.jpg'
 import vacSide from '../assets/home/vac-side-black.jpg'
 import vacDock from '../assets/home/vac-dock-white.jpg'
@@ -30,11 +33,12 @@ const TEMPLATES: Template[] = [
 const CATEGORIES = ['推荐', '电商主图', '短视频', '混剪投放', '客服', '获客']
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好' }
 
-export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): void; onExperts(): void; busy: boolean }) {
+export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraft): void; onExperts(): void; busy: boolean }) {
   const { go } = useNav()
   const { localMode } = useAccount()
   const { state } = useOffice()
   const [draft, setDraft] = useState('')
+  const [files, setFiles] = useState<TaskFile[]>([])
   const [category, setCategory] = useState('推荐')
   const [all, setAll] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -49,11 +53,11 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): 
   const status = localMode ? '离线体验 · 本地功能可在专业模式使用' : busy ? '仓仓和专家团队正在处理你的任务' : running.length ? `办公室有 ${running.length} 个任务正在推进` : latestDone ? '最近任务已完成 · 产出已就绪' : '仓仓在待命 · 今天还没开工'
   const shown = all ? TEMPLATES : category === '推荐' ? TEMPLATES.slice(0, 3) : TEMPLATES.filter((t) => t.category === category)
   useEffect(() => {
-    const focus = () => { setDraft(''); input.current?.focus() }
+    const focus = () => { setDraft(''); setFiles([]); input.current?.focus() }
     window.addEventListener('hela:new-task', focus)
     return () => window.removeEventListener('hela:new-task', focus)
   }, [])
-  const submit = () => { if (!localMode && draft.trim()) onDraft(draft.trim()) }
+  const submit = () => { if (!localMode && draft.trim()) onDraft({ text: draft.trim(), files }) }
   return (
     <div className="home-page mx-auto w-full max-w-[var(--content-max)] px-1 pb-8 pt-7 text-ink">
       <section className="flex items-center gap-6">
@@ -70,8 +74,9 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(text: string): 
           placeholder={localMode ? '离线体验下，可从左侧专业模式使用本地功能' : '告诉仓仓你要什么，比如「给新品扫地机做一套 618 主图」'}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
           className="min-h-[52px] w-full resize-none bg-transparent text-[16px] leading-relaxed text-ink outline-none placeholder:text-[var(--ink-4)]" />
+        <div className="mb-2 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /></div>
         <div className="mt-auto flex items-center gap-2">
-          <button onClick={() => go('image', 'view=library')} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)]"><Paperclip size={15} />素材</button>
+          <TaskAttachmentButton onAdd={(added) => setFiles((current) => mergeTaskFiles(current, added))} />
           <button onClick={onExperts} disabled={localMode} title={localMode ? '离线体验模式无法使用专家团' : '选择成员'} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)] disabled:opacity-45"><AtSign size={15} />成员</button>
           <span className="ml-auto mr-2 text-[13px] tabular-nums text-[var(--ink-4)]">{localMode ? '暂不计积分' : '约 0 积分'}</span>
           <button onClick={submit} disabled={localMode || !draft.trim()} aria-label="进入对话草稿" title={localMode ? '离线体验模式无法使用专家团' : '进入对话草稿，不会直接发送'} data-testid="home-task-submit"

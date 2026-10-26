@@ -127,6 +127,51 @@ test('工具审批只阻塞一个员工：画师等审批时文案照常完成�
   assert.ok(events.some((e) => e.type === 'log' && e.entry.kind === 'tool'))
 })
 
+test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员工收到本机文件上下文', async () => {
+  const { svc, prompts } = setup(async () => ({ text: '导演已完成' }))
+  const t = await svc.createTask({
+    goal: '@爆款导演 复刻这条参考片',
+    assignTo: 'director',
+    files: [{ path: 'D:\\素材\\reference.mp4', name: 'reference.mp4', kind: 'video' }],
+  })
+  await until(() => statusOf(svc, t.id) === 'quoted' && svc.gate.pending(t.id).length === 1)
+  const quoted = svc.getTask(t.id)!
+  assert.equal(quoted.assignTo, 'director')
+  assert.deepEqual(quoted.steps.map((s) => s.expert), ['director'])
+  assert.equal(prompts.length, 0, '报价前不调用管家模型拆解')
+  assert.equal(svc.gate.pending(t.id)[0].kind, 'quote')
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'done')
+  assert.deepEqual(prompts.map((p) => p.sessionId), ['office-director'])
+  assert.match(prompts[0].text, /老板附带的本机文件/)
+  assert.match(prompts[0].text, /reference\.mp4/)
+  assert.match(prompts[0].text, /D:\\素材\\reference\.mp4/)
+  assert.match(prompts[0].text, /视频可用于拆片 \/ 复刻/)
+  assert.equal(prompts.filter((p) => p.sessionId === 'office-butler').length, 0)
+})
+
+test('files 进入普通拆解任务的每个执行步骤提示', async () => {
+  const { svc, prompts } = setup(async (req) => ({ text: req.employee.id === 'butler' ? PLAN : 'ok' }))
+  const t = await svc.createTask({ goal: '根据资料做种草视频', files: [{ path: '/tmp/brief.pdf', name: 'brief.pdf', kind: 'file' }] })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const workers = prompts.filter((p) => p.sessionId !== 'office-butler')
+  assert.equal(workers.length, 3)
+  for (const prompt of workers) {
+    assert.match(prompt.text, /老板附带的本机文件/)
+    assert.match(prompt.text, /brief\.pdf/)
+    assert.match(prompt.text, /路径：\/tmp\/brief\.pdf/)
+  }
+})
+
+test('assignTo 校验员工存在，不创建无效任务', async () => {
+  const { svc } = setup(async () => ({ text: 'ok' }))
+  await assert.rejects(svc.createTask({ goal: 'x', assignTo: 'nobody' }), /没有这位员工/)
+  assert.deepEqual(await svc.listTasks(), [])
+})
+
 test('报价拒绝 = 任务取消，没有员工开工', async () => {
   const { svc, prompts } = setup(async () => ({ text: PLAN }))
   const t = await svc.createTask({ goal: 'x' })

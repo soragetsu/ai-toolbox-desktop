@@ -4,7 +4,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { EASE } from '../../lib/motion'
 import { Avatar } from './Avatar'
 import { detectExperts } from './experts'
+import type { Employee, TaskFile } from '@toolbox/office'
 import type { Expert } from './types'
+import { TaskAttachmentButton, TaskAttachmentChips } from './TaskAttachments'
+import { mergeTaskFiles } from './dispatch'
 
 export interface ComposerHandle {
   addChip(id: string): void
@@ -24,37 +27,46 @@ export const Composer = forwardRef<ComposerHandle, {
   mention?: boolean
   placeholder?: string
   initialText?: string
-  onSend(text: string, mentions: string[]): void
+  initialFiles?: TaskFile[]
+  employees?: Employee[]
+  onSend(text: string, mentions: string[], files: TaskFile[]): void
   onSense?(ids: string[]): void
-}>(function Composer({ experts, busy, mention = true, placeholder, initialText = '', onSend, onSense }, ref) {
+}>(function Composer({ experts, busy, mention = true, placeholder, initialText = '', initialFiles = [], employees, onSend, onSense }, ref) {
   const [text, setText] = useState(initialText)
   const [chips, setChips] = useState<string[]>([])
+  const [files, setFiles] = useState<TaskFile[]>(initialFiles)
   const [pk, setPk] = useState<{ q: string; act: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
-  const state = useRef({ text, chips })
-  state.current = { text, chips }
+  const state = useRef({ text, chips, files })
+  state.current = { text, chips, files }
   const byId = (id: string) => experts.find((e) => e.id === id)
 
   const sensed = chips.length ? chips : mention ? detectExperts(text, experts) : []
   useEffect(() => { onSense?.(sensed) }, [sensed.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const options = pk ? experts.filter((e) => !chips.includes(e.id) && (e.name.includes(pk.q) || e.role.includes(pk.q))) : []
+  const members: { id: string; name: string; role: string }[] = employees ?? experts
+  const options = pk ? members.filter((e) => (employees || !chips.includes(e.id)) && (e.name.includes(pk.q) || e.role.includes(pk.q))) : []
   const act = pk ? Math.min(pk.act, Math.max(0, options.length - 1)) : 0
 
   const addChip = (id: string) => setChips((c) => (c.includes(id) ? c : [...c, id]))
   const pick = (id: string) => {
-    setText((t) => t.replace(/@[^\s@]*$/, '').trimStart())
+    const member = members.find((e) => e.id === id)
+    if (employees && member) setText((t) => t.replace(/@[^\s@]*$/, `@${member.name} `))
+    else {
+      setText((t) => t.replace(/@[^\s@]*$/, '').trimStart())
+      addChip(id)
+    }
     setPk(null)
-    addChip(id)
     input.current?.focus()
   }
+  const addFiles = (added: TaskFile[]) => setFiles((current) => mergeTaskFiles(current, added))
   const canSend = !busy && Boolean(text.trim() || chips.length)
   const submit = () => {
-    const { text: t, chips: c } = state.current
+    const { text: t, chips: c, files: f } = state.current
     if (busy || !(t.trim() || c.length)) return
-    onSend(t.trim(), c)
-    setText(''); setChips([]); setPk(null)
+    onSend(t.trim(), c, f)
+    setText(''); setChips([]); setFiles([]); setPk(null)
   }
   const change = (v: string, caret = v.length) => {
     setText(v)
@@ -88,18 +100,21 @@ export const Composer = forwardRef<ComposerHandle, {
       <AnimatePresence>
         {pk && options.length > 0 && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.16, ease: EASE }}
-            className="glass-pop absolute bottom-[calc(100%+8px)] left-3 z-10 w-60 rounded-2xl p-1.5">
-            <div className="px-2 pb-1.5 pt-1 text-[11px] text-faint">点名专家</div>
+            className="glass-pop absolute bottom-[calc(100%+8px)] left-3 z-10 w-60 rounded-2xl p-1.5" data-testid="mention-picker">
+            <div className="px-2 pb-1.5 pt-1 text-[11px] text-faint">{employees ? '直接指派给办公室成员' : '点名专家'}</div>
             {options.map((e, i) => (
-              <button key={e.id} onMouseDown={(ev) => { ev.preventDefault(); pick(e.id) }}
+              <button key={e.id} onMouseDown={(ev) => { ev.preventDefault(); pick(e.id) }} data-employee={employees ? e.id : undefined}
                 className={'flex w-full items-center gap-2.5 rounded-[11px] px-2 py-1.5 text-left ' + (i === act ? 'bg-fg/[0.1]' : 'hover:bg-fg/[0.06]')}>
-                <Avatar expert={e} size={28} /><b className="text-[13px] text-ink">{e.name}</b><span className="ml-auto text-[11.5px] text-sub">{e.role}</span>
+                {employees ? <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--bg-sunken)] text-[13px] font-semibold text-ink">@</span> : <Avatar expert={e as Expert} size={28} />}
+                <b className="text-[13px] text-ink">{e.name}</b><span className="ml-auto truncate pl-2 text-[11.5px] text-sub">{e.role}</span>
               </button>
             ))}
           </motion.div>
         )}
       </AnimatePresence>
+      {employees && <div className="mb-2 px-1 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /></div>}
       <div className="xp-composer flex min-h-[58px] items-center gap-1.5 rounded-[29px] py-2 pl-[18px] pr-2">
+        {employees && <TaskAttachmentButton onAdd={addFiles} disabled={busy} />}
         {chips.map((id) => {
           const e = byId(id)
           return (
@@ -113,13 +128,13 @@ export const Composer = forwardRef<ComposerHandle, {
           placeholder={placeholder ?? '说说你要做什么，输入 @ 点名专家'}
           onChange={(e) => change(e.target.value, e.target.selectionStart ?? undefined)}
           onKeyDown={(e) => {
-            if (pk && options.length) {
-              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (pk) {
+              if (options.length && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
                 e.preventDefault()
                 const d = e.key === 'ArrowDown' ? 1 : -1
                 return setPk({ ...pk, act: (act + d + options.length) % options.length })
               }
-              if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); return pick(options[act].id) }
+              if (options.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); return pick(options[act].id) }
               if (e.key === 'Escape') { e.stopPropagation(); return setPk(null) }
             }
             if (e.key === 'Backspace' && !text && chips.length) setChips((c) => c.slice(0, -1))

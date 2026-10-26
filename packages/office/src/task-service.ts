@@ -11,7 +11,7 @@ import { EMPLOYEES, MANAGER_ID } from './employees'
 import { parsePlan, planPrompt, toSteps } from './plan'
 import { makeBrief } from './state'
 import type {
-  ApprovalDecision, ApprovalRequest, Employee, OfficeEngine, OfficeEvent, OutputKind, OutputRef, Route, Step, StepStatus, Task, TaskStatus, TaskStore,
+  ApprovalDecision, ApprovalRequest, CreateTaskRequest, Employee, OfficeEngine, OfficeEvent, OutputKind, OutputRef, Route, Step, StepStatus, Task, TaskFile, TaskStatus, TaskStore,
 } from './types'
 
 export interface TaskServiceOptions {
@@ -134,12 +134,15 @@ export class TaskService {
     for (const t of this.tasks.values()) this.emit({ type: 'task.snapshot', at: this.now(), task: clone(t) })
   }
 
-  async createTask(req: { goal: string; title?: string }): Promise<Task> {
+  async createTask(req: CreateTaskRequest): Promise<Task> {
     const goal = String(req.goal ?? '').trim()
     if (!goal) throw new Error('请写下任务内容')
+    const assignTo = req.assignTo?.trim()
+    if (assignTo) this.employee(assignTo)
+    const files = normalizeTaskFiles(req.files)
     const now = this.now()
     const task: Task = {
-      id: this.id('task'), title: (req.title ?? '').trim() || goal.slice(0, 24), goal, owner: MANAGER_ID, status: 'draft',
+      id: this.id('task'), title: (req.title ?? '').trim() || goal.slice(0, 24), goal, assignTo, files, owner: MANAGER_ID, status: 'draft',
       steps: [], spent: emptySpend(), outputs: [], createdAt: now, updatedAt: now,
     }
     this.tasks.set(task.id, task)
@@ -293,6 +296,14 @@ export class TaskService {
   private async planAndQuote(t: Task) {
     const run = this.runs.get(t.id)!
     const mgr = this.employee(t.owner)
+    if (t.assignTo) {
+      const emp = this.employee(t.assignTo)
+      t.steps = toSteps({ title: t.title, steps: [{ id: 's1', title: t.title, expert: emp.id, tools: emp.tools, brief: `老板点名由你主导完成，不要转交管家重新拆解。` }] }, (tools) => this.router.stepRoute(tools))
+      this.emit({ type: 'task.planned', at: this.now(), taskId: t.id, steps: clone(t.steps) })
+      this.emit({ type: 'log', at: this.now(), employeeId: mgr.id, entry: { at: this.now(), kind: 'result', text: `老板点名 ${emp.name}，直接派工并进入报价`, taskId: t.id } })
+      await this.askQuote(t)
+      return
+    }
     this.ctx.set(mgr.sessionId, { taskId: t.id, employeeId: mgr.id })
     run.sessions.add(mgr.sessionId)
     this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'working', activity: '拆解任务', taskId: t.id, stepId: null, place: 'meeting' })
@@ -479,6 +490,7 @@ export class TaskService {
       `你负责第 ${t.steps.indexOf(s) + 1} 步：${s.title}`,
       s.brief ? `要求：${s.brief}` : '',
       s.tools.length ? `可用工具：${s.tools.join(', ')}` : '',
+      taskFileContext(t.files),
       deps.length ? `前面同事交来的：\n${deps.join('\n')}` : '',
       s.retries ? `上一次失败了（第 ${s.retries} 次重试），换个做法避开同样的问题。` : '',
       '完成后用几句话交代产出。',
@@ -561,6 +573,25 @@ export class TaskService {
 }
 
 const isClosed = (s?: StepStatus) => s === 'done' || s === 'skipped'
+
+function normalizeTaskFiles(files?: TaskFile[]): TaskFile[] | undefined {
+  if (!Array.isArray(files)) return undefined
+  const seen = new Set<string>()
+  const out: TaskFile[] = []
+  for (const file of files.slice(0, 20)) {
+    const path = String(file?.path ?? '').trim().slice(0, 4096)
+    if (!path || seen.has(path)) continue
+    seen.add(path)
+    out.push({ path, name: String(file.name ?? '').trim().slice(0, 512) || path.split(/[\\/]/).pop() || path, kind: ['video', 'image', 'file'].includes(file.kind) ? file.kind : 'file' })
+  }
+  return out
+}
+
+function taskFileContext(files?: TaskFile[]) {
+  if (!files?.length) return ''
+  const labels = { video: '视频', image: '图片', file: '文档 / 其他' }
+  return `老板附带的本机文件（按任务需要使用对应工具读取；视频可用于拆片 / 复刻，图片可作为参考或素材，文档可用于提取资料）：\n${files.map((f) => `- [${labels[f.kind]}] ${f.name}\n  路径：${f.path}`).join('\n')}`
+}
 
 function short(v: unknown) {
   if (v == null) return undefined

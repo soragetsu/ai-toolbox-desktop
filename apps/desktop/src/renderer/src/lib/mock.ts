@@ -298,6 +298,11 @@ export function installMock() {
         const files = pick[o?.kind ?? ''] ?? []
         return o?.multiple === false ? files.slice(0, 1) : files
       },
+      pickFile: async () => [
+        { path: 'C:\\Users\\预览\\Videos\\参考爆款.mp4', name: '参考爆款.mp4', kind: 'video' },
+        { path: 'C:\\Users\\预览\\Pictures\\产品主图.png', name: '产品主图.png', kind: 'image' },
+        { path: 'C:\\Users\\预览\\Documents\\产品资料.pdf', name: '产品资料.pdf', kind: 'file' },
+      ],
       pickDir: async () => null,
       pathOf: (f: File) => f.name,
       showInFolder: async () => {},

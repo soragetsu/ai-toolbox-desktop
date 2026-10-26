@@ -4,17 +4,17 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, Employee, OfficeApi, OfficeEvent, Task } from '@toolbox/office'
+import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, Task, TaskFile } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
-export type { OfficeApi, OfficeEvent }
+export type { OfficeApi, OfficeEvent, TaskFile }
 
 /** AI 办公室（docs/OFFICE-P1-PLAN.md §4）：界面只订阅 office:event 自己归约（@toolbox/office 的 reduce） */
 const office: Required<OfficeApi> = {
   employees: (): Promise<Employee[]> => ipcRenderer.invoke('office:employees'),
   listTasks: (): Promise<Task[]> => ipcRenderer.invoke('office:listTasks'),
-  createTask: (req: { goal: string; title?: string }): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
+  createTask: (req: CreateTaskRequest): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
   confirmQuote: (taskId: string, accept: boolean): Promise<void> => ipcRenderer.invoke('office:confirmQuote', taskId, accept),
   resolveApproval: (approvalId: string, decision: ApprovalDecision): Promise<void> => ipcRenderer.invoke('office:resolveApproval', approvalId, decision),
   cancelTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:cancelTask', taskId),
@@ -294,6 +294,7 @@ const api = {
     /** 系统文件选择框；kind: video | audio | subtitle | image | doc */
     open: (o: { kind?: 'video' | 'audio' | 'subtitle' | 'image' | 'doc'; multiple?: boolean; title?: string } = {}): Promise<string[]> =>
       ipcRenderer.invoke('files:open', o),
+    pickFile: (): Promise<TaskFile[]> => ipcRenderer.invoke('files:pickFile'),
     pickDir: (): Promise<string | null> => ipcRenderer.invoke('files:pickDir'),
     /** 拖拽进来的 File → 本地绝对路径（Electron 32+ 已移除 File.path） */
     pathOf: (f: File) => webUtils.getPathForFile(f),
