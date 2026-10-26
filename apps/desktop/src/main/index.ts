@@ -10,6 +10,7 @@ import leadsPlugin from '@toolbox/plugin-leads'
 import analyzePlugin from '@toolbox/plugin-analyze'
 import clonePlugin from '@toolbox/plugin-clone'
 import webPlugin from '@toolbox/plugin-web'
+import renderKitPlugin, { useElectronHost } from '@toolbox/plugin-render-kit'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
@@ -141,7 +142,9 @@ async function initCore() {
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
-  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin]) await core.use(p)
+  // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）
+  useElectronHost({ BrowserWindow })
+  for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连

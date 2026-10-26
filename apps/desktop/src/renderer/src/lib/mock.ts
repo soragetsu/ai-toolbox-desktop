@@ -580,6 +580,19 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
         warnings: [],
       }
     },
+    // 动画层渲染（固定结果：20 秒竖屏）
+    'render.layer': async (i) => {
+      await sleep(900)
+      const id = 'mock0render01'
+      const dir = `render/${id}`
+      return {
+        id, dir, layer: `${dir}/layer${i?.codec === 'vp9' ? '.webm' : '.mov'}`, ...(i?.base ? { composite: `${dir}/composite.mp4` } : {}), sfxTrack: `${dir}/sfx.wav`,
+        sfx: [{ frame: 182, kind: 'appear', source: 'ranking-board:电池不到四千' }, { frame: 318, kind: 'appear', source: 'ranking-board:没有防抖' }, { frame: 470, kind: 'hit', source: 'e5' }],
+        width: i?.width ?? 1080, height: i?.height ?? 1920, fps: 30, totalFrames: 600, uniqueFrames: 512, shards: 2,
+        timings: { planMs: 60, captureMs: 52000, encodeMs: 6000, sfxMs: 200, compositeMs: 18000, totalMs: 76260 },
+        skipped: [], warnings: [],
+      }
+    },
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))

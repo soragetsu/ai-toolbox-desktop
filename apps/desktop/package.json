@@ -29,6 +29,7 @@
     "@toolbox/plugin-editor": "workspace:*",
     "@toolbox/plugin-image": "workspace:*",
     "@toolbox/plugin-leads": "workspace:*",
+    "@toolbox/plugin-render-kit": "workspace:*",
     "@toolbox/plugin-sdk": "workspace:*",
     "@toolbox/plugin-service": "workspace:*",
     "@toolbox/plugin-web": "workspace:*",

@@ -29,6 +29,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'analyze.fetchRef': '抖音取片',
   'clone.read': '读片 · 拆片报告',
   'clone.template': '复刻模板',
+  'render.layer': '动画层渲染',
   'editor.copywrite': '写文案',
   'image.generate': '生图',
   'video.generate': '生视频',
