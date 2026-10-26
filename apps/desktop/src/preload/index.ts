@@ -4,7 +4,7 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, Task, TaskFile } from '@toolbox/office'
+import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeMarket, OfficeTool, Task, TaskFile } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
@@ -16,6 +16,11 @@ const office: Required<OfficeApi> = {
   tools: (): Promise<OfficeTool[]> => ipcRenderer.invoke('office:tools'),
   saveEmployee: (input: unknown): Promise<Employee> => ipcRenderer.invoke('office:saveEmployee', input),
   deleteEmployee: (id: string): Promise<Employee[]> => ipcRenderer.invoke('office:deleteEmployee', id),
+  market: (opts?: { refresh?: boolean }): Promise<OfficeMarket> => ipcRenderer.invoke('office:market', opts),
+  hire: (cardId: string): Promise<Employee[]> => ipcRenderer.invoke('office:hire', cardId),
+  pause: (employeeId: string, paused: boolean): Promise<Employee[]> => ipcRenderer.invoke('office:pause', employeeId, paused),
+  fire: (employeeId: string): Promise<Employee[]> => ipcRenderer.invoke('office:fire', employeeId),
+  updateHire: (employeeId: string): Promise<Employee[]> => ipcRenderer.invoke('office:updateHire', employeeId),
   listTasks: (): Promise<Task[]> => ipcRenderer.invoke('office:listTasks'),
   createTask: (req: CreateTaskRequest): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
   confirmQuote: (taskId: string, accept: boolean): Promise<void> => ipcRenderer.invoke('office:confirmQuote', taskId, accept),

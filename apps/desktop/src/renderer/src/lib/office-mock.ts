@@ -1,22 +1,40 @@
 /**
  * 浏览器预览：window.toolbox.office 的 mock —— 回放 @toolbox/office 的原型同款假脚本（demo-script.ts 的 DemoRunner），
  * 审批 / 报价确认会真的卡住脚本，等界面调 resolveApproval / confirmQuote 才继续。
- * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）。
+ * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）；
+ * ?roster=full 8 个工位坐满（多一位演示用自建员工，不落盘，截图用）。名单存 localStorage（同主进程 office.roster 的规则）。
  */
 // 只从包入口引入（纯 TS，无 Node 依赖）；@toolbox/office/node 只给主进程用
-import { DemoRunner, DEMO_TASK_ID, EMPLOYEE_LIMITS, buildDemoScript, emptySpend, initialState, isCustomEmployee, mergeEmployees, reduce, sanitizeEmployee, type ApprovalDecision, type DemoItem, type Employee, type OfficeApi, type OfficeEvent, type OfficeState, type OfficeTool, type Task, type TaskFile } from '@toolbox/office'
+import {
+  BUILTIN_CARD_VERSION, DemoRunner, DEMO_TASK_ID, EMPLOYEES, EMPLOYEE_LIMITS, SEAT_COUNT, buildDemoScript, defaultRoster, emptySpend, fireInRoster, freeSeat, hireInRoster, initialState,
+  isCustomEmployee, mergeCatalog, mergeEmployees, pauseInRoster, reduce, rosterEmployees, rosterOf, sanitizeEmployee, seatsOf, updateHireInRoster, viewOf,
+  type ApprovalDecision, type DemoItem, type Employee, type OfficeApi, type OfficeEvent, type OfficeMarket, type OfficeState, type OfficeTool, type RosterFile, type Task, type TaskFile,
+} from '@toolbox/office'
 
 const CUSTOM_KEY = 'toolbox:office-employees'
-const readCustom = (): unknown => { try { return JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]') } catch { return [] } }
-const writeCustom = (custom: Employee[]) => { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)) } catch {} }
-const businessTools = (employees: Employee[]): OfficeTool[] => [...new Set(employees.flatMap((e) => e.tools))].map((name) => ({ name, description: name }))
+const ROSTER_LS = 'toolbox:office-roster'
+const readJson = (key: string, fallback: unknown): unknown => { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback } catch { return fallback } }
+const writeJson = (key: string, v: unknown) => { try { localStorage.setItem(key, JSON.stringify(v)) } catch {} }
+const readCustom = (): unknown => readJson(CUSTOM_KEY, [])
+const writeCustom = (custom: Employee[]) => writeJson(CUSTOM_KEY, custom)
+/** 浏览器预览里内置员工的工具都当作已注册（导演不显示「待上岗」） */
+const REGISTERED = [...new Set(EMPLOYEES.flatMap((e) => e.tools))]
+const businessTools = (employees: Employee[]): OfficeTool[] => [...new Set([...REGISTERED, ...employees.flatMap((e) => e.tools)])].map((name) => ({ name, description: name }))
+const DEMO_CUSTOM = { id: 'cust-demo01', name: '复核员', role: '事实核查', duty: '检查事实与引用，不编造数据。', tools: ['web.search'], prop: 'glasses' }
+const SEATS_FULL = `工位已满（${SEAT_COUNT}/${SEAT_COUNT}）：停用不腾工位，解雇一位后再招`
 
 export function createOfficeMock(): Required<OfficeApi> {
   const q = new URLSearchParams(location.search)
   const speed = Math.max(0.1, Number(q.get('officeSpeed')) || 1)
   const auto = q.get('officeAuto') === '1'
+  const full = q.get('roster') === 'full'
   const subs = new Set<(ev: OfficeEvent) => void>()
-  let employees = mergeEmployees(readCustom())
+  const customsOf = (raw: unknown) => mergeEmployees(raw, [], REGISTERED).filter(isCustomEmployee)
+  const stored = readCustom()
+  let custom = customsOf(full ? [...(Array.isArray(stored) ? stored : []), DEMO_CUSTOM] : stored)
+  let roster: RosterFile = full ? defaultRoster(custom) : rosterOf(readJson(ROSTER_LS, undefined), custom)
+  const teamOf = () => rosterEmployees(roster, { custom, registered: REGISTERED })
+  let employees = teamOf()
   let state: OfficeState = initialState(employees)
   let runner: DemoRunner | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -44,6 +62,24 @@ export function createOfficeMock(): Required<OfficeApi> {
     }
     timer = setTimeout(pump, Math.max(0, r.wait) / speed)
   }
+  /** 名单变了：落盘（?roster=full 不落盘）→ 重算在岗名单 → 发 employees.changed */
+  const applyRoster = (next: RosterFile) => {
+    roster = next
+    if (!full) writeJson(ROSTER_LS, roster)
+    employees = teamOf()
+    emit({ type: 'employees.changed', at: Date.now(), employees })
+    return employees.map((e) => ({ ...e, tools: [...e.tools] }))
+  }
+  const assertIdle = (id: string, what: string) => {
+    const open = Object.values(state.tasks).filter((t) => ['draft', 'quoted', 'running', 'waiting_approval'].includes(t.status))
+      .flatMap((t) => t.steps.filter((s) => s.expert === id && ['pending', 'running', 'waiting_approval'].includes(s.status)))
+    if (open.length) throw new Error(`这位员工还有 ${open.length} 个没做完的步骤，先完成或取消相关任务再${what}`)
+  }
+  const market = (): OfficeMarket => {
+    const hired = new Map(roster.hired.map((h) => [h.id, { state: h.state, version: h.card?.version ?? BUILTIN_CARD_VERSION }]))
+    const ctx = { registered: REGISTERED, hired, seatsFree: SEAT_COUNT - roster.hired.length }
+    return { cards: mergeCatalog().map((c) => viewOf(c, ctx)), source: 'builtin', seats: seatsOf(roster) }
+  }
   const pendingQuote = (taskId: string) =>
     state.inbox.find((i) => i.type === 'approval' && i.taskId === taskId && i.kind === 'quote' && i.state === 'pending')
 
@@ -51,25 +87,57 @@ export function createOfficeMock(): Required<OfficeApi> {
     employees: async () => employees.map((e) => ({ ...e, tools: [...e.tools] })),
     tools: async () => businessTools(employees),
     async saveEmployee(input) {
-      const custom = employees.filter(isCustomEmployee)
       const id = (input as Partial<Employee> | null)?.id
-      if (!custom.some((e) => e.id === id) && custom.length >= EMPLOYEE_LIMITS.count) throw new Error(`最多创建 ${EMPLOYEE_LIMITS.count} 位自建员工`)
-      const saved = sanitizeEmployee(input, employees, businessTools(employees).map((t) => t.name))
+      const existing = custom.some((e) => e.id === id)
+      if (!existing && custom.length >= EMPLOYEE_LIMITS.count) throw new Error(`最多创建 ${EMPLOYEE_LIMITS.count} 位自建员工`)
+      if (!existing && freeSeat(roster) === undefined) throw new Error(SEATS_FULL)
+      const saved = sanitizeEmployee(input, mergeEmployees(custom, [], REGISTERED), businessTools(employees).map((t) => t.name))
       const i = custom.findIndex((e) => e.id === saved.id)
-      const nextCustom = i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved]
-      writeCustom(nextCustom)
-      employees = mergeEmployees(nextCustom)
-      emit({ type: 'employees.changed', at: Date.now(), employees })
-      return saved
+      custom = i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved]
+      writeCustom(custom.filter((e) => e.id !== DEMO_CUSTOM.id))
+      const next = applyRoster(roster.hired.some((h) => h.id === saved.id) ? roster : hireInRoster(roster, saved.id, { at: Date.now() }))
+      return next.find((e) => e.id === saved.id) ?? saved
     },
     async deleteEmployee(id) {
-      const target = employees.find((e) => e.id === id)
-      if (target && !isCustomEmployee(target)) throw new Error('内置员工不能删除')
-      const nextCustom = employees.filter(isCustomEmployee).filter((e) => e.id !== id)
-      writeCustom(nextCustom)
-      employees = mergeEmployees(nextCustom)
-      emit({ type: 'employees.changed', at: Date.now(), employees })
-      return employees
+      const target = custom.find((e) => e.id === id)
+      if (!target) {
+        if (employees.some((e) => e.id === id)) throw new Error('内置员工不能删除')
+        return employees
+      }
+      const hired = roster.hired.some((h) => h.id === id)
+      if (hired) assertIdle(id, '删除')
+      custom = custom.filter((e) => e.id !== id)
+      writeCustom(custom.filter((e) => e.id !== DEMO_CUSTOM.id))
+      return applyRoster(hired ? fireInRoster(roster, id, target, Date.now()) : roster)
+    },
+    market: async () => market(),
+    async hire(cardId) {
+      if (isCustomEmployee({ id: cardId } as Employee)) {
+        if (!custom.some((e) => e.id === cardId)) throw new Error('没有这位自建员工')
+        return applyRoster(hireInRoster(roster, cardId, { at: Date.now() }))
+      }
+      const view = market().cards.find((c) => c.id === cardId)
+      if (!view) throw new Error('没有这张岗位卡')
+      if (view.status !== 'hireable') throw new Error(view.status === 'seats_full' ? SEATS_FULL : `现在不能招聘（${view.status}）`)
+      const card = mergeCatalog().find((c) => c.id === cardId)!
+      return applyRoster(hireInRoster(roster, cardId, { card: card.kind === 'builtin' ? undefined : card, at: Date.now() }))
+    },
+    async pause(employeeId, paused) {
+      const next = pauseInRoster(roster, employeeId, paused)
+      if (paused) assertIdle(employeeId, '停用')
+      return applyRoster(next)
+    },
+    async fire(employeeId) {
+      const target = employees.find((e) => e.id === employeeId)
+      if (!target) throw new Error('这位员工不在名单里')
+      const next = fireInRoster(roster, employeeId, target, Date.now())
+      assertIdle(employeeId, '解雇')
+      return applyRoster(next)
+    },
+    async updateHire(employeeId) {
+      const card = mergeCatalog().find((c) => c.id === employeeId)
+      if (!card || card.kind === 'builtin') throw new Error('内置员工随版本自动更新，不需要手动更新')
+      return applyRoster(updateHireInRoster(roster, employeeId, card))
     },
     listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
     async createTask({ goal, assignTo, files, workDir }) {
@@ -108,7 +176,9 @@ export function createOfficeMock(): Required<OfficeApi> {
       const s = state.tasks[taskId]?.steps.find((x) => x.id === stepId)
       if (!s) throw new Error('步骤不存在')
       if (s.status !== 'pending') throw new Error('只能改派还没开始的步骤')
-      if (!employees.some((e) => e.id === employeeId) || s.expert === employeeId) return
+      const to = employees.find((e) => e.id === employeeId)
+      if (to?.state === 'paused') throw new Error(`「${to.name}」休假中，不能派活`)
+      if (!to || s.expert === employeeId) return
       emit({ type: 'step.assigned', at: Date.now(), taskId, stepId, from: s.expert, to: employeeId })
     },
     onEvent(cb) {

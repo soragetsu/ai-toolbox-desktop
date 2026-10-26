@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
-import { isCustomEmployee, mergeEmployees } from '@toolbox/office'
+import { ROSTER_KEY } from '@toolbox/office'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
@@ -24,7 +24,7 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, officeTeam, registerOfficeIpc } from './office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -133,8 +133,9 @@ async function initCore() {
   const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
-  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）
-  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']) }) : undefined
+  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按名单限制工具（见 main/office.ts）；运行中名单变了的会话改走 Direct
+  const sessionTools = officeSessionTools(teamOf(), userSettings['office.customEmployees'], userSettings[ROSTER_KEY])
+  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools }) : undefined
   core = dsh
     ? new AgentCore(
         dsh,
@@ -147,8 +148,8 @@ async function initCore() {
   useElectronHost({ BrowserWindow })
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
-  // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
-  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf()))] })
+  // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份名单快照（名单变动后重启生效；实际校验以 TaskService 为准）。
+  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(officeTeam({ experts: teamOf(), custom: userSettings['office.customEmployees'], roster: userSettings[ROSTER_KEY] }).team)] })
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连
@@ -160,9 +161,12 @@ async function initCore() {
     experts: teamOf,
     customEmployees: () => userSettings['office.customEmployees'],
     updateCustomEmployees: (custom) => updateSettings({ 'office.customEmployees': custom }),
+    roster: () => userSettings[ROSTER_KEY],
+    updateRoster: (roster) => updateSettings({ [ROSTER_KEY]: roster }),
+    dshSessionTools: dsh ? sessionTools : undefined,
     llm: () => llmTarget(llmHost, 'assistant'),
     dsh,
-    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom() && !mergeEmployees(userSettings['office.customEmployees'], teamOf()).some(isCustomEmployee),
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
   })
 }
 
