@@ -69,6 +69,7 @@
 | `feat/task-handoff` | 任务接力（E1 修正）：`packages/office` 的 `assignTo` 首步直达后由管家续拆（`TaskService.relay` / `continuePrompt`、续拆上限、续做报价）、员工 `handoff_to` 主动交接（`packages/office/src/handoff.ts`、`main/office.ts` 注入、`packages/agent` 引擎额外工具）、步骤汇报回流到任务卡 / 执行栏；产出卡片可点开（`components/OutputViewer.tsx`、`files:readText`、JSON / Markdown 内置预览、`AssetPreview` 视频、成果墙与「查看报告」入口）、office mock 同步 | 已开 PR（#81）；待实测真实模型下的续拆与交接、真实产出文件预览 |
 | `feat/template-fix` | 实测三修续：模板槽位引用别名归一（`cue` / `slot` / `slotId` / `segment`）与带可用槽位、正确字段、最小示例的可行动报错（`plugins/clone/src/template.ts`）；`editor.copywrite` 输出预算按条数 / 时长 / 输入自适应、撞长度上限换更大预算重试一次并给可执行建议（`plugins/editor/src/copywrite.ts`）；同一工具连续 3 次失败且输入没有实质变化时立即结束会话、本步不再重试（`packages/office/src/task-service.ts` 的 `SAME_TOOL_FAILURES_BEFORE_STOP`） | 已开 PR（基于 feat/white-bg），待实测 |
 | `feat/white-bg` | 爆款复刻实测三修：`clone.build` 支持纯色底（`background` / `bg:{color}`，FFmpeg color 源按画布 / 帧率 / 目标时长生成主轨，构建记录用 base 哈希标来源；`plugins/clone/src/build.ts`、`src/index.ts` schema）；`clone.script` 输出预算自适应（按槽位字数与重试放大 maxTokens、长度上限错误换预算重试并给下一步，`plugins/clone/src/script.ts`）；工具连续失败不再当完成（`packages/office/src/task-service.ts` 的连续失败计数、步骤 summary 兜底，`components/assistant/TaskCard.tsx` / `ExecutionRail.tsx` 显示失败原因与「继续」）；`packages/office/src/employees.ts` 剪辑师提示补纯色底 | 待实测 |
+| `feat/clone-guard` | 爆款复刻防跑偏 + 防重复扣费：`plugins/clone`（`clone.template` 强制完整读解、0 事件报错、内联模板标记与校验提示透出、`at.text` 锚点、同帧 / 1 帧告警、文案与原片近似拒绝、素材回执落盘续取、配音按槽位缓存并按内容隔离、构建快照音频）、`plugins/image/src/video.ts` 回执落盘续取、`packages/office` 付费步骤不自动重试与 director 说明追加（基于 feat/template-fix） | 进行中 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
