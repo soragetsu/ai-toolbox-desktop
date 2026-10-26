@@ -34,7 +34,11 @@ export function StepList({ steps }: { steps: Step[] }) {
             </motion.span>
             <div className="min-w-0 flex-1">
               <div className={clsx('truncate text-[13px] leading-[22px]', dim ? 'text-[var(--ink-3)]' : 'font-medium text-ink')} title={step.title}>{step.title}</div>
-              {sub && <div className={clsx('truncate text-[12px] tabular-nums', step.status === 'failed' ? 'text-[var(--dot-wait)]' : 'text-[var(--ink-3)]')} title={sub}>{sub}</div>}
+              {step.status === 'done' && step.summary
+                ? <p className="mt-0.5 line-clamp-2 text-[12px] leading-[1.5] text-[var(--ink-2)]" title={step.summary} data-testid="step-summary">
+                    <span className="text-[var(--ink-3)]">{nameOf(step.expert)} · </span>{step.summary}
+                  </p>
+                : sub && <div className={clsx('truncate text-[12px] tabular-nums', step.status === 'failed' ? 'text-[var(--dot-wait)]' : 'text-[var(--ink-3)]')} title={sub}>{sub}</div>}
               {step.status === 'running' && <div className="mt-2 h-[3px] w-[150px] max-w-full overflow-hidden rounded-full bg-[var(--bg-hover)]" aria-label={`进度 ${Math.round(step.progress)}%`}>
                 <i className="execution-progress block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(0, Math.min(100, step.progress))}%` }} />
               </div>}

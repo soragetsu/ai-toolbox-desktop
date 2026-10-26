@@ -24,7 +24,7 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -146,6 +146,9 @@ async function initCore() {
   // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）
   useElectronHost({ BrowserWindow })
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
+  // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
+  // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
+  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf()))] })
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连

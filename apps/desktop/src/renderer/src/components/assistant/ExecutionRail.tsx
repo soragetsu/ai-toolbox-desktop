@@ -6,6 +6,7 @@ import { useNav } from '../../lib/nav'
 import { TASK_TXT } from '../office/shared/format'
 import { ApprovalBatchCard, QuoteActions } from './ApprovalBatchCard'
 import { OutputThumb } from './OutputStrip'
+import { ReportButton } from '../OutputViewer'
 import { StepList } from './StepList'
 import type { ChatExecution } from './execution'
 
@@ -68,7 +69,7 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
 
       <AnimatePresence initial={false}>{(quote || others.length > 0) && <motion.div key="approvals" exit={{ opacity: 0, y: -2 }} transition={{ duration: 0.15, ease: EASE }} className="mt-3 grid shrink-0 gap-3" aria-label="需要你确认">
         {quote && <div className="rounded-[var(--r-xl)] bg-[var(--bg-card)] p-4 shadow-[0_0_0_1.5px_var(--ink),var(--shadow-raise)]" data-testid="execution-approval" data-approval-id={quote.id}>
-          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink"><i className="h-[7px] w-[7px] rounded-full bg-[var(--dot-wait)]" />确认报价，开工</div>
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink"><i className="h-[7px] w-[7px] rounded-full bg-[var(--dot-wait)]" />{quote.title || '确认报价，开工'}</div>
           <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--ink-3)]">{total} 步 · {aboutQuote(estimatedCredits)}；扣费或对外发送时会再单独问你。</p>
           <div className="mt-3"><QuoteActions approval={quote} /></div>
         </div>}
@@ -78,6 +79,7 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
 
       {outputs.length > 0 && <section className="mt-4 shrink-0" aria-label="任务产出">
         <div className="flex items-center text-[13px] font-semibold text-ink">产出<span className="ml-1.5 font-medium tabular-nums text-[var(--ink-3)]">{outputs.length}</span>
+          <ReportButton outputs={outputs} className="ml-2" />
           <button onClick={() => go('image', 'view=library')} className="ml-auto flex items-center gap-0.5 text-[12px] font-normal text-[var(--ink-2)] hover:text-ink">素材库<ArrowRight size={13} /></button>
         </div>
         <div className="mt-2.5 grid grid-cols-2 gap-2.5">

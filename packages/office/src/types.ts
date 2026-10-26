@@ -71,6 +71,15 @@ export interface OutputRef {
   at: number
 }
 
+/** 员工主动交接：这一步收尾后由 to 接着做（宿主据此追加后续步骤） */
+export interface StepHandoff {
+  to: string
+  reason: string
+  at: number
+  /** 宿主已经据此追加过后续步骤，不再重复追加 */
+  used?: boolean
+}
+
 export interface Step {
   id: string
   title: string
@@ -90,6 +99,10 @@ export interface Step {
   progress: number
   /** 如「2/3」「重试 1/2」 */
   note: string
+  /** 员工这一步收尾时的一段文字总结（对话任务卡 / 执行栏显示；产出卡片另存） */
+  summary?: string
+  /** 员工主动交接给谁（见 handoff_to 工具） */
+  handoff?: StepHandoff
   error: string | null
   retries: number
   outputs: string[]
@@ -136,6 +149,10 @@ export interface Task {
   outputs: string[]
   /** failed / canceled 的原因，如「应用重启」「老板取消」 */
   reason?: string
+  /** 管家续拆已追加的轮数（上限见 TaskService maxContinuations） */
+  continuations?: number
+  /** 员工主动交接已追加的次数（上限见 TaskService maxRelays） */
+  relays?: number
   createdAt: number
   updatedAt: number
 }
@@ -316,6 +333,8 @@ export type OfficeEvent =
   | (Ev<'task.created'> & { task: Task })
   /** 经理拆解完成，写入步骤 */
   | (Ev<'task.planned'> & { taskId: string; steps: Step[] })
+  /** 接手继续：员工交接或管家续拆追加了步骤（steps 是追加后的完整步骤表） */
+  | (Ev<'task.continued'> & { taskId: string; steps: Step[]; round: number; reason?: string })
   /** 报价完成，任务进入 quoted；随后会有 kind=quote 的 approval.requested */
   | (Ev<'task.quoted'> & { taskId: string; quote: Quote })
   /** 任务状态变化（running / waiting_approval / done / failed / canceled），原型：taskStatus */
@@ -325,7 +344,7 @@ export type OfficeEvent =
   | (Ev<'step.started'> & { taskId: string; stepId: string; employeeId: string })
   | (Ev<'step.progress'> & { taskId: string; stepId: string; progress: number; note?: string })
   | (Ev<'step.output'> & { taskId: string; stepId: string; output: OutputRef })
-  | (Ev<'step.done'> & { taskId: string; stepId: string; note?: string })
+  | (Ev<'step.done'> & { taskId: string; stepId: string; note?: string; summary?: string })
   /** willRetry=true 时随后会有 step.retry；否则任务停在 failed 等老板处理 */
   | (Ev<'step.failed'> & { taskId: string; stepId: string; error: string; retries: number; willRetry: boolean })
   | (Ev<'step.retry'> & { taskId: string; stepId: string; attempt: number; maxRetries: number; note?: string })

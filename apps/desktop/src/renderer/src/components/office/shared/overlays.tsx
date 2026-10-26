@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import clsx from 'clsx'
 import { DEMO_GOAL, type ApprovalDecision, type Employee, type InboxItem, type OfficeState, type OutputRef, type Step, type Task } from '@toolbox/office'
 import { KIND_TXT, ROUTE_TXT, STEP_TXT, TASK_TXT, TONE, fmtTime, spendTxt, type Tone } from './format'
+import { OutputViewer, openInFolder, openWithSystem, outputPreviewKind, outputSrc } from '../../OutputViewer'
 
 type Approval = Extract<InboxItem, { type: 'approval' }>
 export type Pos = { x: number; y: number; r?: number } | null
@@ -35,7 +36,8 @@ export function Anchored({ getPos, width = 340, children, onClose, title, tone, 
         let x = p.x + R + GAP, y = p.y - h * 0.35
         let side: 'l' | 'r' = 'l'
         if (x + w > W - 16) { x = p.x - R - GAP - w; side = 'r' }
-        if (x < 16) x = Math.max(16, Math.min(W - w - 16, p.x - w / 2))
+        // 锚点在视野外（镜头带到别处）时也夹在容器里，卡片不会跑到屏幕外
+        x = Math.max(16, Math.min(Math.max(16, W - w - 16), x))
         y = Math.max(16, Math.min(H - h - 72, y))
         el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`
         el.style.opacity = '1'
@@ -295,14 +297,32 @@ const KIND_LABEL: Record<OutputRef['kind'], string> = { text: '文本', image: '
 export function OutputPreview({ out, state, employees }: { out: OutputRef; state: OfficeState; employees: Employee[] }) {
   const task = state.tasks[out.taskId]
   const step = task?.steps.find((s) => s.id === out.stepId)
+  const [viewer, setViewer] = useState(false)
+  const kind = outputPreviewKind(out)
+  const media = kind === 'image' || kind === 'video'
+  const open = () => (kind === 'other' ? openInFolder(out) : setViewer(true))
   return (
     <div className="space-y-2.5">
-      <div className="grid aspect-[16/10] place-items-center rounded-[12px] bg-gradient-to-br from-[#F5F6F8] to-[#E6E7EA] text-[12px] tracking-wide text-[#A3A6AD]">{KIND_LABEL[out.kind]}</div>
+      <button type="button" onClick={open} title="点击预览" data-testid="wall-output-open"
+        className="group relative grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-[12px] bg-gradient-to-br from-[#F5F6F8] to-[#E6E7EA] text-[12px] tracking-wide text-[#A3A6AD] transition hover:shadow-[0_0_0_1.5px_#A3A6AD]">
+        {out.kind === 'image' && out.ref
+          ? <img src={outputSrc(out.ref)} alt={out.name} className="h-full w-full object-cover" />
+          : <span className="flex flex-col items-center gap-1">
+              <span>{KIND_LABEL[out.kind]}</span>
+              <span className="text-[11px] opacity-0 transition-opacity group-hover:opacity-100">点击预览</span>
+            </span>}
+      </button>
       {out.preview && <p className="whitespace-pre-wrap rounded-[10px] bg-[#F5F6F8] px-3 py-2 text-[12px]">{out.preview}</p>}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Btn kind="go" onClick={open} data-testid="wall-output-preview">{media ? '播放 / 查看' : kind === 'other' ? '在文件夹中显示' : '预览内容'}</Btn>
+        {out.ref && !media && <Btn onClick={() => openWithSystem(out)}>用默认应用打开</Btn>}
+        {out.ref && <Btn onClick={() => openInFolder(out)}>在文件夹中显示</Btn>}
+      </div>
       <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#6E7178]">
         来自 {step ? `第 ${task!.steps.indexOf(step) + 1} 步「${step.title}」` : '—'} · <Who e={who(employees, out.employeeId)} /> · {fmtTime(out.at)}
       </div>
-      <p className="text-[11px] text-[#A3A6AD]">{out.ref ? `素材库：${out.ref}` : '演示数据：占位预览，真实成果在素材库里。'}</p>
+      <p className="break-all text-[11px] text-[#A3A6AD]">{out.ref ? `文件：${out.ref}` : '演示数据：占位预览，真实成果在素材库里。'}</p>
+      <OutputViewer output={viewer ? out : null} onClose={() => setViewer(false)} />
     </div>
   )
 }

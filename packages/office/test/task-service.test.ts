@@ -128,7 +128,10 @@ test('工具审批只阻塞一个员工：画师等审批时文案照常完成�
 })
 
 test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员工收到本机文件上下文', async () => {
-  const { svc, prompts } = setup(async () => ({ text: '导演已完成' }))
+  // 点名员工做完第一棒后，管家会给一次「还有没有后续」的续拆（这里回答已完成）
+  const { svc, prompts } = setup(async (req) => ({
+    text: req.employee.id === 'butler' ? '```json\n{"steps":[]}\n```' : '导演已完成',
+  }))
   const t = await svc.createTask({
     goal: '@爆款导演 复刻这条参考片',
     assignTo: 'director',
@@ -145,7 +148,7 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
   await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
   assert.equal(statusOf(svc, t.id), 'done')
-  assert.deepEqual(prompts.map((p) => p.sessionId), ['office-director'])
+  assert.deepEqual(prompts.map((p) => p.sessionId), ['office-director', 'office-butler'])
   assert.match(prompts[0].text, /老板附带的本机文件/)
   assert.match(prompts[0].text, /reference\.mp4/)
   assert.match(prompts[0].text, /D:\\素材\\reference\.mp4/)
@@ -153,7 +156,8 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
   assert.match(prompts[0].text, /本任务的项目文件夹：D:\\项目\\爆款复刻/)
   assert.match(prompts[0].text, /素材、成片等产出优先保存到这里/)
   assert.match(prompts[0].text, /outDir 且你未明确指定时，默认传入此路径/)
-  assert.equal(prompts.filter((p) => p.sessionId === 'office-butler').length, 0)
+  assert.match(prompts[1].text, /接着往下拆/)
+  assert.equal(prompts.filter((p) => p.sessionId === 'office-butler').length, 1)
 })
 
 test('files 进入普通拆解任务的每个执行步骤提示', async () => {
@@ -178,7 +182,9 @@ test('assignTo 校验员工存在，不创建无效任务', async () => {
 })
 
 test('删除自建员工不影响已创建任务的报价与执行', async () => {
-  const { svc, events, prompts } = setup(async () => ({ text: '复核完成' }))
+  const { svc, events, prompts } = setup(async (req) => ({
+    text: req.employee.id === 'butler' ? '```json\n{"steps":[]}\n```' : '复核完成',
+  }))
   const custom = sanitizeEmployee({ id: 'cust-check1', name: '复核员', role: '核查', duty: '核查事实', tools: [] }, EMPLOYEES)
   svc.updateEmployees([...EMPLOYEES, custom])
   const t = await svc.createTask({ goal: '核查资料', assignTo: custom.id })

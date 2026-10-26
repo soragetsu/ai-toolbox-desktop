@@ -303,6 +303,8 @@ const api = {
     pathOf: (f: File) => webUtils.getPathForFile(f),
     showInFolder: (p: string) => ipcRenderer.invoke('files:showInFolder', p),
     openPath: (p: string) => ipcRenderer.invoke('files:openPath', p),
+    /** 只读预览文本类产出（.json / .md / .txt 等），超过 512KB 截断 */
+    readText: (p: string): Promise<{ text: string; truncated: boolean }> => ipcRenderer.invoke('files:readText', p),
     /** 拖入的路径是否为文件夹 */
     isDir: (p: string): Promise<boolean> => ipcRenderer.invoke('files:isDir', p),
     /** 本地文件 → 可在 <img>/<video> 中使用的 toolbox-media:// 地址 */
