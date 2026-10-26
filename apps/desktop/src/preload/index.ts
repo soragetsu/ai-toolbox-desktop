@@ -164,6 +164,7 @@ export interface Asset {
   kind: 'image' | 'video'
   size: number
   mtime: number
+  source: 'assets' | 'exports' | 'render'
   meta?: { prompt?: string; negative?: string; seed?: number; width?: number; height?: number; [k: string]: unknown }
 }
 

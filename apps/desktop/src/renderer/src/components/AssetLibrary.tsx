@@ -8,11 +8,11 @@ import { assetUrl } from './AssetPreview'
 import { popIn, rowIn, stagger } from '../lib/motion'
 import type { Asset } from '../../../preload'
 
-/** 生图 / 生视频共用的素材库：dataDir/assets 下的图片与视频 */
-export type AssetFilter = 'all' | 'image' | 'video'
+/** 生图 / 生视频共用的素材库：生成素材、剪辑成片与复刻成片 */
+export type AssetFilter = 'all' | 'image' | 'video' | 'exports' | 'render'
 
 const FILTER_KEY = 'toolbox:assetFilter:'
-const UNIT: Record<AssetFilter, string> = { all: '项', image: '张', video: '个' }
+const UNIT: Record<AssetFilter, string> = { all: '项', image: '张', video: '个', exports: '个', render: '个' }
 
 export function useAssetLibrary() {
   const [assets, setAssets] = useState<Asset[]>([])
@@ -30,18 +30,18 @@ export function useAssetLibrary() {
 /** 素材库筛选，按页面记住上次的选择 */
 export function useAssetFilter(page: string, initial: AssetFilter) {
   const [filter, setRaw] = useState<AssetFilter>(() => {
-    try { const v = localStorage.getItem(FILTER_KEY + page); if (v === 'all' || v === 'image' || v === 'video') return v } catch {}
+    try { const v = localStorage.getItem(FILTER_KEY + page); if (v === 'all' || v === 'image' || v === 'video' || v === 'exports' || v === 'render') return v } catch {}
     return initial
   })
   const setFilter = (v: AssetFilter) => { setRaw(v); try { localStorage.setItem(FILTER_KEY + page, v) } catch {} }
   return [filter, setFilter] as const
 }
 
-export const filterAssets = (assets: Asset[], f: AssetFilter) => (f === 'all' ? assets : assets.filter((a) => a.kind === f))
+export const filterAssets = (assets: Asset[], f: AssetFilter) => (f === 'all' ? assets : assets.filter((a) => f === 'video' ? a.source === 'assets' && a.kind === 'video' : f === 'exports' || f === 'render' ? a.source === f : a.kind === f))
 export const countLabel = (n: number, f: AssetFilter) => `${n} ${UNIT[f]}`
 
 export function AssetFilterTabs({ value, onChange }: { value: AssetFilter; onChange: (v: AssetFilter) => void }) {
-  return <Segmented inline size="sm" value={value} onChange={onChange} options={[{ value: 'all', label: '全部' }, { value: 'image', label: '图片' }, { value: 'video', label: '视频' }]} />
+  return <Segmented inline size="sm" value={value} onChange={onChange} options={[{ value: 'all', label: '全部' }, { value: 'image', label: '图片' }, { value: 'video', label: '生成视频' }, { value: 'exports', label: '剪辑视频' }, { value: 'render', label: '复刻视频' }]} />
 }
 
 const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })

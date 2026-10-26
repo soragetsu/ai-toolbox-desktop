@@ -7,7 +7,7 @@
   "types": "src/index.ts",
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "tsx test/grsai.mjs && tsx test/grsai-direct.mjs && tsx test/video.mjs"
+    "test": "tsx test/grsai.mjs && tsx test/grsai-direct.mjs && tsx test/video.mjs && tsx test/assets.mjs"
   },
   "dependencies": {
     "@toolbox/plugin-sdk": "workspace:*"
