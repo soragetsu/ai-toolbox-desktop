@@ -560,6 +560,26 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
         warnings: [],
       }
     },
+    // 复刻模板（固定摘要）
+    'clone.template': async (i) => {
+      await sleep(300)
+      const id = i?.taskId ?? 'analyze-mock'
+      const slots = [['hook', '数字钩子', [8, 16]], ['item1', '第一条', [20, 40]], ['items', '中间几条', [40, 90]], ['final', '压轴', [20, 40]], ['cta', '号召', [6, 14]]]
+      return {
+        path: i?.taskId || !i?.format ? `assets/${id}/template.json` : `clone/templates/${i.format}.json`, reused: false,
+        summary: {
+          format: i?.format ?? 'listicle',
+          slots: slots.map(([sid, name, chars]) => ({ id: sid, name, chars })),
+          marks: [
+            { name: 'hook', cue: 'hook', meaning: '开场钩子', range: true, required: true },
+            { name: 'reveal', cue: 'final', meaning: '揭晓 / 压轴的答案', range: true, required: true },
+            { name: 'cta', cue: 'cta', meaning: '结尾号召', range: false, required: true },
+          ],
+          events: 9, estimateMs: 21000,
+        },
+        warnings: [],
+      }
+    },
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))

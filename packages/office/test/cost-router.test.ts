@@ -1,7 +1,7 @@
 /** CostRouter 与拆解解析，离线运行 */
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CostRouter, EMPLOYEES, allowedTools, buildEmployees, parsePlan, routeFromSettings, visibleEmployees } from '../src/index'
+import { CostRouter, EMPLOYEES, allowedTools, buildEmployees, parsePlan, routeFromSettings, toolLabel, visibleEmployees } from '../src/index'
 
 test('按现有设置决定路由：生图 / 语音 / 大模型 / 联网搜索 / 本机', () => {
   assert.equal(routeFromSettings({}, 'image.generate'), 'cloud')
@@ -70,4 +70,10 @@ test('读片 clone.read：走「拆片 · 读图」板块，不跟随统一模�
   assert.equal(routeFromSettings({ llmFeatures: { 'clone.vision': { providerId: 'gone' } } }, 'clone.read'), 'cloud')
   const director = EMPLOYEES.find((e) => e.tools.includes('clone.read'))
   assert.ok(director, '应有员工能用 clone.read')
+})
+
+test('复刻模板 clone.template：本机执行、导演可用、有中文名', () => {
+  assert.equal(routeFromSettings({}, 'clone.template'), 'local')
+  assert.equal(toolLabel('clone.template'), '复刻模板')
+  assert.ok(EMPLOYEES.find((e) => e.id === 'director')!.tools.includes('clone.template'))
 })
