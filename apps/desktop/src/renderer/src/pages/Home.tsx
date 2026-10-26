@@ -8,7 +8,7 @@ import { useNav } from '../lib/nav'
 import { useOffice } from '../components/office/shared/useOffice'
 import type { Asset } from '../../../preload'
 import type { TaskFile } from '@toolbox/office'
-import { TaskAttachmentButton, TaskAttachmentChips } from '../components/assistant/TaskAttachments'
+import { TaskAttachmentButton, TaskAttachmentChips, TaskDropHint, TaskWorkDirButton, TaskWorkDirChip, useTaskFileDrop } from '../components/assistant/TaskAttachments'
 import { mergeTaskFiles, type ChatDraft } from '../components/assistant/dispatch'
 import vacTop from '../assets/home/vac-top-black.jpg'
 import vacSide from '../assets/home/vac-side-black.jpg'
@@ -39,6 +39,7 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraf
   const { state } = useOffice()
   const [draft, setDraft] = useState('')
   const [files, setFiles] = useState<TaskFile[]>([])
+  const [workDir, setWorkDir] = useState<string>()
   const [category, setCategory] = useState('推荐')
   const [all, setAll] = useState(false)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -53,11 +54,13 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraf
   const status = localMode ? '离线体验 · 本地功能可在专业模式使用' : busy ? '仓仓和专家团队正在处理你的任务' : running.length ? `办公室有 ${running.length} 个任务正在推进` : latestDone ? '最近任务已完成 · 产出已就绪' : '仓仓在待命 · 今天还没开工'
   const shown = all ? TEMPLATES : category === '推荐' ? TEMPLATES.slice(0, 3) : TEMPLATES.filter((t) => t.category === category)
   useEffect(() => {
-    const focus = () => { setDraft(''); setFiles([]); input.current?.focus() }
+    const focus = () => { setDraft(''); setFiles([]); setWorkDir(undefined); input.current?.focus() }
     window.addEventListener('hela:new-task', focus)
     return () => window.removeEventListener('hela:new-task', focus)
   }, [])
-  const submit = () => { if (!localMode && draft.trim()) onDraft({ text: draft.trim(), files }) }
+  const addFiles = (added: TaskFile[]) => setFiles((current) => mergeTaskFiles(current, added))
+  const { dragging, dropProps } = useTaskFileDrop(addFiles)
+  const submit = () => { if (!localMode && draft.trim()) onDraft({ text: draft.trim(), files, workDir }) }
   return (
     <div className="home-page mx-auto w-full max-w-[var(--content-max)] px-1 pb-8 pt-7 text-ink">
       <section className="flex items-center gap-6">
@@ -69,19 +72,21 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraf
         </div>
       </section>
 
-      <section className="mt-5 flex min-h-[128px] flex-col rounded-[18px] bg-[var(--bg-card)] px-5 pb-4 pt-5 shadow-[0_0_0_1px_var(--line-input),var(--shadow-raise)] transition-shadow duration-200" data-testid="home-composer">
+      <section {...dropProps} className="relative mt-5 flex min-h-[128px] flex-col rounded-[18px] bg-[var(--bg-card)] px-5 pb-4 pt-5 shadow-[0_0_0_1px_var(--line-input),var(--shadow-raise)] transition-shadow duration-200" data-testid="home-composer">
         <textarea ref={input} value={draft} onChange={(e) => setDraft(e.target.value)} rows={2} aria-label="任务内容" data-testid="home-task-input"
           placeholder={localMode ? '离线体验下，可从左侧专业模式使用本地功能' : '告诉仓仓你要什么，比如「给新品扫地机做一套 618 主图」'}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit() } }}
           className="min-h-[52px] w-full resize-none bg-transparent text-[16px] leading-relaxed text-ink outline-none placeholder:text-[var(--ink-4)]" />
-        <div className="mb-2 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /></div>
+        <div className="mb-2 flex flex-wrap gap-1.5 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /><TaskWorkDirChip path={workDir} onRemove={() => setWorkDir(undefined)} /></div>
         <div className="mt-auto flex items-center gap-2">
-          <TaskAttachmentButton onAdd={(added) => setFiles((current) => mergeTaskFiles(current, added))} />
+          <TaskAttachmentButton onAdd={addFiles} />
+          <TaskWorkDirButton value={workDir} onChange={setWorkDir} />
           <button onClick={onExperts} disabled={localMode} title={localMode ? '离线体验模式无法使用专家团' : '选择成员'} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)] disabled:opacity-45"><AtSign size={15} />成员</button>
           <span className="ml-auto mr-2 text-[13px] tabular-nums text-[var(--ink-4)]">{localMode ? '暂不计积分' : '约 0 积分'}</span>
           <button onClick={submit} disabled={localMode || !draft.trim()} aria-label="进入对话草稿" title={localMode ? '离线体验模式无法使用专家团' : '进入对话草稿，不会直接发送'} data-testid="home-task-submit"
             className="grid h-9 w-9 place-items-center rounded-full bg-[var(--ink)] text-[var(--bg-app)] shadow-sm transition disabled:bg-[var(--bg-hover)] disabled:text-[var(--ink-4)] disabled:shadow-none"><ArrowUp size={17} /></button>
         </div>
+        <TaskDropHint active={dragging} />
       </section>
 
       <div className="mt-8 flex items-center gap-1 overflow-x-auto">

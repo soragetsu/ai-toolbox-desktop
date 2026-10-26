@@ -133,10 +133,12 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
     goal: '@爆款导演 复刻这条参考片',
     assignTo: 'director',
     files: [{ path: 'D:\\素材\\reference.mp4', name: 'reference.mp4', kind: 'video' }],
+    workDir: 'D:\\项目\\爆款复刻',
   })
   await until(() => statusOf(svc, t.id) === 'quoted' && svc.gate.pending(t.id).length === 1)
   const quoted = svc.getTask(t.id)!
   assert.equal(quoted.assignTo, 'director')
+  assert.equal(quoted.workDir, 'D:\\项目\\爆款复刻')
   assert.deepEqual(quoted.steps.map((s) => s.expert), ['director'])
   assert.equal(prompts.length, 0, '报价前不调用管家模型拆解')
   assert.equal(svc.gate.pending(t.id)[0].kind, 'quote')
@@ -148,6 +150,9 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
   assert.match(prompts[0].text, /reference\.mp4/)
   assert.match(prompts[0].text, /D:\\素材\\reference\.mp4/)
   assert.match(prompts[0].text, /视频可用于拆片 \/ 复刻/)
+  assert.match(prompts[0].text, /本任务的项目文件夹：D:\\项目\\爆款复刻/)
+  assert.match(prompts[0].text, /素材、成片等产出优先保存到这里/)
+  assert.match(prompts[0].text, /outDir 且你未明确指定时，默认传入此路径/)
   assert.equal(prompts.filter((p) => p.sessionId === 'office-butler').length, 0)
 })
 

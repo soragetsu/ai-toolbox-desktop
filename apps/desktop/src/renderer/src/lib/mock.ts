@@ -303,7 +303,7 @@ export function installMock() {
         { path: 'C:\\Users\\预览\\Pictures\\产品主图.png', name: '产品主图.png', kind: 'image' },
         { path: 'C:\\Users\\预览\\Documents\\产品资料.pdf', name: '产品资料.pdf', kind: 'file' },
       ],
-      pickDir: async () => null,
+      pickDir: async () => 'C:\\Users\\预览\\Documents\\扫地机项目',
       pathOf: (f: File) => f.name,
       showInFolder: async () => {},
       openPath: async () => '',

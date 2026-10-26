@@ -140,9 +140,10 @@ export class TaskService {
     const assignTo = req.assignTo?.trim()
     if (assignTo) this.employee(assignTo)
     const files = normalizeTaskFiles(req.files)
+    const workDir = req.workDir?.trim().slice(0, 4096) || undefined
     const now = this.now()
     const task: Task = {
-      id: this.id('task'), title: (req.title ?? '').trim() || goal.slice(0, 24), goal, assignTo, files, owner: MANAGER_ID, status: 'draft',
+      id: this.id('task'), title: (req.title ?? '').trim() || goal.slice(0, 24), goal, assignTo, files, workDir, owner: MANAGER_ID, status: 'draft',
       steps: [], spent: emptySpend(), outputs: [], createdAt: now, updatedAt: now,
     }
     this.tasks.set(task.id, task)
@@ -491,6 +492,7 @@ export class TaskService {
       s.brief ? `要求：${s.brief}` : '',
       s.tools.length ? `可用工具：${s.tools.join(', ')}` : '',
       taskFileContext(t.files),
+      t.workDir ? `本任务的项目文件夹：${t.workDir}；素材、成片等产出优先保存到这里。编辑器类工具需要 outDir 且你未明确指定时，默认传入此路径。` : '',
       deps.length ? `前面同事交来的：\n${deps.join('\n')}` : '',
       s.retries ? `上一次失败了（第 ${s.retries} 次重试），换个做法避开同样的问题。` : '',
       '完成后用几句话交代产出。',

@@ -104,6 +104,7 @@ export function registerOfficeIpc() {
       title: req?.title ? String(req.title) : undefined,
       assignTo: req?.assignTo ? String(req.assignTo) : undefined,
       files: Array.isArray(req?.files) ? req.files : undefined,
+      workDir: req?.workDir ? String(req.workDir) : undefined,
     })
   })
   ipcMain.handle('office:confirmQuote', async (_e, taskId: string, accept: boolean) => (await svc()).confirmQuote(String(taskId), Boolean(accept)))

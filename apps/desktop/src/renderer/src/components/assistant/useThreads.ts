@@ -95,12 +95,12 @@ export function useThreads(host: string) {
     setBusyAll(busyRef.current)
   }, [])
 
-  const send = useCallback(async (tid: ThreadId, text: string, mentions: string[] = [], files: TaskFile[] = []) => {
+  const send = useCallback(async (tid: ThreadId, text: string, mentions: string[] = [], files: TaskFile[] = [], workDir?: string) => {
     const cid = activeRef.current
     if (busyRef.current[cid]?.[tid]) return
     setBusy(cid, tid, true)
     const dm = tid.startsWith('dm:') ? tid.slice(3) : undefined
-    const user: Item = { kind: 'user', id: uid(), text, mentions, files }
+    const user: Item = { kind: 'user', id: uid(), text, mentions, files, workDir }
     const conv = convsRef.current.find((c) => c.id === cid)
     const history = toHistory([...(conv?.threads[tid] ?? []), user])
     patch(cid, tid, (items) => [...items, user])

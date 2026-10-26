@@ -113,6 +113,7 @@ export interface CreateTaskRequest {
   title?: string
   assignTo?: string
   files?: TaskFile[]
+  workDir?: string
 }
 
 export interface Task {
@@ -123,6 +124,8 @@ export interface Task {
   assignTo?: string
   /** 老板附带的本机 / 素材库文件 */
   files?: TaskFile[]
+  /** 素材与成果优先保存的项目文件夹 */
+  workDir?: string
   /** 负责员工（经理） */
   owner: string
   status: TaskStatus

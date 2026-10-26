@@ -6,7 +6,7 @@ import { Avatar } from './Avatar'
 import { detectExperts } from './experts'
 import type { Employee, TaskFile } from '@toolbox/office'
 import type { Expert } from './types'
-import { TaskAttachmentButton, TaskAttachmentChips } from './TaskAttachments'
+import { TaskAttachmentButton, TaskAttachmentChips, TaskDropHint, TaskWorkDirButton, TaskWorkDirChip, useTaskFileDrop } from './TaskAttachments'
 import { mergeTaskFiles } from './dispatch'
 
 export interface ComposerHandle {
@@ -28,18 +28,20 @@ export const Composer = forwardRef<ComposerHandle, {
   placeholder?: string
   initialText?: string
   initialFiles?: TaskFile[]
+  initialWorkDir?: string
   employees?: Employee[]
-  onSend(text: string, mentions: string[], files: TaskFile[]): void
+  onSend(text: string, mentions: string[], files: TaskFile[], workDir?: string): void
   onSense?(ids: string[]): void
-}>(function Composer({ experts, busy, mention = true, placeholder, initialText = '', initialFiles = [], employees, onSend, onSense }, ref) {
+}>(function Composer({ experts, busy, mention = true, placeholder, initialText = '', initialFiles = [], initialWorkDir, employees, onSend, onSense }, ref) {
   const [text, setText] = useState(initialText)
   const [chips, setChips] = useState<string[]>([])
   const [files, setFiles] = useState<TaskFile[]>(initialFiles)
+  const [workDir, setWorkDir] = useState(initialWorkDir)
   const [pk, setPk] = useState<{ q: string; act: number } | null>(null)
   const input = useRef<HTMLInputElement>(null)
   const root = useRef<HTMLDivElement>(null)
-  const state = useRef({ text, chips, files })
-  state.current = { text, chips, files }
+  const state = useRef({ text, chips, files, workDir })
+  state.current = { text, chips, files, workDir }
   const byId = (id: string) => experts.find((e) => e.id === id)
 
   const sensed = chips.length ? chips : mention ? detectExperts(text, experts) : []
@@ -61,12 +63,13 @@ export const Composer = forwardRef<ComposerHandle, {
     input.current?.focus()
   }
   const addFiles = (added: TaskFile[]) => setFiles((current) => mergeTaskFiles(current, added))
+  const { dragging, dropProps } = useTaskFileDrop(addFiles)
   const canSend = !busy && Boolean(text.trim() || chips.length)
   const submit = () => {
-    const { text: t, chips: c, files: f } = state.current
+    const { text: t, chips: c, files: f, workDir: dir } = state.current
     if (busy || !(t.trim() || c.length)) return
-    onSend(t.trim(), c, f)
-    setText(''); setChips([]); setFiles([]); setPk(null)
+    onSend(t.trim(), c, f, dir)
+    setText(''); setChips([]); setFiles([]); setWorkDir(undefined); setPk(null)
   }
   const change = (v: string, caret = v.length) => {
     setText(v)
@@ -96,7 +99,7 @@ export const Composer = forwardRef<ComposerHandle, {
   }))
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative" {...(employees ? dropProps : {})}>
       <AnimatePresence>
         {pk && options.length > 0 && (
           <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 4 }} transition={{ duration: 0.16, ease: EASE }}
@@ -112,9 +115,10 @@ export const Composer = forwardRef<ComposerHandle, {
           </motion.div>
         )}
       </AnimatePresence>
-      {employees && <div className="mb-2 px-1 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /></div>}
+      {employees && <div className="mb-2 flex flex-wrap gap-1.5 px-1 empty:hidden"><TaskAttachmentChips files={files} onRemove={(path) => setFiles((current) => current.filter((file) => file.path !== path))} /><TaskWorkDirChip path={workDir} onRemove={() => setWorkDir(undefined)} /></div>}
       <div className="xp-composer flex min-h-[58px] items-center gap-1.5 rounded-[29px] py-2 pl-[18px] pr-2">
         {employees && <TaskAttachmentButton onAdd={addFiles} disabled={busy} />}
+        {employees && <TaskWorkDirButton value={workDir} onChange={setWorkDir} disabled={busy} />}
         {chips.map((id) => {
           const e = byId(id)
           return (
@@ -157,6 +161,7 @@ export const Composer = forwardRef<ComposerHandle, {
           })()}</span>
         </>}
       </div>
+      <TaskDropHint active={Boolean(employees && dragging)} />
     </div>
   )
 })

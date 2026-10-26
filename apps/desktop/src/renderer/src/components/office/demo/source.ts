@@ -111,7 +111,7 @@ class DemoOffice implements OfficeApi {
     this.stop()
     this.remaps = []
     this.runner = new DemoRunner(buildDemoScript(req.goal))
-    this.task = { ...demoTask(req.goal), title: req.title || req.goal.slice(0, 24), assignTo: req.assignTo, files: req.files }
+    this.task = { ...demoTask(req.goal), title: req.title || req.goal.slice(0, 24), assignTo: req.assignTo, files: req.files, workDir: req.workDir }
     this.playing = true
     this.changed()
     this.kick(0)

@@ -44,11 +44,11 @@ export function createOfficeMock(): Required<OfficeApi> {
   const api: Required<OfficeApi> = {
     employees: async () => EMPLOYEES.map((e) => ({ ...e, tools: [...e.tools] })),
     listTasks: async () => Object.values(state.tasks).map((t) => structuredClone(t)),
-    async createTask({ goal, assignTo, files }) {
+    async createTask({ goal, assignTo, files, workDir }) {
       stop()
       // 假脚本只有一条任务（id 固定 t1）：重新下任务时从头回放
       state = initialState(EMPLOYEES)
-      runner = new DemoRunner(assignTo || files?.length ? buildDispatchDemoScript(goal, assignTo, files) : buildDemoScript(goal?.trim() || undefined), EMPLOYEES)
+      runner = new DemoRunner(assignTo || files?.length || workDir ? buildDispatchDemoScript(goal, assignTo, files, workDir) : buildDemoScript(goal?.trim() || undefined), EMPLOYEES)
       stopped = false
       pump()
       return structuredClone(state.tasks[DEMO_TASK_ID] as Task)
@@ -93,11 +93,11 @@ export function createOfficeMock(): Required<OfficeApi> {
   return api
 }
 
-function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFile[] = []): DemoItem[] {
+function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFile[] = [], workDir?: string): DemoItem[] {
   const employee = EMPLOYEES.find((item) => item.id === assignTo) ?? EMPLOYEES[0]
   const now = Date.now()
   const task: Task = {
-    id: DEMO_TASK_ID, title: goal.slice(0, 24), goal, assignTo: employee.id, files,
+    id: DEMO_TASK_ID, title: goal.slice(0, 24), goal, assignTo: employee.id, files, workDir,
     owner: 'butler', status: 'draft', steps: [], spent: emptySpend(), outputs: [], createdAt: now, updatedAt: now,
   }
   const step = { id: 's1', title: task.title, expert: employee.id, tools: employee.tools, route: 'local' as const, needs: [], status: 'pending' as const, progress: 0, note: '', error: null, retries: 0, outputs: [], spent: emptySpend() }
@@ -113,7 +113,7 @@ function buildDispatchDemoScript(goal: string, assignTo?: string, files: TaskFil
       onApprove: [
         { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'running' } },
         { lane: employee.id, wait: 200, ev: { type: 'step.started', taskId: task.id, stepId: step.id, employeeId: employee.id } },
-        { lane: employee.id, wait: 500, ev: { type: 'log', employeeId: employee.id, entry: { at: now, kind: 'think', text: `老板点名由我处理。${files.length ? `\n本机文件：\n${files.map((file) => `${file.name}（${file.path}）`).join('\n')}` : ''}`, taskId: task.id, stepId: step.id } } },
+        { lane: employee.id, wait: 500, ev: { type: 'log', employeeId: employee.id, entry: { at: now, kind: 'think', text: `老板点名由我处理。${files.length ? `\n本机文件：\n${files.map((file) => `${file.name}（${file.path}）`).join('\n')}` : ''}${workDir ? `\n项目文件夹：${workDir}；产出优先保存到这里。` : ''}`, taskId: task.id, stepId: step.id } } },
         { lane: employee.id, wait: 300, ev: { type: 'step.output', taskId: task.id, stepId: step.id, output } },
         { lane: employee.id, wait: 100, ev: { type: 'step.done', taskId: task.id, stepId: step.id } },
         { lane: 'main', wait: 100, ev: { type: 'task.status', taskId: task.id, status: 'done' } },

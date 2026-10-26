@@ -11,7 +11,7 @@ export type ExpertEvent = AgentEvent
 export type Part = { kind: 'text'; text: string } | ToolPart | { kind: 'error'; text: string } | { kind: 'notice'; text: string }
 
 export type Item =
-  | { kind: 'user'; id: string; text: string; mentions: string[]; files?: TaskFile[] }
+  | { kind: 'user'; id: string; text: string; mentions: string[]; files?: TaskFile[]; workDir?: string }
   | { kind: 'expert'; id: string; expert: string; parts: Part[]; done?: boolean }
   | { kind: 'join'; id: string; expert: string }
   | { kind: 'relay'; id: string; from: string; to: string; reason: string }

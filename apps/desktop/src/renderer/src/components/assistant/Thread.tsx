@@ -6,7 +6,7 @@ import { Markdown } from '../Markdown'
 import { ToolCard } from '../ToolCard'
 import { Avatar, flyAvatar } from './Avatar'
 import type { Expert, Item } from './types'
-import { TaskAttachmentChips } from './TaskAttachments'
+import { TaskAttachmentChips, TaskWorkDirChip } from './TaskAttachments'
 
 type Props = {
   items: Item[]
@@ -44,6 +44,7 @@ export function Thread({ items, experts, working, onOpenImage, onForward, render
                 ))}
                 {it.text && <span className="whitespace-pre-wrap"><MentionText text={it.text} /></span>}
                 {it.files?.length ? <div className="w-full pt-1"><TaskAttachmentChips files={it.files} /></div> : null}
+                <TaskWorkDirChip path={it.workDir} />
               </motion.div>
             )
           case 'join':

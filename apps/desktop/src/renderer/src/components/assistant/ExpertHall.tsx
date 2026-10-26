@@ -40,7 +40,7 @@ export function ExpertHall({ experts, reload, host, threads, busy, working, send
   threads: Record<string, Item[]>
   busy: Record<string, boolean>
   working: Set<string>
-  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[]): Promise<void>
+  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[], workDir?: string): Promise<void>
   forward(expert: string, item: Item): void
   reset(): void
   draft?: ChatDraft
@@ -64,7 +64,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   threads: Record<string, Item[]>
   busy: Record<string, boolean>
   working: Set<string>
-  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[]): Promise<void>
+  send(tid: ThreadId, text: string, mentions?: string[], files?: TaskFile[], workDir?: string): Promise<void>
   forward(expert: string, item: Item): void
   reset(): void
   draft?: ChatDraft
@@ -110,7 +110,8 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
     setHanding(true); setTaskError('')
     try {
       const files = mergeTaskFiles([], group.flatMap((item) => item.kind === 'user' ? item.files ?? [] : []))
-      const created = await store.src.createTask({ goal: text, assignTo: resolveAssignTo(text, employees), files })
+      const workDir = group.flatMap((item) => item.kind === 'user' && item.workDir ? [item.workDir] : []).at(-1)
+      const created = await store.src.createTask({ goal: text, assignTo: resolveAssignTo(text, employees), files, workDir })
       linkTask(cid, created.id)
       append({ kind: 'office', id: newItemId(), taskId: created.id }, cid)
       stick.current = true
@@ -158,7 +159,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
     setCard(null); setDm(null)
     window.setTimeout(() => { composer.current?.addChip(id); composer.current?.focus() }, 0)
   }
-  const sendGroup = (text: string, mentions: string[], files: TaskFile[]) => { stick.current = true; void send('group', text, mentions, files) }
+  const sendGroup = (text: string, mentions: string[], files: TaskFile[], workDir?: string) => { stick.current = true; void send('group', text, mentions, files, workDir) }
 
   // 浏览器预览 ?experts=demo：保留原有群聊接力、@成员与私聊演示。
   async function runDemo() {
@@ -247,7 +248,7 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
           </div>
         )}
         <div className="mx-auto w-full max-w-[804px] shrink-0 px-4 pb-3 pt-2">
-          <Composer ref={composer} experts={experts} employees={employees} busy={busy.group} onSend={sendGroup} initialText={draft?.text} initialFiles={draft?.files}
+          <Composer ref={composer} experts={experts} employees={employees} busy={busy.group} onSend={sendGroup} initialText={draft?.text} initialFiles={draft?.files} initialWorkDir={draft?.workDir}
             placeholder={chatting ? '继续说，或 @ 某位成员' : '说说你要做什么，输入 @ 点名员工'} />
         </div>
 
