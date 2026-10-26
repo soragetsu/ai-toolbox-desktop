@@ -77,3 +77,9 @@ test('复刻模板 clone.template：本机执行、导演可用、有中文名',
   assert.equal(toolLabel('clone.template'), '复刻模板')
   assert.ok(EMPLOYEES.find((e) => e.id === 'director')!.tools.includes('clone.template'))
 })
+
+test('动画层渲染 render.layer：本机执行、剪辑师可用、有中文名', () => {
+  assert.equal(routeFromSettings({}, 'render.layer'), 'local')
+  assert.equal(toolLabel('render.layer'), '动画层渲染')
+  assert.ok(EMPLOYEES.find((e) => e.id === 'editor')!.tools.includes('render.layer'))
+})
