@@ -5,8 +5,10 @@ import {
   AlertCircle, Bot, BookOpen, CheckCircle2, ChevronDown, ClipboardPaste, FileText, Headphones, Loader2, MessageSquare, Plus, RotateCcw,
   Save, Search, Send, Settings2, Sparkles, Trash2, User, UserRound, X, Zap,
 } from 'lucide-react'
-import { Button, Card, EmptyState, PageHeader, Stagger, inputCls } from '../components/ui'
-import { baseName, DropZone, errMsg, Field, SectionTitle, Segmented, Toggle } from '../components/media'
+import { Button, Card, EmptyState, inputCls } from '../components/ui'
+import { ParamPanel, TextTabs, ToolPage } from '../components/ui/ToolPage'
+import { serviceHandoff } from '../lib/handoff'
+import { baseName, DropZone, errMsg, Field, SectionTitle, Toggle } from '../components/media'
 
 type DocType = 'text' | 'txt' | 'md' | 'docx' | 'pdf'
 interface Doc { id: string; title: string; source: string; type: DocType; createdAt: number; chunks: number; chars: number; preview: string }
@@ -16,7 +18,8 @@ interface ChannelStatus { id: string; name: string; kind: string; state: 'runnin
 interface Msg { id: string; role: 'customer' | 'bot' | 'human' | 'system'; text: string; at: number; sources?: string[]; handoff?: boolean; mode?: string }
 interface Conversation { id: string; userName?: string; handoff: boolean; messages: Msg[] }
 
-type Tab = 'kb' | 'chat' | 'settings'
+/** 左栏只有资料与设置两段；对话测试常驻右栏（旧版本存过 'chat'，读到时回落到知识库） */
+type Tab = 'kb' | 'settings'
 const invoke = <T = any,>(name: string, input: unknown = {}) => window.toolbox.tools.invoke(name, input) as Promise<T>
 const TYPE_LABEL: Record<DocType, string> = { text: '文本', txt: 'TXT', md: 'MD', docx: 'Word', pdf: 'PDF' }
 const TYPE_COLOR: Record<DocType, string> = { text: 'text-zinc-300 bg-fg/[0.08]', txt: 'text-sky-300 bg-sky-400/10', md: 'text-emerald-300 bg-emerald-400/10', docx: 'text-blue-300 bg-blue-400/10', pdf: 'text-rose-300 bg-rose-400/10' }
@@ -25,7 +28,7 @@ const QUICK = ['你们有哪些套餐？', '多久发货？', '可以开发票�
 const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
 
 export function ServicePage() {
-  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('service.tab') as Tab) || 'kb')
+  const [tab, setTab] = useState<Tab>(() => (localStorage.getItem('service.tab') === 'settings' ? 'settings' : 'kb'))
   const [docs, setDocs] = useState<Doc[]>([])
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null)
   useEffect(() => { localStorage.setItem('service.tab', tab) }, [tab])
@@ -33,32 +36,33 @@ export function ServicePage() {
   const reload = () => invoke<{ docs: Doc[] }>('service.listKnowledge').then((r) => setDocs(r.docs)).catch((e) => setToast({ ok: false, text: errMsg(e) }))
   useEffect(() => { void reload() }, [])
 
+  const notify = (ok: boolean, text: string) => setToast({ ok, text })
   return (
-    <Stagger>
-      <PageHeader title="AI 自动客服" desc="导入资料即可上岗，支持抖音企业号私信、企业微信，敏感问题自动转人工" />
-      <div className="mb-5 flex items-center gap-4">
-        <Segmented className="w-[420px]" value={tab} onChange={setTab} options={[
-          { value: 'kb', label: <><BookOpen size={14} />知识库<span className="text-zinc-500">{docs.length || ''}</span></> },
-          { value: 'chat', label: <><MessageSquare size={14} />对话测试</> },
-          { value: 'settings', label: <><Settings2 size={14} />话术与渠道</> },
-        ]} />
+    <ToolPage title="AI 自动客服" desc="导入资料即可上岗，支持抖音企业号私信、企业微信，敏感问题自动转人工" leftWidth={520} handoff={serviceHandoff()}
+      actions={
         <AnimatePresence>
           {toast && (
             <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
-              className={clsx('flex items-center gap-2 rounded-xl px-3 py-2 text-xs', toast.ok ? 'bg-emerald-500/10 text-emerald-300' : 'bg-rose-500/10 text-rose-300')}>
-              {toast.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}<span className="max-w-[520px] truncate" title={toast.text}>{toast.text}</span>
+              className={clsx('flex items-center gap-2 text-xs', toast.ok ? 'text-success' : 'text-danger')}>
+              {toast.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}<span className="max-w-[360px] truncate" title={toast.text}>{toast.text}</span>
             </motion.div>
           )}
         </AnimatePresence>
-      </div>
-      <AnimatePresence mode="wait">
-        <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
-          {tab === 'kb' && <KnowledgeTab docs={docs} reload={reload} notify={(ok, text) => setToast({ ok, text })} />}
-          {tab === 'chat' && <ChatTab empty={!docs.length} notify={(ok, text) => setToast({ ok, text })} />}
-          {tab === 'settings' && <SettingsTab notify={(ok, text) => setToast({ ok, text })} />}
-        </motion.div>
-      </AnimatePresence>
-    </Stagger>
+      }
+      left={
+        <ParamPanel>
+          <TextTabs value={tab} onChange={setTab} options={[
+            { value: 'kb', label: <>知识库 <span className="font-normal text-[var(--ink-3)]">{docs.length || ''}</span></> },
+            { value: 'settings', label: '话术与渠道' },
+          ]} />
+          <AnimatePresence mode="wait">
+            <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
+              {tab === 'kb' ? <KnowledgeTab docs={docs} reload={reload} notify={notify} /> : <SettingsTab notify={notify} />}
+            </motion.div>
+          </AnimatePresence>
+        </ParamPanel>
+      }
+      right={<div className="min-h-0 min-w-0 overflow-y-auto"><ChatTab empty={!docs.length} notify={notify} /></div>} />
   )
 }
 
@@ -111,7 +115,7 @@ function KnowledgeTab({ docs, reload, notify }: { docs: Doc[]; reload: () => Pro
   const total = docs.reduce((s, d) => s + d.chunks, 0)
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)] gap-6">
+    <div className="space-y-6">
       <div className="space-y-4">
         <Card>
           <SectionTitle icon={<Plus size={15} />} extra={
@@ -276,8 +280,8 @@ function ChatTab({ empty, notify }: { empty: boolean; notify: (ok: boolean, t: s
   const lastBot = [...msgs].reverse().find((m) => m.role === 'bot' && m.mode && m.mode !== 'welcome')
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)_300px] gap-6">
-      <div className="flex h-[640px] flex-col overflow-hidden rounded-[18px] border border-line bg-white/[0.03]">
+    <div className="flex h-full min-h-[520px] gap-4">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-[18px] border border-line bg-white/[0.03]">
         <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <div className="grid h-9 w-9 place-items-center rounded-full bg-primary text-on-primary"><Bot size={18} /></div>
           <div>
@@ -336,7 +340,7 @@ function ChatTab({ empty, notify }: { empty: boolean; notify: (ok: boolean, t: s
         </div>
       </div>
 
-      <div className="space-y-4">
+      <div className="hidden w-[240px] shrink-0 space-y-4 overflow-y-auto xl:block">
         <Card>
           <SectionTitle icon={<Sparkles size={15} />}>本轮回答</SectionTitle>
           {!lastBot ? <div className="text-xs text-zinc-500">发送消息后，这里显示回答方式和引用的资料</div> : (
@@ -441,7 +445,7 @@ function SettingsTab({ notify }: { notify: (ok: boolean, t: string) => void }) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] gap-6">
+    <div className="space-y-6">
       <Card className="space-y-5">
         <SectionTitle icon={<Bot size={15} />} extra={
           <Button disabled={!dirty} onClick={save} className="py-1.5 text-xs"><Save size={13} />{dirty ? '保存' : '已保存'}</Button>
