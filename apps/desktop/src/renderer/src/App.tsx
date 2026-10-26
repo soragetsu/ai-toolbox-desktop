@@ -16,6 +16,7 @@ import { FloatPanel } from './pages/leads/FloatPanel'
 import { LoginPage } from './pages/Login'
 import { SettingsPage } from './pages/Settings'
 import { OfficePage } from './components/office/OfficePage'
+import { useEmployees } from './components/office/shared/useOffice'
 import { AccountProvider, useAccount } from './lib/account'
 import { AppearanceProvider } from './lib/appearance'
 import { NavCtx } from './lib/nav'
@@ -96,7 +97,9 @@ function Shell() {
   const [draft, setDraft] = useState<ChatDraft | null>(null)
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
-  const { threads, busy, send, forward, reset, conversations, active, busyAll, switchTo, append, linkTask, adoptTask } = useThreads(host)
+  const employees = useEmployees()
+  // 员工 / 专家名单给 send 做 @ 路由：员工直达派活，专家走群聊点名
+  const { threads, busy, send, forward, reset, conversations, active, busyAll, switchTo, append, linkTask, adoptTask } = useThreads(host, { employees, experts })
   const working = useMemo(() => workingExperts(threads), [threads])
   const anyBusy = Object.values(busyAll).some((map) => Object.values(map).some(Boolean))
   // 「最近」里的对话：有内容的才列；关联了办公室任务的带上任务 id，侧栏据此显示状态并去重
@@ -119,7 +122,7 @@ function Shell() {
                   {page === 'home' ? (
                     <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(next) => { reset(); setDraft(next); go('chat') }} />
                   ) : page === 'chat' ? (
-                    <ExpertHall experts={experts} reload={reload} host={experts.find((e) => e.id === host)}
+                    <ExpertHall experts={experts} employees={employees} reload={reload} host={experts.find((e) => e.id === host)}
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
                       draft={draft ?? undefined} onDraftConsumed={() => setDraft(null)} links={{ conversation: active, append, linkTask, adoptTask }} />
                   ) : Page && <Page />}

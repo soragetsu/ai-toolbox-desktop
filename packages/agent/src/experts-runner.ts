@@ -1,12 +1,14 @@
 import type { ToolDefinition } from '@toolbox/plugin-sdk'
 import type { AgentEvent, ChatMessage, CoreChatOptions } from './core'
-import { BUILTIN_EXPERTS, DEFAULT_EXPERT, HANDOFF_TOOL, buildExpertPrompt, type Expert, type ExpertMode } from './experts'
+import { BUILTIN_EXPERTS, DEFAULT_EXPERT, HANDOFF_TOOL, buildExpertPrompt, type Expert, type ExpertMode, type OfficeRosterEntry } from './experts'
 
 export interface ExpertChatOptions {
   /** 私聊：固定由这位专家回答，不分诊、不交接 */
   expert?: string
   /** 群聊里 @ 的专家，按顺序依次发言 */
   mentions?: string[]
+  /** 办公室员工名册：让专家知道团队里有谁、各自负责什么；用户 @ 名字 即直接派活 */
+  roster?: OfficeRosterEntry[]
 }
 
 /** ExpertRunner 只依赖 AgentCore 的这两个方法，测试里可以换成假的 */
@@ -56,13 +58,14 @@ export class ExpertRunner {
     }
 
     const notes: string[] = []
+    const roster = opts.roster?.filter((e) => e && e.name) ?? []
     let handoffs = 0
     try {
       while (queue.length) {
         const expert = byId.get(queue.shift()!)!
         onEvent({ type: 'speaker', expert: expert.id })
         const canHandoff = mode === 'group' && handoffs < maxHandoffs
-        const seg = await this.segment(expert, team, mode, canHandoff, notes, messages, onEvent)
+        const seg = await this.segment(expert, team, mode, canHandoff, notes, messages, onEvent, roster)
         if (seg.error) return
         notes.push(seg.summary)
         if (seg.handoff) {
@@ -81,7 +84,7 @@ export class ExpertRunner {
   /** 一位专家的一段发言 */
   private async segment(
     expert: Expert, team: Expert[], mode: ExpertMode, canHandoff: boolean, notes: string[],
-    messages: ChatMessage[], onEvent: (e: AgentEvent) => void,
+    messages: ChatMessage[], onEvent: (e: AgentEvent) => void, roster: OfficeRosterEntry[] = [],
   ) {
     const ac = new AbortController()
     let handoff: { to: string; reason: string } | undefined
@@ -110,7 +113,7 @@ export class ExpertRunner {
       })
     }
 
-    const system = buildExpertPrompt(expert, { team, mode, canHandoff, notes })
+    const system = buildExpertPrompt(expert, { team, mode, canHandoff, notes, roster })
     const convo: ChatMessage[] = [{ role: 'system', content: system }, ...toConversation(messages, expert.id, team)]
 
     let text = ''

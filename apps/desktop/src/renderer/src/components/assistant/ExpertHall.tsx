@@ -33,8 +33,9 @@ export interface ChatLinks {
   adoptTask(taskId: string): void
 }
 
-export function ExpertHall({ experts, reload, host, threads, busy, working, send, forward, reset, draft, onDraftConsumed, links }: {
+export function ExpertHall({ experts, employees, reload, host, threads, busy, working, send, forward, reset, draft, onDraftConsumed, links }: {
   experts: Expert[]
+  employees: Employee[]
   reload(): Promise<void>
   host?: Expert
   threads: Record<string, Item[]>
@@ -50,13 +51,14 @@ export function ExpertHall({ experts, reload, host, threads, busy, working, send
   // 已删除的自建角色：会话还在内存里，旧消息按删除前的名字和头像显示。
   const [retired, setRetired] = useState<Record<string, ExpertSnapshot>>({})
   const shown = useMemo(() => withRetired(experts, retired), [experts, retired])
-  return <ChatPage experts={experts} shown={shown} reload={reload} host={host} threads={threads} busy={busy} working={working}
+  return <ChatPage experts={experts} employees={employees} shown={shown} reload={reload} host={host} threads={threads} busy={busy} working={working}
     send={send} forward={forward} reset={reset} draft={draft} onDraftConsumed={onDraftConsumed} links={links}
     onRetire={(expert) => setRetired((current) => ({ ...current, [expert.id]: snapshotExpert(expert) }))} />
 }
 
-function ChatPage({ experts, shown, reload, host, threads, busy, working, send, forward, reset, onRetire, draft, onDraftConsumed, links }: {
+function ChatPage({ experts, employees, shown, reload, host, threads, busy, working, send, forward, reset, onRetire, draft, onDraftConsumed, links }: {
   experts: Expert[]
+  employees: Employee[]
   shown: Expert[]
   reload(): Promise<void>
   onRetire(expert: Expert): void
@@ -87,11 +89,6 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   const [demo, setDemo] = useState(false)
   const [taskError, setTaskError] = useState('')
   const [handing, setHanding] = useState(false)
-  const [employees, setEmployees] = useState<Employee[]>([])
-  useEffect(() => {
-    store.src.employees().then(setEmployees).catch(() => setEmployees([]))
-    return store.src.onEvent((ev) => { if (ev.type === 'employees.changed') setEmployees(ev.employees) })
-  }, [store.src])
   const demoRun = useRef(0)
   const demoStarted = useRef(false)
   const officeStarted = useRef(false)

@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import type { ToolPart } from '../ToolCard'
-import type { TaskFile } from '@toolbox/office'
-import type { ExpertEvent, Item, Part, ThreadId } from './types'
+import type { Employee, TaskFile } from '@toolbox/office'
+import type { Expert, ExpertEvent, Item, Part, ThreadId } from './types'
+import { resolveEmployee, resolveExpertMentions, stripMentions } from './dispatch'
 
 const uid = () => Math.random().toString(36).slice(2)
 
@@ -35,11 +36,22 @@ function applyPart(parts: Part[], ev: ExpertEvent): Part[] {
   }
 }
 
-/** 发给 Agent 的历史：用户消息 + 专家的文本（name = 专家 id） */
+const FILE_KIND: Record<string, string> = { video: '视频', image: '图片', file: '文件' }
+
+/** 本机附件 / 项目文件夹写进发给模型的内容：模型才知道有这些文件，能直接调工具读 */
+export function withFileContext(text: string, files: TaskFile[] = [], workDir?: string) {
+  if (!files.length && !workDir) return text
+  const lines = files.map((file) => `【附件】${FILE_KIND[file.kind] ?? '文件'}：${file.name}（路径 ${file.path}）`)
+  if (workDir) lines.push(`【项目文件夹】${workDir}`)
+  lines.push('以上是本机文件，可直接用 analyze.video / editor.scanFolder 等工具读取；需要审批的工具会先询问用户。')
+  return [text, ...lines].filter(Boolean).join('\n')
+}
+
+/** 发给 Agent 的历史：用户消息（含附件 / 项目文件夹）+ 专家的文本（name = 专家 id） */
 function toHistory(items: Item[]) {
   const out: { role: 'user' | 'assistant'; content: string; name?: string }[] = []
   for (const it of items) {
-    if (it.kind === 'user') out.push({ role: 'user', content: it.text })
+    if (it.kind === 'user') out.push({ role: 'user', content: withFileContext(it.text, it.files, it.workDir) })
     else if (it.kind === 'expert') {
       const content = it.parts.map((p) => (p.kind === 'text' ? p.text : '')).join('')
       if (content.trim()) out.push({ role: 'assistant', content, name: it.expert })
@@ -70,7 +82,7 @@ export function conversationTitle(c: Conversation) {
  * 内核在 speaker 之前就出错（如 IPC 调用失败）时，私聊归给该专家，群聊归给管家。
  * 发送时锁定当时的对话：回复流式返回期间切换对话，消息仍写回原对话。
  */
-export function useThreads(host: string) {
+export function useThreads(host: string, people: { employees?: Employee[]; experts?: Expert[] } = {}) {
   const [convs, setConvs] = useState<Conversation[]>(() => [newConversation()])
   const [active, setActive] = useState(() => convs[0].id)
   const [busyAll, setBusyAll] = useState<Record<string, Record<string, boolean>>>({})
@@ -80,6 +92,9 @@ export function useThreads(host: string) {
   convsRef.current = convs
   const activeRef = useRef(active)
   activeRef.current = active
+  /** @ 解析用的名单（办公室员工 / 专家），放 ref 里让 send 保持稳定 */
+  const peopleRef = useRef(people)
+  peopleRef.current = people
 
   const current = convs.find((c) => c.id === active) ?? convs[0]
   const threads = current.threads
@@ -95,15 +110,44 @@ export function useThreads(host: string) {
     setBusyAll(busyRef.current)
   }, [])
 
+  /** 关联办公室任务：一个任务只挂在一段对话上（宿主复用任务 id 时，旧对话解除关联） */
+  const linkTask = useCallback((cid: string, taskId: string) => {
+    commit((list) => list.map((c) => (c.id === cid ? { ...c, taskId } : c.taskId === taskId ? { ...c, taskId: undefined } : c)))
+  }, [commit])
+
+  /**
+   * 发送：@ 办公室员工 = 直达派活（不走群聊，挂办公室任务卡）；@ 专家 = 群聊点名；
+   * 都没命中就沿用原来的群聊（交给管家 / 上一位专家）。
+   */
   const send = useCallback(async (tid: ThreadId, text: string, mentions: string[] = [], files: TaskFile[] = [], workDir?: string) => {
     const cid = activeRef.current
     if (busyRef.current[cid]?.[tid]) return
     setBusy(cid, tid, true)
     const dm = tid.startsWith('dm:') ? tid.slice(3) : undefined
+    const { employees = [], experts = [] } = peopleRef.current
+    const employee = dm ? undefined : resolveEmployee(text, employees)
+    // 发言人只认专家：员工 id 不能当成专家 id 去开消息
+    const speakers = dm ? [] : [...new Set([...mentions, ...resolveExpertMentions(text, experts)])]
+      .filter((id) => !employees.some((item) => item.id === id))
     const user: Item = { kind: 'user', id: uid(), text, mentions, files, workDir }
     const conv = convsRef.current.find((c) => c.id === cid)
-    const history = toHistory([...(conv?.threads[tid] ?? []), user])
     patch(cid, tid, (items) => [...items, user])
+
+    if (employee) {
+      try {
+        const goal = stripMentions(text, [employee.name, employee.id]) || '请处理刚发来的内容'
+        const task = await window.toolbox.office.createTask({ goal, assignTo: employee.id, files: files.length ? files : undefined, workDir })
+        linkTask(cid, task.id)
+        patch(cid, tid, (items) => [...items, { kind: 'office', id: uid(), taskId: task.id }])
+      } catch (e: any) {
+        patch(cid, tid, (items) => [...items, { kind: 'expert', id: uid(), expert: host, parts: [{ kind: 'error', text: `派活失败：${String(e?.message ?? e)}` }], done: true }])
+      } finally {
+        setBusy(cid, tid, false)
+      }
+      return
+    }
+
+    const history = toHistory([...(conv?.threads[tid] ?? []), user])
     let currentMsg: string | null = null
     const open = (expert: string) => {
       const id = uid()
@@ -121,19 +165,19 @@ export function useThreads(host: string) {
         currentMsg = null
         return patch(cid, tid, (items) => [...items, { kind: 'relay', id: uid(), from: ev.from, to: ev.to, reason: ev.reason }])
       }
-      if (!currentMsg) open(dm ?? (mentions.length === 1 ? mentions[0] : host))
+      if (!currentMsg) open(dm ?? (speakers.length === 1 ? speakers[0] : host))
       const id = currentMsg
       patch(cid, tid, (items) => items.map((x) => (x.kind === 'expert' && x.id === id ? { ...x, parts: applyPart(x.parts, ev) } : x)))
     }
     try {
-      await window.toolbox.agent.chat(history, onEvent, dm ? { expert: dm } : mentions.length ? { mentions } : undefined)
+      await window.toolbox.agent.chat(history, onEvent, dm ? { expert: dm } : speakers.length ? { mentions: speakers } : undefined)
     } catch (e: any) {
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     } finally {
       patch(cid, tid, (items) => items.map((x) => (x.kind === 'expert' && !x.done ? { ...x, done: true } : x)))
       setBusy(cid, tid, false)
     }
-  }, [host, patch, setBusy])
+  }, [host, patch, setBusy, linkTask])
 
   /** 私聊结果发到群里 */
   const forward = useCallback((expert: string, item: Item) => {
@@ -160,11 +204,6 @@ export function useThreads(host: string) {
 
   /** 往当前对话群聊追加一条（交给办公室的任务卡、?play 演示的需求） */
   const append = useCallback((item: Item, cid = activeRef.current) => patch(cid, 'group', (items) => [...items, item]), [patch])
-
-  /** 关联办公室任务：一个任务只挂在一段对话上（宿主复用任务 id 时，旧对话解除关联） */
-  const linkTask = useCallback((cid: string, taskId: string) => {
-    commit((list) => list.map((c) => (c.id === cid ? { ...c, taskId } : c.taskId === taskId ? { ...c, taskId: undefined } : c)))
-  }, [commit])
 
   /** 从办公室带任务过来（#/chat?task=）：已关联就切过去，否则新开一段只含任务卡的对话 */
   const adoptTask = useCallback((taskId: string) => {
