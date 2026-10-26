@@ -2,7 +2,7 @@
  * 数据来源：有 window.toolbox.office（P1-2 的 preload / lib/mock.ts）就用它；没有时用这里的离线假脚本兜底，
  * 和 mock 共用 @toolbox/office 的 buildDemoScript / DemoRunner，保证浏览器预览离线也能完整演示一遍。
  */
-import { DemoRunner, EMPLOYEES, buildDemoScript, demoTask, type ApprovalDecision, type CreateTaskRequest, type Employee, type OfficeApi, type OfficeEvent, type Task } from '@toolbox/office'
+import { DemoRunner, EMPLOYEES, EMPLOYEE_LIMITS, buildDemoScript, demoTask, isCustomEmployee, mergeEmployees, sanitizeEmployee, type ApprovalDecision, type CreateTaskRequest, type Employee, type OfficeApi, type OfficeEvent, type OfficeTool, type Task } from '@toolbox/office'
 
 export interface DemoControls {
   readonly playing: boolean
@@ -45,6 +45,7 @@ class DemoOffice implements OfficeApi {
   private auto = false
   private remaps: Remap[] = []
   private task: Task | null = null
+  private team = EMPLOYEES
 
   constructor() {
     const self = this
@@ -105,12 +106,30 @@ class DemoOffice implements OfficeApi {
     return ev
   }
 
-  async employees(): Promise<Employee[]> { return EMPLOYEES }
+  async employees(): Promise<Employee[]> { return this.team }
+  async tools(): Promise<OfficeTool[]> { return [...new Set(this.team.flatMap((e) => e.tools))].map((name) => ({ name, description: name })) }
+  async saveEmployee(input: unknown): Promise<Employee> {
+    const custom = this.team.filter(isCustomEmployee)
+    const id = (input as Partial<Employee> | null)?.id
+    if (!custom.some((e) => e.id === id) && custom.length >= EMPLOYEE_LIMITS.count) throw new Error(`最多创建 ${EMPLOYEE_LIMITS.count} 位自建员工`)
+    const saved = sanitizeEmployee(input, this.team)
+    const i = custom.findIndex((e) => e.id === saved.id)
+    this.team = mergeEmployees(i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved])
+    this.emit({ type: 'employees.changed', at: Date.now(), employees: this.team })
+    return saved
+  }
+  async deleteEmployee(id: string): Promise<Employee[]> {
+    const target = this.team.find((e) => e.id === id)
+    if (target && !isCustomEmployee(target)) throw new Error('内置员工不能删除')
+    this.team = mergeEmployees(this.team.filter(isCustomEmployee).filter((e) => e.id !== id))
+    this.emit({ type: 'employees.changed', at: Date.now(), employees: this.team })
+    return this.team
+  }
   async listTasks(): Promise<Task[]> { return this.task ? [this.task] : [] }
   async createTask(req: CreateTaskRequest): Promise<Task> {
     this.stop()
     this.remaps = []
-    this.runner = new DemoRunner(buildDemoScript(req.goal))
+    this.runner = new DemoRunner(buildDemoScript(req.goal), this.team)
     this.task = { ...demoTask(req.goal), title: req.title || req.goal.slice(0, 24), assignTo: req.assignTo, files: req.files, workDir: req.workDir }
     this.playing = true
     this.changed()

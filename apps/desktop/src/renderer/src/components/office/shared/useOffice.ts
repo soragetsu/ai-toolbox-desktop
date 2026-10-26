@@ -35,6 +35,15 @@ function createStore(): OfficeStore {
     for (const task of tasks) apply({ type: 'task.snapshot', at: Date.now(), task })
   }).catch(() => {})
   const apply = (ev: OfficeEvent) => {
+    if (ev.type === 'employees.changed') {
+      employees = ev.employees
+      store.employees = employees
+      director.setEmployees(employees)
+      const fresh = initialState(employees).employees
+      state = { ...state, employees: Object.fromEntries(employees.map((e) => [e.id, state.employees[e.id] ?? fresh[e.id]])) }
+      notify()
+      return
+    }
     if (ev.type === 'task.status' && ev.taskId === RESET_TASK) {
       state = initialState(employees)
       director.setEmployees(employees)

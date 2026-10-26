@@ -4,7 +4,7 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, Task, TaskFile } from '@toolbox/office'
+import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, Task, TaskFile } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
@@ -13,6 +13,9 @@ export type { OfficeApi, OfficeEvent, TaskFile }
 /** AI 办公室（docs/OFFICE-P1-PLAN.md §4）：界面只订阅 office:event 自己归约（@toolbox/office 的 reduce） */
 const office: Required<OfficeApi> = {
   employees: (): Promise<Employee[]> => ipcRenderer.invoke('office:employees'),
+  tools: (): Promise<OfficeTool[]> => ipcRenderer.invoke('office:tools'),
+  saveEmployee: (input: unknown): Promise<Employee> => ipcRenderer.invoke('office:saveEmployee', input),
+  deleteEmployee: (id: string): Promise<Employee[]> => ipcRenderer.invoke('office:deleteEmployee', id),
   listTasks: (): Promise<Task[]> => ipcRenderer.invoke('office:listTasks'),
   createTask: (req: CreateTaskRequest): Promise<Task> => ipcRenderer.invoke('office:createTask', req),
   confirmQuote: (taskId: string, accept: boolean): Promise<void> => ipcRenderer.invoke('office:confirmQuote', taskId, accept),

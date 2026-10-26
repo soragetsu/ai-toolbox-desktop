@@ -3,7 +3,7 @@
  * id、配色、配饰按 OFFICE-DEMO-BRIEF §5.3；能对上专家团（packages/agent experts.ts）的员工复用专家的偏好提示词，
  * 由宿主把 BUILTIN_EXPERTS / mergeExperts() 的结果传进 buildEmployees()（本包不依赖 @toolbox/agent）。
  */
-import type { Employee } from './types'
+import type { Employee, EmployeeProp } from './types'
 
 export const MANAGER_ID = 'butler'
 export const SESSION_PREFIX = 'office-'
@@ -77,8 +77,9 @@ function persona(d: Def, expert?: ExpertLike) {
 /** 生成员工注册表；experts 传专家团的专家列表时复用其偏好提示词 */
 export function buildEmployees(experts: ExpertLike[] = []): Employee[] {
   const byId = new Map(experts.map((e) => [e.id, e]))
-  return DEFS.map(({ duty, ...d }) => ({
+  return DEFS.map(({ duty, ...d }, desk) => ({
     ...d,
+    desk,
     tools: [...d.tools],
     sessionId: sessionIdOf(d.id),
     persona: persona({ duty, ...d }, d.expertId ? byId.get(d.expertId) : undefined),
@@ -97,4 +98,50 @@ export const employeeBySession = (list: Employee[], sessionId: string | undefine
 export const allowedTools = (e: Employee, registered: Iterable<string>) => {
   const set = new Set(registered)
   return e.tools.filter((t) => set.has(t))
+}
+
+export const CUSTOM_EMPLOYEE_PREFIX = 'cust-'
+export const EMPLOYEE_LIMITS = { count: 20, name: 12, role: 24, duty: 2000 }
+export const EMPLOYEE_COLORS = DEFS.map((d) => d.color)
+export const EMPLOYEE_PROPS: EmployeeProp[] = ['bowtie', 'megaphone', 'glasses', 'beret', 'clapper', 'magnifier', 'headset']
+export const isCustomEmployee = (e: Employee) => e.id.startsWith(CUSTOM_EMPLOYEE_PREFIX)
+
+const CUSTOM_ID = /^cust-[a-z0-9]{4,16}$/
+const clean = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const builtinToolNames = () => [...new Set(DEFS.flatMap((d) => d.tools))]
+export const newCustomEmployeeId = () => CUSTOM_EMPLOYEE_PREFIX + Math.random().toString(36).slice(2, 10)
+
+/** 主进程保存前校验；工具白名单由宿主按当前已注册业务工具提供 */
+export function sanitizeEmployee(input: unknown, others: Employee[], registeredTools: Iterable<string> = builtinToolNames()): Employee {
+  const p = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>
+  const id = typeof p.id === 'string' && CUSTOM_ID.test(p.id) ? p.id : newCustomEmployeeId()
+  const name = clean(p.name, EMPLOYEE_LIMITS.name)
+  if (!name) throw new Error('请填写员工名字')
+  if (/[@\s]/.test(name)) throw new Error('员工名字里不能有空格或 @')
+  if (others.some((e) => e.id !== id && e.name === name)) throw new Error(`已经有一位叫「${name}」的员工了`)
+  const role = clean(p.role, EMPLOYEE_LIMITS.role)
+  if (!role) throw new Error('请填写员工头衔')
+  const duty = clean(p.duty ?? p.persona, EMPLOYEE_LIMITS.duty)
+  if (!duty) throw new Error('请填写员工职责')
+  const allowed = new Set(registeredTools)
+  const requested = new Set(Array.isArray(p.tools) ? p.tools.filter((t): t is string => typeof t === 'string') : [])
+  const def: Def = {
+    id, name, role, duty,
+    color: typeof p.color === 'string' && EMPLOYEE_COLORS.includes(p.color) ? p.color : EMPLOYEE_COLORS[0],
+    prop: typeof p.prop === 'string' && EMPLOYEE_PROPS.includes(p.prop as EmployeeProp) ? p.prop as EmployeeProp : 'bowtie',
+    icon: 'list', desk: 0, pro: p.pro === true,
+    tools: [...allowed].filter((t) => requested.has(t)),
+  }
+  return { ...def, tools: [...def.tools], sessionId: sessionIdOf(id), persona: persona(def) }
+}
+
+/** 内置员工 + 设置里的自建员工；坏数据、id 冲突和超限条目跳过，不影响其他员工 */
+export function mergeEmployees(custom: unknown, experts: ExpertLike[] = [], registeredTools?: Iterable<string>): Employee[] {
+  const out = buildEmployees(experts)
+  const tools = registeredTools ?? builtinToolNames()
+  for (const c of (Array.isArray(custom) ? custom : []).slice(0, EMPLOYEE_LIMITS.count)) {
+    if (!c || typeof c !== 'object' || typeof (c as Employee).id !== 'string' || !CUSTOM_ID.test((c as Employee).id) || out.some((e) => e.id === (c as Employee).id)) continue
+    try { out.push(sanitizeEmployee(c, out, tools)) } catch { /* 跳过坏数据 */ }
+  }
+  return out.map((e, desk) => ({ ...e, desk }))
 }

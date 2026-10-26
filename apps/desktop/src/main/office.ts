@@ -6,7 +6,7 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, buildEmployees, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
 
 /**
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
@@ -22,6 +22,8 @@ export interface OfficeHost {
   tools: () => ToolDefinition[]
   /** 专家团专家（员工复用其偏好提示词） */
   experts: () => ExpertLike[]
+  customEmployees: () => unknown
+  updateCustomEmployees: (custom: unknown) => void
   /** 办公室员工用的模型（每轮解析） */
   llm: LlmResolver
   /** 高级模式下的 dsh 适配器（与 AI 助手共用同一个进程）；没有时只走 Direct */
@@ -32,16 +34,23 @@ export interface OfficeHost {
 
 let service: TaskService | undefined
 let ready: Promise<TaskService> | undefined
+let hostRef: OfficeHost | undefined
 let engineId: 'dsh' | 'direct' = 'direct'
 
+const BUSINESS_TOOL_PREFIXES = ['image.', 'video.', 'editor.', 'service.', 'leads.', 'analyze.', 'web.', 'clone.', 'render.', 'douyin.']
+export const officeBusinessTools = (tools: ToolDefinition[]): OfficeTool[] => tools
+  .filter((t) => BUSINESS_TOOL_PREFIXES.some((prefix) => t.name.startsWith(prefix)))
+  .map((t) => ({ name: t.name, description: t.description || t.name }))
+
 /** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
-export function officeSessionTools(experts: ExpertLike[] = []) {
-  return Object.fromEntries(buildEmployees(experts).map((e: Employee) => [e.sessionId, e.tools]))
+export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown) {
+  return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, e.tools]))
 }
 
 export function initOffice(host: OfficeHost) {
+  hostRef = host
   ready = (async () => {
-    const employees = buildEmployees(host.experts())
+    const employees = mergeEmployees(host.customEmployees(), host.experts(), officeBusinessTools(host.tools()).map((t) => t.name))
     const router = new CostRouter({ settings: () => host.ctx().settings })
     const gate = new ApprovalGate()
     const store = new FileTaskStore(host.userData)
@@ -93,8 +102,42 @@ const svc = () => {
   return ready
 }
 
+const host = () => {
+  if (!hostRef) throw new Error('办公室还没有初始化')
+  return hostRef
+}
+const mergedEmployees = () => {
+  const h = host()
+  return mergeEmployees(h.customEmployees(), h.experts(), officeBusinessTools(h.tools()).map((t) => t.name))
+}
+
 export function registerOfficeIpc() {
   ipcMain.handle('office:employees', async () => (await svc()).employees())
+  ipcMain.handle('office:tools', async () => officeBusinessTools(host().tools()))
+  ipcMain.handle('office:saveEmployee', async (_e, input: unknown) => {
+    const team = mergedEmployees()
+    const custom = team.filter(isCustomEmployee)
+    const id = (input as Partial<Employee> | null)?.id
+    if (!custom.some((e) => e.id === id) && custom.length >= EMPLOYEE_LIMITS.count) throw new Error(`最多创建 ${EMPLOYEE_LIMITS.count} 位自建员工`)
+    const saved = sanitizeEmployee(input, team, officeBusinessTools(host().tools()).map((t) => t.name))
+    const i = custom.findIndex((e) => e.id === saved.id)
+    host().updateCustomEmployees(i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved])
+    const next = mergedEmployees()
+    ;(await svc()).updateEmployees(next)
+    return next.find((e) => e.id === saved.id)!
+  })
+  ipcMain.handle('office:deleteEmployee', async (_e, id: string) => {
+    const team = mergedEmployees()
+    const target = team.find((e) => e.id === id)
+    if (target && !isCustomEmployee(target)) throw new Error('内置员工不能删除')
+    if (target) {
+      host().updateCustomEmployees(team.filter(isCustomEmployee).filter((e) => e.id !== id))
+      const next = mergedEmployees()
+      ;(await svc()).updateEmployees(next)
+      return next
+    }
+    return team
+  })
   ipcMain.handle('office:listTasks', async () => (await svc()).listTasks())
   ipcMain.handle('office:createTask', async (_e, req: CreateTaskRequest) => {
     const goal = String(req?.goal ?? '').trim()

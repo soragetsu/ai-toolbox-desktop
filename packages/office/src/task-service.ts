@@ -63,6 +63,7 @@ export class TaskService {
   private engine: OfficeEngine
   private store: TaskStore
   private team: Employee[]
+  private retired = new Map<string, Employee>()
   private maxRetries: number
   private tasks = new Map<string, Task>()
   private listeners = new Set<(ev: OfficeEvent) => void>()
@@ -94,6 +95,12 @@ export class TaskService {
   // ── 对外接口（与 OfficeApi 对齐） ──
 
   async employees() { return clone(this.team) }
+  updateEmployees(list: Employee[]) {
+    const active = new Set(list.map((e) => e.id))
+    for (const e of this.team) if (!active.has(e.id)) this.retired.set(e.id, e)
+    this.team = [...list]
+    this.emit({ type: 'employees.changed', at: this.now(), employees: clone(this.team) })
+  }
   async listTasks() { return [...this.tasks.values()].sort((a, b) => b.createdAt - a.createdAt).map(clone) }
   getTask(id: string) { const t = this.tasks.get(id); return t ? clone(t) : undefined }
 
@@ -559,7 +566,7 @@ export class TaskService {
   }
 
   private employee(id: string): Employee {
-    const e = this.team.find((x) => x.id === id)
+    const e = this.team.find((x) => x.id === id) ?? this.retired.get(id)
     if (!e) throw new Error(`没有这位员工：${id}`)
     return e
   }

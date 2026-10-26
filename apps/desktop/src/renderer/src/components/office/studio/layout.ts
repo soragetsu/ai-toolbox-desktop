@@ -2,7 +2,7 @@
  * 成人版办公室布局：白色工作室里的一层办公室（房间 id、路点 id 与 OFFICE-DEMO-BRIEF §4 一致），家具全部是 Kenney 等距渲染图。
  * 坐标单位为格（gx 右下、gy 左下）。楼体 gx 0–16、gy 0–13；只有室内，楼板外是留白（WORLD 只当镜头边界）。
  */
-import type { RoomId } from '@toolbox/office'
+import { EMPLOYEES, type Employee, type RoomId } from '@toolbox/office'
 import { meta, type Tone } from './sprites'
 import type { Dir, NavPoint } from '../shared/actors'
 
@@ -123,20 +123,26 @@ function putC(key: string, cx: number, cy: number, o: PutOpt = {}) {
 export const WP: Record<string, NavPoint> = {}
 const wp = (id: string, x: number, y: number, face?: Dir, sit?: number) => { WP[id] = { x, y, face, sit } }
 
-// ───── 工作区：7 个工位，两排，人坐在桌后面朝镜头（+gy） ─────
+// ───── 工作区：内置工位保持不变，自建员工按注册表顺序追加 ─────
 export const DESKS: Record<string, { x: number; y: number }> = {}
-const deskOrder = ['butler', 'director', 'writer', 'painter', 'editor', 'leads', 'service']
-const deskPos: [number, number][] = [[7.0, 7.4], [8.9, 7.4], [10.8, 7.4], [12.7, 7.4], [7.95, 10.5], [9.85, 10.5], [11.75, 10.5]]
-deskOrder.forEach((id, i) => {
-  const [x, y] = deskPos[i]
-  put('desk_NW', x, y, { hit: `desk:${id}` })
-  // 朝向（Kenney 视角 → 面向）：NW=-gy，NE=-gx，SE=+gx，SW=+gy。人坐在桌子 -gy 一侧面朝镜头，笔记本屏幕朝他（NW），矮，不挡脸
-  put('laptop_NW', x + 0.24, y + 0.1, { h: 0.384, light: 'screen', owner: id, block: false, shadow: 0 })
-  put('chairDesk_SW', x + 0.2, y - 0.42, { block: false, shadow: 0.7, tint: TINT.chair })
-  DESKS[id] = { x: x + 0.36, y: y - 0.25 }
-  wp(`work.desk.${id}`, x + 0.36, y - 0.26, 1, 0.24)
-  wp(`work.desk.${id}.side`, x + 0.36, y - 0.75, 1)
-})
+const deskPos: [number, number][] = [[7.0, 7.4], [8.9, 7.4], [10.8, 7.4], [12.7, 7.4], [7.95, 10.5], [9.85, 10.5], [11.75, 10.5], [13.65, 10.5], [7.0, 12.0], [8.9, 12.0], [10.8, 12.0], [12.7, 12.0]]
+export function syncDesks(employees: Employee[]) {
+  employees.forEach((e, i) => {
+    if (DESKS[e.id]) return
+    const id = e.id
+    const [x, y] = deskPos[i] ?? [6.3 + ((i - deskPos.length) % 8) * 1.15, 12.55 + Math.floor((i - deskPos.length) / 8) * 0.2]
+    if (i < deskPos.length) {
+      put('desk_NW', x, y, { hit: `desk:${id}` })
+      // 朝向（Kenney 视角 → 面向）：NW=-gy，NE=-gx，SE=+gx，SW=+gy。人坐在桌子 -gy 一侧面朝镜头，笔记本屏幕朝他（NW），矮，不挡脸
+      put('laptop_NW', x + 0.24, y + 0.1, { h: 0.384, light: 'screen', owner: id, block: false, shadow: 0 })
+      put('chairDesk_SW', x + 0.2, y - 0.42, { block: false, shadow: 0.7, tint: TINT.chair })
+    }
+    DESKS[id] = { x: x + 0.36, y: y - 0.25 }
+    wp(`work.desk.${id}`, x + 0.36, y - 0.26, 1, i < deskPos.length ? 0.24 : undefined)
+    wp(`work.desk.${id}.side`, x + 0.36, y - 0.75, 1)
+  })
+}
+syncDesks(EMPLOYEES)
 // 每张桌上的个人小摆件（颜色跟员工主色，由场景按员工画）
 put('lampSquareTable_SE', 13.4, 7.42, { h: 0.384, light: 'lamp', block: false, shadow: 0 })
 put('pottedPlant_SE', 6.0, 12.0, { hit: 'plant', scale: PLANT })

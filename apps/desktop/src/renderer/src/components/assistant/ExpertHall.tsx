@@ -88,7 +88,10 @@ function ChatPage({ experts, shown, reload, host, threads, busy, working, send, 
   const [taskError, setTaskError] = useState('')
   const [handing, setHanding] = useState(false)
   const [employees, setEmployees] = useState<Employee[]>([])
-  useEffect(() => { store.src.employees().then(setEmployees).catch(() => setEmployees([])) }, [store.src])
+  useEffect(() => {
+    store.src.employees().then(setEmployees).catch(() => setEmployees([]))
+    return store.src.onEvent((ev) => { if (ev.type === 'employees.changed') setEmployees(ev.employees) })
+  }, [store.src])
   const demoRun = useRef(0)
   const demoStarted = useRef(false)
   const officeStarted = useRef(false)
