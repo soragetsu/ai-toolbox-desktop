@@ -233,7 +233,7 @@ export async function writeScript(i: ScriptInput, ctx: PluginContext): Promise<S
   const path = join(dir, 'script.json')
   await writeFile(path, JSON.stringify(script, null, 2), 'utf8')
   ctx.progress(`clone-script-${safeId(i.project) || safeId(i.taskId) || 'default'}`, 1, `文案完成：${slots.length} 个槽位`)
-  return { path, script: { slots }, slots: summaries, calls, ...(provider ? { provider } : {}), ...(model ? { model } : {}), warnings }
+  return { path, script: { kind: 'clone.script', slots }, slots: summaries, calls, ...(provider ? { provider } : {}), ...(model ? { model } : {}), warnings }
 }
 
 export function scriptEstimate(i: Partial<ScriptInput>, route: 'cloud' | 'own' | 'local'): ToolQuote {

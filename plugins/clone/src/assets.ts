@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { generateImagesViaGrsai, generateViaCloud, type GrsaiImageInput, type VideoGenerateInput } from '@toolbox/plugin-image'
+import { generateImagesViaGrsai, generateViaCloud, readReceipt, UnconfirmedSubmitError, type GrsaiImageInput, type VideoGenerateInput } from '@toolbox/plugin-image'
 import { quoteCalls, type PluginContext, type ToolQuote } from '@toolbox/plugin-sdk'
 
 export interface MainAssetInput {
@@ -57,9 +57,12 @@ export interface AssetsResult {
   outputs: string[]
 }
 
+/** receipt：付费回执路径（assets/cache/<hash>.pending.json），提交成功后写远端任务 id，重跑按它续取 */
+export interface AssetCallOptions { receipt: string }
+
 export interface AssetDeps {
-  image?(input: GrsaiImageInput, ctx: PluginContext): Promise<string>
-  video?(input: VideoGenerateInput, ctx: PluginContext): Promise<string>
+  image?(input: GrsaiImageInput, ctx: PluginContext, o: AssetCallOptions): Promise<string>
+  video?(input: VideoGenerateInput, ctx: PluginContext, o: AssetCallOptions): Promise<string>
 }
 
 const safeId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : '')
@@ -70,14 +73,14 @@ async function fileHash(path: string) {
   return createHash('sha256').update(await readFile(path)).digest('hex')
 }
 
-async function defaultImage(input: GrsaiImageInput, ctx: PluginContext) {
-  const r = await generateImagesViaGrsai({ ...input, count: 1 }, ctx, (p, note) => ctx.progress('clone-assets-image', p, note))
+async function defaultImage(input: GrsaiImageInput, ctx: PluginContext, o: AssetCallOptions) {
+  const r = await generateImagesViaGrsai({ ...input, count: 1 }, ctx, (p, note) => ctx.progress('clone-assets-image', p, note), undefined, { receipt: o.receipt })
   if (!r.images[0]) throw new Error('主图生成没有返回文件')
   return r.images[0]
 }
 
-async function defaultVideo(input: VideoGenerateInput, ctx: PluginContext) {
-  const r = await generateViaCloud(input, ctx, (p, note) => ctx.progress('clone-assets-video', p, note))
+async function defaultVideo(input: VideoGenerateInput, ctx: PluginContext, o: AssetCallOptions) {
+  const r = await generateViaCloud(input, ctx, (p, note) => ctx.progress('clone-assets-video', p, note), undefined, { receipt: o.receipt })
   if (!r.file) throw new Error('视频生成没有返回文件')
   return r.file
 }
@@ -111,9 +114,10 @@ export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: A
   let generated = 0
   let reused = 0
 
-  const make = async (node: Omit<AssetNode, 'hash' | 'cached'>, generate?: () => Promise<string>): Promise<AssetNode> => {
+  const make = async (node: Omit<AssetNode, 'hash' | 'cached'>, generate?: (o: AssetCallOptions) => Promise<string>): Promise<AssetNode> => {
     const hash = hashOf({ role: node.role, kind: node.kind, prompt: node.prompt, params: node.params, upstreamHash: node.upstreamHash })
     const cachePath = join(cacheDir, `${hash}.json`)
+    const receipt = join(cacheDir, `${hash}.pending.json`)
     if (!generate) {
       if (!existsSync(node.path)) throw new Error(`素材文件不存在：${node.path}`)
       reused++
@@ -132,11 +136,23 @@ export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: A
         }
       } catch { /* 损坏缓存重新生成 */ }
     }
-    const path = await generate()
+    // 上次提交了但没拿到回执（崩溃 / 结果不明）：可能已扣费，不自动重提（SPEC Q13）
+    const pending = await readReceipt(receipt)
+    if (pending && (pending.state === 'submitting' || pending.state === 'unconfirmed')) {
+      throw new Error(`${node.role}/${node.id}：${new UnconfirmedSubmitError(receipt, pending.error).message}`)
+    }
+    let path: string
+    try {
+      path = await generate({ receipt })
+    } catch (e: any) {
+      throw new Error(`${node.role}/${node.id} 生成失败：${String(e?.message ?? e)}`)
+    }
     if (!path || !existsSync(path)) throw new Error(`${node.role}/${node.id} 生成结果不存在：${path || '空路径'}`)
     generated++
     const done = { ...node, path, hash, cached: false }
     await writeFile(cachePath, JSON.stringify(done, null, 2), 'utf8')
+    // 结果已记进缓存，回执结清
+    await rm(receipt, { force: true })
     nodes.push(done)
     return done
   }
@@ -146,7 +162,7 @@ export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: A
   const main = await make({
     id: 'main', role: 'main', kind: 'image', depth: 1, prompt: String(i.main.prompt ?? '').trim(), params: mainParams,
     upstream: [], upstreamHash: mainLocalHash, path: i.main.path ?? '',
-  }, i.main.path ? undefined : () => image({ prompt: String(i.main.prompt).trim(), ...mainParams }, ctx))
+  }, i.main.path ? undefined : (o) => image({ prompt: String(i.main.prompt).trim(), ...mainParams }, ctx, o))
 
   for (const [role, list] of [['broll', broll], ['aroll', aroll]] as const) {
     for (const [index, item] of list.entries()) {
@@ -155,9 +171,9 @@ export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: A
       await make({
         id: item.id, role, kind: item.kind, depth: 2, prompt: item.prompt, params: item.params,
         upstream: [main.id], upstreamHash: main.hash, path: item.path ?? '',
-      }, item.path ? undefined : async () => {
-        if (item.kind === 'video') return video({ prompt: item.prompt, ratio: '9:16', seconds: 5, ...item.params, image: main.path }, ctx)
-        return image({ prompt: item.prompt, ratio: '9:16', ...item.params, images: [main.path] }, ctx)
+      }, item.path ? undefined : async (o) => {
+        if (item.kind === 'video') return video({ prompt: item.prompt, ratio: '9:16', seconds: 5, ...item.params, image: main.path }, ctx, o)
+        return image({ prompt: item.prompt, ratio: '9:16', ...item.params, images: [main.path] }, ctx, o)
       })
     }
   }

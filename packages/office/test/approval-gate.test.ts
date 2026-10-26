@@ -94,3 +94,26 @@ test('approvalKindOf：抖音取片（analyze.fetchRef）按对外请求审批�
   assert.equal(approvalKindOf('analyze.fetchRef'), 'external')
   assert.equal(approvalKindOf('analyze.video'), 'credits')
 })
+
+test('revokeSameKind：付费工具失败后撤掉它的「同类都批准」，其它工具不受影响；approvalTools 记下需审批的工具', async () => {
+  const { gate, requested } = setup()
+  const other = { name: 'clone.voice', requiresApproval: true }
+  const p1 = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  gate.resolve(requested()[0].approval.id, 'approve_same_kind')
+  await p1
+  const p2 = gate.check({ tool: other, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  gate.resolve(gate.pending()[0].id, 'approve_same_kind')
+  await p2
+  assert.deepEqual(await gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' }), { ok: true }, '同类已批准时自动通过')
+  gate.revokeSameKind('t1', tool.name)
+  const p3 = gate.check({ tool, input: {}, sessionId: 'office-painter', route: 'cloud' })
+  await tick()
+  assert.equal(gate.pending().length, 1, '撤销后要重新审批')
+  gate.resolve(gate.pending()[0].id, 'approve')
+  await p3
+  assert.deepEqual(await gate.check({ tool: other, input: {}, sessionId: 'office-painter', route: 'cloud' }), { ok: true }, '别的工具仍按同类批准')
+  assert.ok(gate.approvalTools.has('image.generate') && gate.approvalTools.has('clone.voice'))
+  assert.ok(!gate.approvalTools.has('editor.probe'))
+})

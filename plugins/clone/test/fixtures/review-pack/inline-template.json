@@ -1,0 +1,67 @@
+{
+  "events": [
+    {
+      "at": {
+        "slot": "s2",
+        "text": "花青素"
+      },
+      "component": "sticker",
+      "id": "k1",
+      "text": "花青素"
+    },
+    {
+      "at": {
+        "slot": "s2",
+        "text": "类胡萝卜素"
+      },
+      "component": "sticker",
+      "id": "k2",
+      "text": "类胡萝卜素"
+    },
+    {
+      "at": {
+        "slot": "s3",
+        "text": "绣球花"
+      },
+      "component": "sticker",
+      "id": "k3",
+      "text": "绣球花"
+    },
+    {
+      "at": {
+        "slot": "s3",
+        "text": "空中电台"
+      },
+      "component": "sticker",
+      "id": "k4",
+      "text": "空中电台"
+    }
+  ],
+  "fps": 30,
+  "height": 1920,
+  "name": "白底复刻-花朵为什么五颜六色",
+  "ratio": "9:16",
+  "slots": [
+    {
+      "duration": 8.3,
+      "id": "s1"
+    },
+    {
+      "duration": 6.9,
+      "id": "s2"
+    },
+    {
+      "duration": 13.8,
+      "id": "s3"
+    },
+    {
+      "duration": 4.5,
+      "id": "s4"
+    },
+    {
+      "duration": 4.7,
+      "id": "s5"
+    }
+  ],
+  "width": 1080
+}

@@ -14,6 +14,7 @@ export * from './video-workflows'
 export * from './grsai-models'
 export { generateImagesViaGrsai } from './grsai'
 export type { GrsaiImageInput } from './grsai'
+export * from './receipt'
 export { GrsaiDirectClient, GRSAI_NODES, grsaiBaseOf, type GrsaiNode, type GrsaiOwnSettings } from './grsai-direct'
 
 /** grsai：云端商用 API（默认）；local：本地 ComfyUI；cloud：云端 ComfyUI 集群（后两者为高级选项） */

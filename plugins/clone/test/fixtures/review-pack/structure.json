@@ -1,0 +1,1259 @@
+{
+ "schemaVersion": 2,
+ "source": {
+  "path": "ref.mp4",
+  "durationMs": 38220,
+  "width": 720,
+  "height": 1280,
+  "fps": 30,
+  "hasAudio": true,
+  "aspect": "9:16",
+  "origin": {
+   "kind": "file"
+  }
+ },
+ "speech": {
+  "status": "ok",
+  "language": "中文",
+  "wordLevel": "exact",
+  "segments": [],
+  "words": [
+   {
+    "id": "w1",
+    "text": "你",
+    "startMs": 440,
+    "endMs": 600
+   },
+   {
+    "id": "w2",
+    "text": "有",
+    "startMs": 600,
+    "endMs": 720
+   },
+   {
+    "id": "w3",
+    "text": "没",
+    "startMs": 720,
+    "endMs": 840
+   },
+   {
+    "id": "w4",
+    "text": "有",
+    "startMs": 840,
+    "endMs": 960
+   },
+   {
+    "id": "w5",
+    "text": "想",
+    "startMs": 960,
+    "endMs": 1160
+   },
+   {
+    "id": "w6",
+    "text": "过",
+    "startMs": 1160,
+    "endMs": 1320
+   },
+   {
+    "id": "w7",
+    "text": "为",
+    "startMs": 1440,
+    "endMs": 1600
+   },
+   {
+    "id": "w8",
+    "text": "什",
+    "startMs": 1600,
+    "endMs": 1720
+   },
+   {
+    "id": "w9",
+    "text": "么",
+    "startMs": 1720,
+    "endMs": 1840
+   },
+   {
+    "id": "w10",
+    "text": "花",
+    "startMs": 1840,
+    "endMs": 2080
+   },
+   {
+    "id": "w11",
+    "text": "朵",
+    "startMs": 2080,
+    "endMs": 2280
+   },
+   {
+    "id": "w12",
+    "text": "总",
+    "startMs": 2320,
+    "endMs": 2480
+   },
+   {
+    "id": "w13",
+    "text": "是",
+    "startMs": 2480,
+    "endMs": 2680
+   },
+   {
+    "id": "w14",
+    "text": "五",
+    "startMs": 2680,
+    "endMs": 2880
+   },
+   {
+    "id": "w15",
+    "text": "颜",
+    "startMs": 2880,
+    "endMs": 3080
+   },
+   {
+    "id": "w16",
+    "text": "六",
+    "startMs": 3080,
+    "endMs": 3240
+   },
+   {
+    "id": "w17",
+    "text": "色",
+    "startMs": 3240,
+    "endMs": 3400
+   },
+   {
+    "id": "w18",
+    "text": "的，",
+    "startMs": 3400,
+    "endMs": 3600
+   },
+   {
+    "id": "w19",
+    "text": "而",
+    "startMs": 3680,
+    "endMs": 3800
+   },
+   {
+    "id": "w20",
+    "text": "且",
+    "startMs": 3800,
+    "endMs": 3920
+   },
+   {
+    "id": "w21",
+    "text": "还",
+    "startMs": 3920,
+    "endMs": 4120
+   },
+   {
+    "id": "w22",
+    "text": "自",
+    "startMs": 4120,
+    "endMs": 4280
+   },
+   {
+    "id": "w23",
+    "text": "带",
+    "startMs": 4280,
+    "endMs": 4440
+   },
+   {
+    "id": "w24",
+    "text": "香",
+    "startMs": 4440,
+    "endMs": 4640
+   },
+   {
+    "id": "w25",
+    "text": "气？",
+    "startMs": 4640,
+    "endMs": 4880
+   },
+   {
+    "id": "w26",
+    "text": "其",
+    "startMs": 5080,
+    "endMs": 5280
+   },
+   {
+    "id": "w27",
+    "text": "实",
+    "startMs": 5280,
+    "endMs": 5440
+   },
+   {
+    "id": "w28",
+    "text": "这",
+    "startMs": 5440,
+    "endMs": 5600
+   },
+   {
+    "id": "w29",
+    "text": "是",
+    "startMs": 5600,
+    "endMs": 5800
+   },
+   {
+    "id": "w30",
+    "text": "它",
+    "startMs": 5800,
+    "endMs": 5880
+   },
+   {
+    "id": "w31",
+    "text": "们",
+    "startMs": 5880,
+    "endMs": 6040
+   },
+   {
+    "id": "w32",
+    "text": "为",
+    "startMs": 6040,
+    "endMs": 6200
+   },
+   {
+    "id": "w33",
+    "text": "了",
+    "startMs": 6200,
+    "endMs": 6320
+   },
+   {
+    "id": "w34",
+    "text": "自",
+    "startMs": 6320,
+    "endMs": 6440
+   },
+   {
+    "id": "w35",
+    "text": "己",
+    "startMs": 6440,
+    "endMs": 6560
+   },
+   {
+    "id": "w36",
+    "text": "生",
+    "startMs": 6560,
+    "endMs": 6800
+   },
+   {
+    "id": "w37",
+    "text": "存",
+    "startMs": 6800,
+    "endMs": 6920
+   },
+   {
+    "id": "w38",
+    "text": "精",
+    "startMs": 7040,
+    "endMs": 7160
+   },
+   {
+    "id": "w39",
+    "text": "心",
+    "startMs": 7200,
+    "endMs": 7280
+   },
+   {
+    "id": "w40",
+    "text": "布",
+    "startMs": 7400,
+    "endMs": 7560
+   },
+   {
+    "id": "w41",
+    "text": "下",
+    "startMs": 7560,
+    "endMs": 7720
+   },
+   {
+    "id": "w42",
+    "text": "的",
+    "startMs": 7720,
+    "endMs": 7920
+   },
+   {
+    "id": "w43",
+    "text": "陷",
+    "startMs": 7920,
+    "endMs": 8120
+   },
+   {
+    "id": "w44",
+    "text": "阱。",
+    "startMs": 8120,
+    "endMs": 8240
+   },
+   {
+    "id": "w45",
+    "text": "花",
+    "startMs": 8560,
+    "endMs": 8760
+   },
+   {
+    "id": "w46",
+    "text": "朵",
+    "startMs": 8760,
+    "endMs": 8880
+   },
+   {
+    "id": "w47",
+    "text": "的",
+    "startMs": 8880,
+    "endMs": 9080
+   },
+   {
+    "id": "w48",
+    "text": "调",
+    "startMs": 9080,
+    "endMs": 9200
+   },
+   {
+    "id": "w49",
+    "text": "色",
+    "startMs": 9240,
+    "endMs": 9320
+   },
+   {
+    "id": "w50",
+    "text": "盘",
+    "startMs": 9400,
+    "endMs": 9600
+   },
+   {
+    "id": "w51",
+    "text": "藏",
+    "startMs": 9640,
+    "endMs": 9800
+   },
+   {
+    "id": "w52",
+    "text": "在",
+    "startMs": 9800,
+    "endMs": 10040
+   },
+   {
+    "id": "w53",
+    "text": "花",
+    "startMs": 10040,
+    "endMs": 10240
+   },
+   {
+    "id": "w54",
+    "text": "瓣",
+    "startMs": 10280,
+    "endMs": 10400
+   },
+   {
+    "id": "w55",
+    "text": "里，",
+    "startMs": 10440,
+    "endMs": 10680
+   },
+   {
+    "id": "w56",
+    "text": "花",
+    "startMs": 10920,
+    "endMs": 11120
+   },
+   {
+    "id": "w57",
+    "text": "青",
+    "startMs": 11160,
+    "endMs": 11240
+   },
+   {
+    "id": "w58",
+    "text": "素",
+    "startMs": 11320,
+    "endMs": 11480
+   },
+   {
+    "id": "w59",
+    "text": "带",
+    "startMs": 11560,
+    "endMs": 11720
+   },
+   {
+    "id": "w60",
+    "text": "来",
+    "startMs": 11720,
+    "endMs": 11880
+   },
+   {
+    "id": "w61",
+    "text": "红、",
+    "startMs": 11920,
+    "endMs": 12200
+   },
+   {
+    "id": "w62",
+    "text": "粉、",
+    "startMs": 12280,
+    "endMs": 12600
+   },
+   {
+    "id": "w63",
+    "text": "紫",
+    "startMs": 12680,
+    "endMs": 12880
+   },
+   {
+    "id": "w64",
+    "text": "色，",
+    "startMs": 12880,
+    "endMs": 13120
+   },
+   {
+    "id": "w65",
+    "text": "类",
+    "startMs": 13400,
+    "endMs": 13440
+   },
+   {
+    "id": "w66",
+    "text": "胡",
+    "startMs": 13600,
+    "endMs": 13640
+   },
+   {
+    "id": "w67",
+    "text": "萝",
+    "startMs": 13720,
+    "endMs": 13760
+   },
+   {
+    "id": "w68",
+    "text": "卜",
+    "startMs": 13760,
+    "endMs": 13800
+   },
+   {
+    "id": "w69",
+    "text": "素",
+    "startMs": 13880,
+    "endMs": 14040
+   },
+   {
+    "id": "w70",
+    "text": "负",
+    "startMs": 14040,
+    "endMs": 14200
+   },
+   {
+    "id": "w71",
+    "text": "责",
+    "startMs": 14200,
+    "endMs": 14320
+   },
+   {
+    "id": "w72",
+    "text": "黄",
+    "startMs": 14320,
+    "endMs": 14560
+   },
+   {
+    "id": "w73",
+    "text": "和",
+    "startMs": 14560,
+    "endMs": 14800
+   },
+   {
+    "id": "w74",
+    "text": "橙",
+    "startMs": 14800,
+    "endMs": 14960
+   },
+   {
+    "id": "w75",
+    "text": "色。",
+    "startMs": 14960,
+    "endMs": 15160
+   },
+   {
+    "id": "w76",
+    "text": "像",
+    "startMs": 15520,
+    "endMs": 15560
+   },
+   {
+    "id": "w77",
+    "text": "绣",
+    "startMs": 15680,
+    "endMs": 15800
+   },
+   {
+    "id": "w78",
+    "text": "球",
+    "startMs": 15800,
+    "endMs": 15840
+   },
+   {
+    "id": "w79",
+    "text": "花",
+    "startMs": 15920,
+    "endMs": 16080
+   },
+   {
+    "id": "w80",
+    "text": "还",
+    "startMs": 16080,
+    "endMs": 16200
+   },
+   {
+    "id": "w81",
+    "text": "会",
+    "startMs": 16200,
+    "endMs": 16360
+   },
+   {
+    "id": "w82",
+    "text": "根",
+    "startMs": 16360,
+    "endMs": 16520
+   },
+   {
+    "id": "w83",
+    "text": "据",
+    "startMs": 16520,
+    "endMs": 16640
+   },
+   {
+    "id": "w84",
+    "text": "土",
+    "startMs": 16640,
+    "endMs": 16840
+   },
+   {
+    "id": "w85",
+    "text": "壤",
+    "startMs": 16840,
+    "endMs": 16920
+   },
+   {
+    "id": "w86",
+    "text": "的",
+    "startMs": 16920,
+    "endMs": 17120
+   },
+   {
+    "id": "w87",
+    "text": "酸",
+    "startMs": 17120,
+    "endMs": 17280
+   },
+   {
+    "id": "w88",
+    "text": "碱",
+    "startMs": 17280,
+    "endMs": 17400
+   },
+   {
+    "id": "w89",
+    "text": "度",
+    "startMs": 17440,
+    "endMs": 17680
+   },
+   {
+    "id": "w90",
+    "text": "在",
+    "startMs": 17840,
+    "endMs": 18040
+   },
+   {
+    "id": "w91",
+    "text": "蓝",
+    "startMs": 18120,
+    "endMs": 18320
+   },
+   {
+    "id": "w92",
+    "text": "粉",
+    "startMs": 18320,
+    "endMs": 18520
+   },
+   {
+    "id": "w93",
+    "text": "色",
+    "startMs": 18520,
+    "endMs": 18760
+   },
+   {
+    "id": "w94",
+    "text": "之",
+    "startMs": 18760,
+    "endMs": 18920
+   },
+   {
+    "id": "w95",
+    "text": "间",
+    "startMs": 18920,
+    "endMs": 19040
+   },
+   {
+    "id": "w96",
+    "text": "自",
+    "startMs": 19120,
+    "endMs": 19240
+   },
+   {
+    "id": "w97",
+    "text": "由",
+    "startMs": 19240,
+    "endMs": 19360
+   },
+   {
+    "id": "w98",
+    "text": "切",
+    "startMs": 19400,
+    "endMs": 19560
+   },
+   {
+    "id": "w99",
+    "text": "换。",
+    "startMs": 19560,
+    "endMs": 19760
+   },
+   {
+    "id": "w100",
+    "text": "而",
+    "startMs": 19880,
+    "endMs": 20080
+   },
+   {
+    "id": "w101",
+    "text": "花",
+    "startMs": 20080,
+    "endMs": 20280
+   },
+   {
+    "id": "w102",
+    "text": "香",
+    "startMs": 20280,
+    "endMs": 20440
+   },
+   {
+    "id": "w103",
+    "text": "呢，",
+    "startMs": 20440,
+    "endMs": 20600
+   },
+   {
+    "id": "w104",
+    "text": "则",
+    "startMs": 20600,
+    "endMs": 20720
+   },
+   {
+    "id": "w105",
+    "text": "是",
+    "startMs": 20720,
+    "endMs": 20880
+   },
+   {
+    "id": "w106",
+    "text": "花",
+    "startMs": 20880,
+    "endMs": 21040
+   },
+   {
+    "id": "w107",
+    "text": "朵",
+    "startMs": 21040,
+    "endMs": 21160
+   },
+   {
+    "id": "w108",
+    "text": "们",
+    "startMs": 21240,
+    "endMs": 21480
+   },
+   {
+    "id": "w109",
+    "text": "开",
+    "startMs": 21480,
+    "endMs": 21680
+   },
+   {
+    "id": "w110",
+    "text": "设",
+    "startMs": 21680,
+    "endMs": 21800
+   },
+   {
+    "id": "w111",
+    "text": "的",
+    "startMs": 21800,
+    "endMs": 22000
+   },
+   {
+    "id": "w112",
+    "text": "空",
+    "startMs": 22000,
+    "endMs": 22160
+   },
+   {
+    "id": "w113",
+    "text": "中",
+    "startMs": 22160,
+    "endMs": 22320
+   },
+   {
+    "id": "w114",
+    "text": "电",
+    "startMs": 22440,
+    "endMs": 22600
+   },
+   {
+    "id": "w115",
+    "text": "台，",
+    "startMs": 22600,
+    "endMs": 22800
+   },
+   {
+    "id": "w116",
+    "text": "由",
+    "startMs": 22920,
+    "endMs": 23080
+   },
+   {
+    "id": "w117",
+    "text": "特",
+    "startMs": 23120,
+    "endMs": 23280
+   },
+   {
+    "id": "w118",
+    "text": "殊",
+    "startMs": 23280,
+    "endMs": 23400
+   },
+   {
+    "id": "w119",
+    "text": "细",
+    "startMs": 23400,
+    "endMs": 23560
+   },
+   {
+    "id": "w120",
+    "text": "胞",
+    "startMs": 23560,
+    "endMs": 23720
+   },
+   {
+    "id": "w121",
+    "text": "来",
+    "startMs": 23720,
+    "endMs": 23960
+   },
+   {
+    "id": "w122",
+    "text": "释",
+    "startMs": 23960,
+    "endMs": 24080
+   },
+   {
+    "id": "w123",
+    "text": "放",
+    "startMs": 24080,
+    "endMs": 24240
+   },
+   {
+    "id": "w124",
+    "text": "香",
+    "startMs": 24240,
+    "endMs": 24440
+   },
+   {
+    "id": "w125",
+    "text": "味",
+    "startMs": 24440,
+    "endMs": 24600
+   },
+   {
+    "id": "w126",
+    "text": "分",
+    "startMs": 24600,
+    "endMs": 24800
+   },
+   {
+    "id": "w127",
+    "text": "子，",
+    "startMs": 24800,
+    "endMs": 24960
+   },
+   {
+    "id": "w128",
+    "text": "就",
+    "startMs": 25080,
+    "endMs": 25240
+   },
+   {
+    "id": "w129",
+    "text": "像",
+    "startMs": 25240,
+    "endMs": 25400
+   },
+   {
+    "id": "w130",
+    "text": "发",
+    "startMs": 25400,
+    "endMs": 25560
+   },
+   {
+    "id": "w131",
+    "text": "射",
+    "startMs": 25560,
+    "endMs": 25640
+   },
+   {
+    "id": "w132",
+    "text": "信",
+    "startMs": 25680,
+    "endMs": 25840
+   },
+   {
+    "id": "w133",
+    "text": "号",
+    "startMs": 25840,
+    "endMs": 26000
+   },
+   {
+    "id": "w134",
+    "text": "专",
+    "startMs": 26040,
+    "endMs": 26160
+   },
+   {
+    "id": "w135",
+    "text": "门",
+    "startMs": 26160,
+    "endMs": 26280
+   },
+   {
+    "id": "w136",
+    "text": "吸",
+    "startMs": 26280,
+    "endMs": 26480
+   },
+   {
+    "id": "w137",
+    "text": "引",
+    "startMs": 26480,
+    "endMs": 26600
+   },
+   {
+    "id": "w138",
+    "text": "蜜",
+    "startMs": 26680,
+    "endMs": 26840
+   },
+   {
+    "id": "w139",
+    "text": "蜂",
+    "startMs": 26840,
+    "endMs": 27000
+   },
+   {
+    "id": "w140",
+    "text": "和",
+    "startMs": 27000,
+    "endMs": 27200
+   },
+   {
+    "id": "w141",
+    "text": "蝴",
+    "startMs": 27200,
+    "endMs": 27400
+   },
+   {
+    "id": "w142",
+    "text": "蝶",
+    "startMs": 27400,
+    "endMs": 27560
+   },
+   {
+    "id": "w143",
+    "text": "这",
+    "startMs": 27640,
+    "endMs": 27840
+   },
+   {
+    "id": "w144",
+    "text": "两",
+    "startMs": 27840,
+    "endMs": 27960
+   },
+   {
+    "id": "w145",
+    "text": "个",
+    "startMs": 27960,
+    "endMs": 28080
+   },
+   {
+    "id": "w146",
+    "text": "传",
+    "startMs": 28160,
+    "endMs": 28240
+   },
+   {
+    "id": "w147",
+    "text": "粉",
+    "startMs": 28360,
+    "endMs": 28440
+   },
+   {
+    "id": "w148",
+    "text": "小",
+    "startMs": 28520,
+    "endMs": 28680
+   },
+   {
+    "id": "w149",
+    "text": "能",
+    "startMs": 28680,
+    "endMs": 28840
+   },
+   {
+    "id": "w150",
+    "text": "手。",
+    "startMs": 28840,
+    "endMs": 28960
+   },
+   {
+    "id": "w151",
+    "text": "那",
+    "startMs": 29040,
+    "endMs": 29200
+   },
+   {
+    "id": "w152",
+    "text": "昆",
+    "startMs": 29240,
+    "endMs": 29400
+   },
+   {
+    "id": "w153",
+    "text": "虫",
+    "startMs": 29400,
+    "endMs": 29520
+   },
+   {
+    "id": "w154",
+    "text": "在",
+    "startMs": 29520,
+    "endMs": 29720
+   },
+   {
+    "id": "w155",
+    "text": "享",
+    "startMs": 29720,
+    "endMs": 29840
+   },
+   {
+    "id": "w156",
+    "text": "受",
+    "startMs": 29840,
+    "endMs": 29920
+   },
+   {
+    "id": "w157",
+    "text": "花",
+    "startMs": 29920,
+    "endMs": 30120
+   },
+   {
+    "id": "w158",
+    "text": "蜜",
+    "startMs": 30160,
+    "endMs": 30200
+   },
+   {
+    "id": "w159",
+    "text": "大",
+    "startMs": 30280,
+    "endMs": 30440
+   },
+   {
+    "id": "w160",
+    "text": "餐",
+    "startMs": 30440,
+    "endMs": 30560
+   },
+   {
+    "id": "w161",
+    "text": "的",
+    "startMs": 30560,
+    "endMs": 30760
+   },
+   {
+    "id": "w162",
+    "text": "同",
+    "startMs": 30760,
+    "endMs": 30880
+   },
+   {
+    "id": "w163",
+    "text": "时，",
+    "startMs": 30880,
+    "endMs": 31040
+   },
+   {
+    "id": "w164",
+    "text": "顺",
+    "startMs": 31280,
+    "endMs": 31480
+   },
+   {
+    "id": "w165",
+    "text": "便",
+    "startMs": 31480,
+    "endMs": 31600
+   },
+   {
+    "id": "w166",
+    "text": "也",
+    "startMs": 31600,
+    "endMs": 31800
+   },
+   {
+    "id": "w167",
+    "text": "帮",
+    "startMs": 31800,
+    "endMs": 32000
+   },
+   {
+    "id": "w168",
+    "text": "花",
+    "startMs": 32040,
+    "endMs": 32200
+   },
+   {
+    "id": "w169",
+    "text": "朵",
+    "startMs": 32240,
+    "endMs": 32280
+   },
+   {
+    "id": "w170",
+    "text": "完",
+    "startMs": 32440,
+    "endMs": 32560
+   },
+   {
+    "id": "w171",
+    "text": "成",
+    "startMs": 32560,
+    "endMs": 32640
+   },
+   {
+    "id": "w172",
+    "text": "了",
+    "startMs": 32640,
+    "endMs": 32800
+   },
+   {
+    "id": "w173",
+    "text": "繁",
+    "startMs": 32800,
+    "endMs": 32960
+   },
+   {
+    "id": "w174",
+    "text": "衍",
+    "startMs": 32960,
+    "endMs": 33080
+   },
+   {
+    "id": "w175",
+    "text": "任",
+    "startMs": 33160,
+    "endMs": 33280
+   },
+   {
+    "id": "w176",
+    "text": "务。",
+    "startMs": 33280,
+    "endMs": 33400
+   },
+   {
+    "id": "w177",
+    "text": "所",
+    "startMs": 33600,
+    "endMs": 33720
+   },
+   {
+    "id": "w178",
+    "text": "以",
+    "startMs": 33720,
+    "endMs": 33880
+   },
+   {
+    "id": "w179",
+    "text": "大",
+    "startMs": 33880,
+    "endMs": 34000
+   },
+   {
+    "id": "w180",
+    "text": "家",
+    "startMs": 34000,
+    "endMs": 34120
+   },
+   {
+    "id": "w181",
+    "text": "下",
+    "startMs": 34200,
+    "endMs": 34320
+   },
+   {
+    "id": "w182",
+    "text": "次",
+    "startMs": 34320,
+    "endMs": 34440
+   },
+   {
+    "id": "w183",
+    "text": "赏",
+    "startMs": 34440,
+    "endMs": 34600
+   },
+   {
+    "id": "w184",
+    "text": "花",
+    "startMs": 34600,
+    "endMs": 34760
+   },
+   {
+    "id": "w185",
+    "text": "的",
+    "startMs": 34760,
+    "endMs": 34880
+   },
+   {
+    "id": "w186",
+    "text": "时",
+    "startMs": 34880,
+    "endMs": 35000
+   },
+   {
+    "id": "w187",
+    "text": "候，",
+    "startMs": 35000,
+    "endMs": 35120
+   },
+   {
+    "id": "w188",
+    "text": "别",
+    "startMs": 35200,
+    "endMs": 35360
+   },
+   {
+    "id": "w189",
+    "text": "忘",
+    "startMs": 35360,
+    "endMs": 35480
+   },
+   {
+    "id": "w190",
+    "text": "了",
+    "startMs": 35480,
+    "endMs": 35560
+   },
+   {
+    "id": "w191",
+    "text": "你",
+    "startMs": 35560,
+    "endMs": 35720
+   },
+   {
+    "id": "w192",
+    "text": "正",
+    "startMs": 35720,
+    "endMs": 35840
+   },
+   {
+    "id": "w193",
+    "text": "在",
+    "startMs": 35840,
+    "endMs": 35960
+   },
+   {
+    "id": "w194",
+    "text": "见",
+    "startMs": 35960,
+    "endMs": 36120
+   },
+   {
+    "id": "w195",
+    "text": "证",
+    "startMs": 36120,
+    "endMs": 36240
+   },
+   {
+    "id": "w196",
+    "text": "大",
+    "startMs": 36240,
+    "endMs": 36440
+   },
+   {
+    "id": "w197",
+    "text": "自",
+    "startMs": 36440,
+    "endMs": 36560
+   },
+   {
+    "id": "w198",
+    "text": "然",
+    "startMs": 36560,
+    "endMs": 36680
+   },
+   {
+    "id": "w199",
+    "text": "最",
+    "startMs": 36800,
+    "endMs": 36960
+   },
+   {
+    "id": "w200",
+    "text": "精",
+    "startMs": 36960,
+    "endMs": 37120
+   },
+   {
+    "id": "w201",
+    "text": "妙",
+    "startMs": 37120,
+    "endMs": 37240
+   },
+   {
+    "id": "w202",
+    "text": "的",
+    "startMs": 37240,
+    "endMs": 37440
+   },
+   {
+    "id": "w203",
+    "text": "生",
+    "startMs": 37440,
+    "endMs": 37600
+   },
+   {
+    "id": "w204",
+    "text": "存",
+    "startMs": 37600,
+    "endMs": 37720
+   },
+   {
+    "id": "w205",
+    "text": "智",
+    "startMs": 37720,
+    "endMs": 37880
+   },
+   {
+    "id": "w206",
+    "text": "慧。",
+    "startMs": 37880,
+    "endMs": 37960
+   }
+  ]
+ }
+}

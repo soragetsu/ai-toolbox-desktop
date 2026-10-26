@@ -39,6 +39,7 @@ const DEFS: Def[] = [
       '4. 老板要拆片报告、或要照着参考片复刻时：analyze.video 完成后用 clone.read（传它返回的 taskId）多轮读片，产出拆片报告（格式、钩子、各系统、分段时间线、画面大字、可迁移 / 不可迁移、待确认问题）和 analysis.json / timeline.json，报告会挂成本步产出；depth 默认 full，老板只要快速看个大概时传 quick；读片用「拆片 · 读图」模型，报告里的结论以它为准，不要自己改写成没有证据的说法；',
       '5. 按结构卡输出：钩子（开场 3 秒做了什么）、节奏（镜头数、平均镜头时长、第一次切镜）、段落（每段注明原片时间）、引导（结尾怎么促单），每条后面注明出处链接或原片时间 / 证据 id。不编造播放量、点赞数。',
       '6. 老板要照着参考片复刻时：clone.read 完成后用 clone.template（同一个 taskId）出复刻模板 template.json——槽位（每段改写字数）、语义标记（文案改写时用 {标记名} 放到同一个意思的词上，如 {reveal} 放在揭晓的答案上）、挂在标记上的大字 / 贴纸 / 榜单 / 音效；把模板摘要里的槽位和必放标记交给文案。已有 template.json（老板可能手改过）会沿用，只有老板要求重做时才传 force: true；还没读片只想按某种格式起稿时只传 format。',
+      '7. 只要是复刻（老板要照着参考片做一条），clone.read 一律用完整读片（depth: "full"，这是默认值，不要传 quick）；quick 只用于老板明确只要「快速看个大概 / 概览」。clone.template 遇到快速粗读或读不出任何事件会报错：按提示用同一个 taskId、depth: "full"、force: true 重新 clone.read，再跑 clone.template；不要自己手写模板绕过。',
     ].join('\n'),
   },
   {
@@ -54,7 +55,7 @@ const DEFS: Def[] = [
   {
     id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
     tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build'],
-    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。',
+    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。clone.voice / clone.build 的 template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path，不要内联手写模板或文案；只有老板自己给了口播原文时才传 userScript: true。',
   },
   {
     id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,

@@ -26,6 +26,8 @@ export interface TemplateAnchor {
   edge: Edge
   /** 派生偏移（毫秒，可负）：落到帧时四舍五入 */
   offsetMs: number
+  /** 文字锚（与 word 二选一）：落在新文案该槽位里第一次出现这段字的位置（start = 首字起点，end = 末字终点） */
+  text?: string
 }
 
 export interface TemplateSlot {
@@ -127,6 +129,9 @@ function slotRefError(where: string, got: unknown, slotIds: string[], sample: st
 const markSample = (slotId: string, name: string) => `{"name":"${name}","cue":"${slotId}","meaning":"…","ratio":0.5}`
 const anchorSample = (slotId: string) => `{"cue":"${slotId}","word":null,"edge":"start"}`
 
+/** 锚点认识的字段；其余字段不静默忽略，直接报错 */
+export const ANCHOR_FIELDS = [...CUE_FIELDS, 'word', 'edge', 'offsetMs', 'text'] as const
+
 /**
  * 校验并归一化（手改的 JSON 直接能跑）：缺省字段补默认值、数值夹到合法范围；结构性错误（引用不存在的槽位 / 标记、id 重复）报中文错误。
  */
@@ -189,6 +194,17 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
       return undefined
     }
     if (field !== 'cue') notes.push(`${where} 的槽位写在 ${field}，已按 cue 处理`)
+    const unknown = Object.keys(a).filter((k) => !(ANCHOR_FIELDS as readonly string[]).includes(k))
+    if (unknown.length) {
+      errors.push(`${where} 有不认识的字段 ${unknown.join('、')}：锚点只认 cue / word / edge / offsetMs / text（text = 落在新文案该槽位里第一次出现这段字的位置），例如 {"cue":"${cue}","text":"关键词","edge":"start"}`)
+      return undefined
+    }
+    let text: string | undefined
+    if (a.text !== undefined && a.text !== null) {
+      text = typeof a.text === 'string' ? a.text.trim().slice(0, 80) : ''
+      if (!text) { errors.push(`${where} 的 text 要是非空字符串（新文案里的一段字）`); return undefined }
+      if (a.word !== undefined && a.word !== null && a.word !== '') { errors.push(`${where} 的 word 和 text 只能二选一`); return undefined }
+    }
     let word: TemplateAnchor['word'] = null
     if (typeof a.word === 'string' && a.word.trim()) {
       word = a.word.trim()
@@ -201,7 +217,7 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
     if (a.edge !== undefined && a.edge !== 'start' && a.edge !== 'end') errors.push(`${where} 的 edge 只能是 start / end`)
     const offsetMs = isNum(a.offsetMs) ? Math.round(a.offsetMs) : 0
     if (a.offsetMs !== undefined && !isNum(a.offsetMs)) errors.push(`${where} 的 offsetMs 要是数字（毫秒）`)
-    return { cue, word, edge, offsetMs }
+    return { cue, word, edge, offsetMs, ...(text ? { text } : {}) }
   }
 
   const events: TemplateEvent[] = []

@@ -89,6 +89,22 @@ function stableInput(v: unknown, depth = 0): string {
 const brakeError = (f: ToolFailure) =>
   `工具 ${f.tool} 连续 ${f.count} 次失败且输入没有实质变化，已停止这一步避免空转。最后一次：${f.last}`
 
+/**
+ * 工具失败消息里带这个标记 = 失败发生在调用付费接口之前（输入校验没过），没有扣费，按普通失败处理。
+ * 与 plugins/clone/src/guard.ts 的 PREFLIGHT_NOTE 一致。
+ */
+export const PREFLIGHT_MARK = '未调用付费接口'
+
+/** 付费 / 需审批的工具失败：本步不自动重试，「同类都批准」对它失效（SPEC Q13：没有回执不自动重提） */
+const paidError = (f: ToolFailure) =>
+  `付费工具 ${toolLabel(f.tool) === f.tool ? f.tool : `${toolLabel(f.tool)}（${f.tool}）`}失败，可能已产生费用；为避免重复扣费，这一步不自动重试，「同类都批准」也已对它失效，重做时会重新请您审批。请核对后点「继续」。失败原因：${f.last}`
+
+const rawText = (v: unknown) => {
+  if (typeof v === 'string') return v
+  if (v instanceof Error) return v.message
+  try { return JSON.stringify(v) ?? '' } catch { return String(v) }
+}
+
 interface Run {
   abort: AbortController
   canceled: boolean
@@ -122,6 +138,8 @@ export class TaskService {
   private toolCalls = new Map<string, { tool: string; input: string }>()
   /** 触发无效重试刹车的步骤：立即结束会话，不再重试 */
   private toolBrakes = new Map<string, ToolFailure>()
+  /** 付费 / 需审批工具失败的步骤：立即结束会话，不重试 */
+  private paidStops = new Map<string, ToolFailure>()
   private seq = 0
   private nowFn: () => number
   private newIdFn?: (prefix: string) => string
@@ -330,6 +348,16 @@ export class TaskService {
           const same = !!prev && prev.tool === ev.name && prev.input === input
           const next: ToolFailure = { count: same ? prev.count + 1 : 1, last: toolErrorText(ev.name, ev.output), tool: ev.name, input }
           this.toolFailures.set(key, next)
+          if (!rawText(ev.output).includes(PREFLIGHT_MARK)) {
+            if (this.isPaidTool(ev.name) && !this.paidStops.has(key)) {
+              // 付费工具第一次失败就停：不让 agent 换参数再提交，也不让「同类都批准」自动放行重提
+              this.paidStops.set(key, next)
+              this.gate.revokeSameKind(c.taskId, ev.name)
+              log('error', `${ev.name} 失败，可能已产生费用：已停止这一步，不自动重试`, next.last)
+              this.introduced.delete(c.employeeId)
+              void this.engine.endSession(sessionId).catch(() => {})
+            }
+          }
           if (next.count >= SAME_TOOL_FAILURES_BEFORE_STOP) {
             // 同一工具、同一输入连撞 N 次：立即结束会话（下一次 prompt 会重新放好 guard），本步不再重试
             this.toolBrakes.set(key, next)
@@ -345,6 +373,11 @@ export class TaskService {
         void this.recordCall({ sessionId, tool: ev.name })
       }
     } else if (ev.type === 'error' && typeof ev.message === 'string') log('error', ev.message)
+  }
+
+  /** 付费工具：走云端 / 自用 Key 的（扣积分或花老板自己的钱），或审批闸门见过需要审批的（含对外发送） */
+  isPaidTool(tool: string) {
+    return this.router.route(tool) !== 'local' || this.gate.approvalTools.has(tool)
   }
 
   /** 记一次计费调用：发 spend，并更新 task.spent / step.spent（积分恒为 0） */
@@ -741,8 +774,11 @@ export class TaskService {
           this.toolFailures.delete(key)
           this.toolCalls.delete(key)
           this.toolBrakes.delete(key)
+          this.paidStops.delete(key)
           const { text } = await this.engine.prompt({ sessionId: emp.sessionId, employee: emp, text: this.withPersona(emp, this.stepPrompt(t, s)), taskId: t.id, stepId: s.id, signal: run.abort.signal })
           if (run.canceled) return false
+          const paid = this.paidStops.get(key)
+          if (paid) throw new Error(paidError(paid))
           const brake = this.toolBrakes.get(key)
           if (brake) throw new Error(brakeError(brake))
           const failures = this.toolFailures.get(key)
@@ -765,9 +801,10 @@ export class TaskService {
           if (run.canceled) return false
           const key = stepKey(t.id, s.id)
           const brake = this.toolBrakes.get(key)
-          const error = brake ? brakeError(brake) : errText(e)
-          // 刹车是模型在同样的输入上空转，换一轮也不会好：直接失败，等老板处理
-          const willRetry = !brake && s.retries < this.maxRetries
+          const paid = this.paidStops.get(key)
+          const error = paid ? paidError(paid) : brake ? brakeError(brake) : errText(e)
+          // 刹车是模型在同样的输入上空转，换一轮也不会好；付费工具失败重跑可能重复扣费：都直接失败，等老板处理
+          const willRetry = !brake && !paid && s.retries < this.maxRetries
           s.status = 'failed'
           s.error = error
           this.emit({ type: 'step.failed', at: this.now(), taskId: t.id, stepId: s.id, error, retries: s.retries, willRetry })
@@ -789,6 +826,7 @@ export class TaskService {
       this.toolFailures.delete(stepKey(t.id, s.id))
       this.toolCalls.delete(stepKey(t.id, s.id))
       this.toolBrakes.delete(stepKey(t.id, s.id))
+      this.paidStops.delete(stepKey(t.id, s.id))
       const c = this.ctx.get(emp.sessionId)
       if (c?.taskId === t.id && c.stepId === s.id) this.ctx.delete(emp.sessionId)
     }
