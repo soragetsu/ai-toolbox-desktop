@@ -9,12 +9,15 @@ import type { AssetGraph } from './assets'
 import { loadTemplate } from './template'
 import { resolveTemplate, type ResolvedTimeline, type TargetScript } from './resolve'
 import type { VoiceDocument } from './voice'
+import { affectedTimelineRanges, compositeSegments, concatComposite, effectiveDerivedInput, loadDerivedParent, recordHashes, sliceTimeline } from './derived'
 
 export interface BuildInput {
   project: string
-  template: unknown
-  script: unknown
-  voice: unknown
+  template?: unknown
+  script?: unknown
+  voice?: unknown
+  /** 既有 build.json：显式派生新构建，旧构建保持原样 */
+  from?: string
   assets?: unknown
   /** 直接给主视觉素材；仍按目标时间线裁切、配音并叠加动画层 */
   base?: string
@@ -50,9 +53,12 @@ export interface BuildRecord {
   snapshots: { template: string; script: string; voice: string; assets?: string }
   assets: { id: string; hash: string; path: string; cached: boolean }[]
   params: { width: number; height: number; fps: number; fit: FitMode; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; bgm?: string }
-  artifacts: { timeline?: string; voice: string; base?: string; layer?: string; sfxTrack?: string; composite?: string; log: string }
+  artifacts: { timeline?: string; voice: string; base?: string; layer?: string; sfxTrack?: string; composite?: string; log: string; segments?: { startFrame: number; endFrame: number; path: string; reused: boolean }[] }
   steps: BuildStep[]
   warnings: string[]
+  derivedFrom?: { record: string; id: string }
+  reuse?: { steps: string[]; affectedRanges: [number, number][] }
+  revisionOf?: { buildId: string; commentId: string }
 }
 
 export interface BuildResult {
@@ -108,6 +114,12 @@ async function defaultRender(timeline: ResolvedTimeline, ctx: PluginContext, o: 
 }
 
 export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildDeps = {}): Promise<BuildResult> {
+  const parent = i.from ? await loadDerivedParent(i.from) : undefined
+  if (parent) {
+    const derived = await effectiveDerivedInput(i, parent)
+    i = derived.input
+    if (derived.scriptChanged) throw new Error('文案已变化：请先用 clone.voice 为新脚本生成配音，再把新 voice.json 显式传给派生构建')
+  }
   const project = safeId(i.project)
   if (!project) throw new Error('project 只能用字母、数字、- 和 _（最多 64 字）')
   const id = i.buildId ? safeId(i.buildId) : `${new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')}-${randomUUID().slice(0, 8)}`
@@ -121,6 +133,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   const now = () => new Date().toISOString()
   const log = async (text: string) => appendFile(logPath, `${now()} ${text}\n`, 'utf8')
   const steps: BuildStep[] = ['inputs', 'timeline', 'base', 'layer', 'composite'].map((id) => ({ id: id as BuildStep['id'], status: 'queued' }))
+  const reusedSteps: string[] = []
   const voicePath = inputPath(i.voice)
   const voiceDoc = await inputJson(i.voice, '配音产物') as VoiceDocument
   if (!voiceDoc?.audio || !voiceDoc.slots) throw new Error('voice 必须是 clone.voice 的 voice.json 或其对象')
@@ -139,6 +152,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
       ...(i.concurrency ? { concurrency: i.concurrency } : {}), keepFrames: i.keepFrames ?? false, ...(i.bgm ? { bgm: i.bgm } : {}),
     },
     artifacts: { voice: voiceDoc.audio, log: logPath }, steps, warnings: [],
+    ...(parent && i.from ? { derivedFrom: { record: i.from, id: parent.id } } : {}),
   }
   const save = async () => { record.updatedAt = now(); await writeFile(recordPath, JSON.stringify(record, null, 2), 'utf8') }
   const step = async (name: BuildStep['id'], fn: () => Promise<void>) => {
@@ -158,6 +172,10 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   let timeline!: ResolvedTimeline
   let base = ''
   let composite = ''
+  let hashes: ReturnType<typeof recordHashes> | undefined
+  let parentHashes: ReturnType<typeof recordHashes> | undefined
+  const parentTimeline = parent?.artifacts.timeline ? await inputJson(parent.artifacts.timeline, '父构建目标时间线') as ResolvedTimeline : undefined
+  const canReuse = (stepId: BuildStep['id']) => parent?.steps.find((s) => s.id === stepId)?.status === 'done'
   try {
     await step('inputs', async () => {
       const template = await inputJson(i.template, '复刻模板')
@@ -173,13 +191,30 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
       timeline = resolved
       record.params.fps = resolved.fps
       record.warnings.push(...resolved.warnings)
+      hashes = recordHashes(record, template, script, voiceDoc, timeline)
+      if (parent && parentTimeline) {
+        const [oldTemplate, oldScript, oldVoice] = await Promise.all([
+          inputJson(parent.snapshots.template, '父构建模板'), inputJson(parent.snapshots.script, '父构建脚本'), inputJson(parent.snapshots.voice, '父构建配音'),
+        ])
+        parentHashes = recordHashes(parent, oldTemplate, oldScript, oldVoice, parentTimeline)
+      }
     })
     await step('timeline', async () => {
       if (!(timeline.totalFrames > 0)) throw new Error('目标时间线为空，不能出片')
       record.artifacts.timeline = join(dir, 'target-timeline.json')
-      await writeFile(record.artifacts.timeline, JSON.stringify(timeline, null, 2), 'utf8')
+      if (canReuse('timeline') && hashes?.timeline === parentHashes?.timeline && parent?.artifacts.timeline && existsSync(parent.artifacts.timeline)) {
+        await copyFile(parent.artifacts.timeline, record.artifacts.timeline)
+        reusedSteps.push('timeline')
+      } else await writeFile(record.artifacts.timeline, JSON.stringify(timeline, null, 2), 'utf8')
     })
     await step('base', async () => {
+      base = join(dir, 'base.mp4')
+      if (canReuse('base') && hashes?.base === parentHashes?.base && parent?.artifacts.base && existsSync(parent.artifacts.base)) {
+        await copyFile(parent.artifacts.base, base)
+        record.artifacts.base = base
+        reusedSteps.push('base')
+        return
+      }
       const requested: (string | ClipInput)[] = i.clips?.length ? i.clips : i.base ? [i.base] : (() => {
         if (!graph) return []
         const derived = graph.nodes.filter((n) => n.role === 'aroll' || n.role === 'broll').map((n) => n.path)
@@ -208,10 +243,51 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
       record.artifacts.base = base
     })
     const render = deps.render ?? defaultRender
+    let reuseComposite = false
+    let incremental = false
+    let affectedRanges: [number, number][] = []
+    const rendered = new Map<string, string>()
     await step('layer', async () => {
       if (i.render === false) {
         steps.find((x) => x.id === 'layer')!.status = 'blocked'
         record.warnings.push('本次 render=false，只生成主轨，未渲染动画层')
+        return
+      }
+      const parentComposite = parent?.artifacts.composite
+      if (canReuse('layer') && canReuse('composite') && hashes?.layer === parentHashes?.layer && hashes?.base === parentHashes?.base && parentComposite && existsSync(parentComposite)) {
+        if (parent.artifacts.layer && existsSync(parent.artifacts.layer)) {
+          record.artifacts.layer = join(dir, parent.artifacts.layer.endsWith('.webm') ? 'layer.webm' : 'layer.mov')
+          await copyFile(parent.artifacts.layer, record.artifacts.layer)
+        }
+        reuseComposite = true
+        reusedSteps.push('layer')
+        return
+      }
+      const diff = parentTimeline && parentComposite && existsSync(parentComposite) && reusedSteps.includes('base') ? affectedTimelineRanges(parentTimeline, timeline) : { compatible: false, ranges: [] }
+      incremental = diff.compatible
+      affectedRanges = diff.ranges
+      if (incremental && !affectedRanges.length && parentComposite) {
+        reuseComposite = true
+        reusedSteps.push('layer')
+        return
+      }
+      if (incremental && parentComposite) {
+        const segmentDir = join(dir, 'segments')
+        await mkdir(segmentDir, { recursive: true })
+        for (const range of affectedRanges) {
+          const [start, end] = range
+          const key = `${start}:${end}`
+          const localBase = join(segmentDir, `base-${start}-${end}.mp4`)
+          await runFfmpeg(['-y', '-hide_banner', '-loglevel', 'error', '-ss', String(start / timeline.fps), '-t', String((end - start) / timeline.fps), '-i', base, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-c:a', 'aac', localBase], { ffmpegPath: ctx.settings.ffmpegPath || 'ffmpeg' })
+          const renderDir = join(segmentDir, key.replace(':', '-'))
+          await mkdir(renderDir, { recursive: true })
+          const r = await render(sliceTimeline(timeline, range), ctx, { dir: renderDir, base: localBase, width: record.params.width, height: record.params.height, codec: record.params.codec, concurrency: i.concurrency, keepFrames: record.params.keepFrames })
+          if (!r.composite) throw new Error(`时间段 ${key} 渲染没有返回 composite`)
+          rendered.set(key, r.composite)
+          record.artifacts.layer ??= r.layer
+          if (r.sfxTrack) record.artifacts.sfxTrack = r.sfxTrack
+          if (r.warnings) record.warnings.push(...r.warnings)
+        }
         return
       }
       const r = await render(timeline, ctx, { dir, base, width: record.params.width, height: record.params.height, codec: record.params.codec, concurrency: i.concurrency, keepFrames: record.params.keepFrames })
@@ -227,13 +303,26 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         steps.find((x) => x.id === 'composite')!.status = 'blocked'
         return
       }
-      if (!composite) throw new Error('动画层渲染没有返回 composite')
       const final = join(dir, 'composite.mp4')
-      if (composite !== final) await copyFile(composite, final)
+      if (reuseComposite && parent?.artifacts.composite) {
+        await copyFile(parent.artifacts.composite, final)
+        reusedSteps.push('composite')
+      } else if (incremental && parent?.artifacts.composite) {
+        const segments = compositeSegments(timeline.totalFrames, affectedRanges, parent.artifacts.composite, rendered)
+        await concatComposite(segments, timeline.fps, final, ctx.settings.ffmpegPath || 'ffmpeg')
+        record.artifacts.segments = [
+          ...affectedRanges.map(([startFrame, endFrame]) => ({ startFrame, endFrame, path: rendered.get(`${startFrame}:${endFrame}`)!, reused: false })),
+          ...segments.filter((s) => s.path === parent.artifacts.composite).map((s) => ({ startFrame: s.range[0], endFrame: s.range[1], path: s.path, reused: true })),
+        ].sort((a, b) => a.startFrame - b.startFrame)
+      } else {
+        if (!composite) throw new Error('动画层渲染没有返回 composite')
+        if (composite !== final) await copyFile(composite, final)
+      }
       composite = final
       record.artifacts.composite = final
     })
     record.outcome = 'complete'
+    if (parent) record.reuse = { steps: [...new Set(reusedSteps)], affectedRanges }
     record.warnings = [...new Set(record.warnings)]
     await save()
     await log('构建完成')

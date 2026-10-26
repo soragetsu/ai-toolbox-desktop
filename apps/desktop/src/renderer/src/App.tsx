@@ -22,6 +22,7 @@ import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
 import type { ChatDraft } from './components/assistant/dispatch'
+import { CLONE_REVIEW_EVENT, CloneReviewDialog } from './components/clone/CloneReviewDialog'
 
 const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> = {
   image: ImagePage, video: VideoPage, editor: EditorPage, service: ServicePage, leads: LeadsPage, settings: SettingsPage,
@@ -94,6 +95,12 @@ function Shell() {
     setPage(p)
   }
   const [draft, setDraft] = useState<ChatDraft | null>(null)
+  const [cloneReview, setCloneReview] = useState<string | null>(null)
+  useEffect(() => {
+    const open = (event: Event) => setCloneReview((event as CustomEvent<{ build: string }>).detail.build)
+    window.addEventListener(CLONE_REVIEW_EVENT, open)
+    return () => window.removeEventListener(CLONE_REVIEW_EVENT, open)
+  }, [])
   const { experts, reload } = useExperts()
   const host = hostOf(experts)
   const { threads, busy, send, forward, reset, conversations, active, busyAll, switchTo, append, linkTask, adoptTask } = useThreads(host)
@@ -129,6 +136,7 @@ function Shell() {
           </main>
         </div>
       </motion.div>
+      {cloneReview && <CloneReviewDialog build={cloneReview} onClose={() => setCloneReview(null)} />}
     </NavCtx.Provider>
   )
 }

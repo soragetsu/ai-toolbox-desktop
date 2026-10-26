@@ -7,6 +7,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import clsx from 'clsx'
 import { DEMO_GOAL, type ApprovalDecision, type Employee, type InboxItem, type OfficeState, type OutputRef, type Step, type Task } from '@toolbox/office'
 import { KIND_TXT, ROUTE_TXT, STEP_TXT, TASK_TXT, TONE, fmtTime, spendTxt, type Tone } from './format'
+import { cloneRecordForVideo, isCloneBuildVideo, openCloneReview } from '../../clone/CloneReviewDialog'
 
 type Approval = Extract<InboxItem, { type: 'approval' }>
 export type Pos = { x: number; y: number; r?: number } | null
@@ -295,6 +296,7 @@ const KIND_LABEL: Record<OutputRef['kind'], string> = { text: '文本', image: '
 export function OutputPreview({ out, state, employees }: { out: OutputRef; state: OfficeState; employees: Employee[] }) {
   const task = state.tasks[out.taskId]
   const step = task?.steps.find((s) => s.id === out.stepId)
+  const cloneReview = out.kind === 'video' && out.ref && isCloneBuildVideo(out.ref)
   return (
     <div className="space-y-2.5">
       <div className="grid aspect-[16/10] place-items-center rounded-[12px] bg-gradient-to-br from-[#F5F6F8] to-[#E6E7EA] text-[12px] tracking-wide text-[#A3A6AD]">{KIND_LABEL[out.kind]}</div>
@@ -303,6 +305,7 @@ export function OutputPreview({ out, state, employees }: { out: OutputRef; state
         来自 {step ? `第 ${task!.steps.indexOf(step) + 1} 步「${step.title}」` : '—'} · <Who e={who(employees, out.employeeId)} /> · {fmtTime(out.at)}
       </div>
       <p className="text-[11px] text-[#A3A6AD]">{out.ref ? `素材库：${out.ref}` : '演示数据：占位预览，真实成果在素材库里。'}</p>
+      {cloneReview && <Btn kind="go" onClick={() => openCloneReview(cloneRecordForVideo(out.ref!))}>打开逐词审阅与修订</Btn>}
     </div>
   )
 }

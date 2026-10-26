@@ -13,6 +13,8 @@ export interface VoiceInput {
   script: unknown
   voice?: string
   speed?: number
+  /** 变体矩阵的内容键：隔离不同文案的配音目录；缺省保持 C5 路径 */
+  voiceId?: string
 }
 
 export interface VoiceDocument {
@@ -89,7 +91,9 @@ export async function synthesizeVoice(i: VoiceInput, ctx: PluginContext, deps: V
   const voiceId = i.voice || prefs.defaultVoice || ''
   const speed = Math.max(0.5, Math.min(2, i.speed ?? prefs.defaultSpeed ?? 1))
   const synth = deps.synthesize ?? defaultSynthesize
-  const dir = join(ctx.dataDir, 'clone', project, 'voice')
+  const outputId = i.voiceId ? safeId(i.voiceId) : ''
+  if (i.voiceId && !outputId) throw new Error('voiceId 只能用字母、数字、- 和 _（最多 64 字）')
+  const dir = join(ctx.dataDir, 'clone', project, 'voice', outputId)
   await mkdir(dir, { recursive: true })
   const record: Record<string, SlotVoice> = {}
   const documents: VoiceDocument['slots'] = {}
