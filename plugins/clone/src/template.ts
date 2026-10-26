@@ -106,6 +106,27 @@ const ID = /^[\w-]{1,40}$/
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 const s = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+/** 槽位引用的别名（模型常写 slot / slotId / segment）：按顺序取第一个非空值，归一到 cue */
+const CUE_FIELDS = ['cue', 'slot', 'slotId', 'segment'] as const
+
+function cueOf(x: any): { cue: string; field: (typeof CUE_FIELDS)[number] } {
+  for (const field of CUE_FIELDS) {
+    const cue = s(x?.[field], 40)
+    if (cue) return { cue, field }
+  }
+  return { cue: '', field: 'cue' }
+}
+
+/** 报错里带可用槽位 id 与最小正确示例（不静默猜语义，模型据此改一版就能过） */
+function slotRefError(where: string, got: unknown, slotIds: string[], sample: string) {
+  const value = got === undefined || got === null ? '' : typeof got === 'string' ? got.trim() : String(got)
+  const list = slotIds.length ? slotIds.join('、') : '（模板里还没有可用槽位）'
+  return `${where} 的槽位「${value}」不存在：可用槽位 id 是 ${list}；槽位要写在 "cue" 字段里，例如 ${sample}`
+}
+
+const markSample = (slotId: string, name: string) => `{"name":"${name}","cue":"${slotId}","meaning":"…","ratio":0.5}`
+const anchorSample = (slotId: string) => `{"cue":"${slotId}","word":null,"edge":"start"}`
+
 /**
  * 校验并归一化（手改的 JSON 直接能跑）：缺省字段补默认值、数值夹到合法范围；结构性错误（引用不存在的槽位 / 标记、id 重复）报中文错误。
  */
@@ -137,15 +158,20 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
       estimateMs: isNum(x.estimateMs) ? Math.max(0, Math.round(x.estimateMs)) : estimateMs(chars),
     })
   }
-  const slotIds = new Set(slots.map((x) => x.id))
+  const slotIdList = slots.map((x) => x.id)
+  const slotIds = new Set(slotIdList)
 
   const marks: TemplateMark[] = []
   for (const [k, x] of (Array.isArray(t.marks) ? t.marks : []).entries()) {
     const name = s(x?.name, 40)
     if (!ID.test(name)) { errors.push(`marks[${k}].name「${x?.name ?? ''}」只能用字母、数字、- 和 _`); continue }
     if (marks.some((y) => y.name === name)) { errors.push(`标记重名：${name}`); continue }
-    const cue = s(x.cue, 40)
-    if (!slotIds.has(cue)) { errors.push(`标记 ${name} 的槽位「${cue}」不存在`); continue }
+    const { cue, field } = cueOf(x)
+    if (!slotIds.has(cue)) {
+      errors.push(slotRefError(`标记 ${name}`, x?.[field] ?? x?.cue, slotIdList, markSample(slotIdList[0] ?? '<槽位 id>', name)))
+      continue
+    }
+    if (field !== 'cue') notes.push(`标记 ${name} 的槽位写在 ${field}，已按 cue 处理`)
     const ratio = clamp01(isNum(x.ratio) ? x.ratio : 0)
     const ratioEnd = isNum(x.ratioEnd) ? Math.max(ratio, clamp01(x.ratioEnd)) : undefined
     marks.push({
@@ -157,8 +183,12 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
 
   const anchor = (a: any, where: string): TemplateAnchor | undefined => {
     if (!a || typeof a !== 'object') { errors.push(`${where} 缺锚点`); return undefined }
-    const cue = s(a.cue, 40)
-    if (!slotIds.has(cue)) { errors.push(`${where} 的槽位「${a.cue ?? ''}」不存在`); return undefined }
+    const { cue, field } = cueOf(a)
+    if (!slotIds.has(cue)) {
+      errors.push(slotRefError(where, a?.[field] ?? a?.cue, slotIdList, anchorSample(slotIdList[0] ?? '<槽位 id>')))
+      return undefined
+    }
+    if (field !== 'cue') notes.push(`${where} 的槽位写在 ${field}，已按 cue 处理`)
     let word: TemplateAnchor['word'] = null
     if (typeof a.word === 'string' && a.word.trim()) {
       word = a.word.trim()
