@@ -354,7 +354,7 @@ export class TaskService {
               this.paidStops.set(key, next)
               this.gate.revokeSameKind(c.taskId, ev.name)
               log('error', `${ev.name} 失败，可能已产生费用：已停止这一步，不自动重试`, next.last)
-              this.introduced.delete(c.employeeId)
+              this.introduced.delete(sessionId)
               void this.engine.endSession(sessionId).catch(() => {})
             }
           }
