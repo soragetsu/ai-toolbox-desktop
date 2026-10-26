@@ -5,6 +5,7 @@ import { listAssets } from './assets'
 import { videoModelsTool, videoTool } from './video'
 import { generateImagesViaGrsai } from './grsai'
 import { GRSAI_IMAGE_MODELS, GRSAI_RATIOS, type GrsaiImageSize } from './grsai-models'
+import { IMAGE_TEMPLATES, applyTemplate } from './templates'
 
 export { ComfyClient, listAssets }
 export type { ComfyStats, ComfyFetch } from './comfy'
@@ -15,6 +16,7 @@ export * from './grsai-models'
 export { generateImagesViaGrsai } from './grsai'
 export type { GrsaiImageInput } from './grsai'
 export * from './receipt'
+export * from './templates'
 export { GrsaiDirectClient, GRSAI_NODES, grsaiBaseOf, type GrsaiNode, type GrsaiOwnSettings } from './grsai-direct'
 
 /** grsai：云端商用 API（默认）；local：本地 ComfyUI；cloud：云端 ComfyUI 集群（后两者为高级选项） */
@@ -101,6 +103,30 @@ export default definePlugin({
       parameters: { type: 'object', properties: {} },
       async run() {
         return { models: GRSAI_IMAGE_MODELS, ratios: GRSAI_RATIOS }
+      },
+    }),
+    defineTool<{ category?: string }, { templates: typeof IMAGE_TEMPLATES }>({
+      name: 'image.templates',
+      description: '列出生图工作流模板（电商 / 海报 / 插画 / 图生图 / 多模型对比），含变量、推荐模型与比例；不产生费用',
+      parameters: { type: 'object', properties: { category: { type: 'string', description: '可选，按分类过滤' } } },
+      async run(input) {
+        return { templates: IMAGE_TEMPLATES.filter((t) => !input.category || t.category === input.category) }
+      },
+    }),
+    defineTool<{ template: string; vars?: Record<string, string>; count?: number }, ReturnType<typeof applyTemplate>>({
+      name: 'image.applyTemplate',
+      description: '套用生图模板：把变量填进提示词骨架，返回可直接传给 image.generate 的参数（runs 每项调用一次）；本身不生成图片、不扣积分。needsRef 为 true 时需补参考图 images',
+      parameters: {
+        type: 'object',
+        properties: {
+          template: { type: 'string', enum: IMAGE_TEMPLATES.map((t) => t.id), description: '模板 id' },
+          vars: { type: 'object', additionalProperties: { type: 'string' }, description: '模板变量，key 见 image.templates' },
+          count: { type: 'number', description: '覆盖模板默认张数 1-8' },
+        },
+        required: ['template'],
+      },
+      async run(input) {
+        return applyTemplate(input.template, input.vars, { count: input.count })
       },
     }),
     videoTool((ctx) => comfyFor(ctx)),

@@ -17,6 +17,8 @@ export interface ToolPart {
 const TOOL_META: Record<string, { label: string; icon: any; task?: string }> = {
   'image.generate': { label: 'AI 生图', icon: ImageIcon, task: 'image' },
   'image.history': { label: '查询素材库', icon: ImageIcon },
+  'image.templates': { label: '生图模板库', icon: ImageIcon },
+  'image.applyTemplate': { label: '套用生图模板', icon: ImageIcon },
   'video.generate': { label: 'AI 生视频', icon: Clapperboard, task: 'video' },
 }
 const PREFIX_ICON: Record<string, any> = { image: ImageIcon, video: Clapperboard, editor: Scissors, service: Headset, leads: Magnet }

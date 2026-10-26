@@ -49,7 +49,7 @@ const DEFS: Def[] = [
   },
   {
     id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false,
-    tools: ['image.generate', 'image.models', 'video.generate', 'video.models', 'clone.assets'],
+    tools: ['image.generate', 'image.models', 'image.templates', 'image.applyTemplate', 'video.generate', 'video.models', 'clone.assets'],
     duty: '你负责封面、海报和生视频。复刻素材用 clone.assets：先定主图，再派生 A-roll / B-roll；不要手写生成链或重复生成同哈希素材。',
   },
   {
