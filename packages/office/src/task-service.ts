@@ -334,7 +334,7 @@ export class TaskService {
             // 同一工具、同一输入连撞 N 次：立即结束会话（下一次 prompt 会重新放好 guard），本步不再重试
             this.toolBrakes.set(key, next)
             log('error', `${ev.name} 连续 ${next.count} 次失败且输入没有实质变化，已停止这一步`, next.last)
-            this.introduced.delete(c.employeeId)
+            this.introduced.delete(sessionId)
             void this.engine.endSession(sessionId).catch(() => {})
           }
         }

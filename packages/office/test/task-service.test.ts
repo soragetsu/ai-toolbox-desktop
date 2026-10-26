@@ -416,6 +416,12 @@ test('同一工具连续 3 次失败且输入没变 → 立即结束该步、不
   assert.equal(prompts.filter((p) => p.sessionId === 'office-writer').length, 1, '不再让 agent 空转第二回合')
   assert.ok(ended.includes('office-writer'), '触发刹车时立即结束会话')
   assert.equal(f.steps[0].summary, undefined, '不能当完成')
+
+  // 刹车结束了会话：继续后新会话的第一条提示要重新带上人设
+  await svc.resumeTask(t.id)
+  await until(() => prompts.filter((p) => p.sessionId === 'office-writer').length === 2)
+  const again = prompts.filter((p) => p.sessionId === 'office-writer')[1]
+  assert.ok(again.text.startsWith('你是'), '刹车后重开的会话要重新注入人设')
 })
 
 test('同一工具失败但输入有变化 → 不触发刹车，按原策略重试', async () => {
