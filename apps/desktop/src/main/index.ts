@@ -24,7 +24,7 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeHandoffTool, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -260,8 +260,10 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts
     send({ type: 'done' })
     return
   }
+  // 办公室员工名册：专家知道团队里有谁、谁负责什么；用户 @名字 就是直接派活
+  const roster = opts?.roster?.length ? opts.roster : await officeRoster()
   // 专家团：按专家切换提示词与工具，群聊里可交接（见 packages/agent/src/experts-runner.ts）
-  await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), opts)
+  await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), { ...opts, ...(roster.length ? { roster } : {}) })
 })
 
 app.whenReady().then(async () => {

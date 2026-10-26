@@ -6,13 +6,41 @@ export interface ChatDraft {
   workDir?: string
 }
 
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+
+/** @ 后面紧跟名字 / id，且到词边界为止 */
+const atPattern = (names: string[]) => new RegExp(`@(?:${names.map(escapeRe).join('|')})(?=\\s|$|[，。！？、,.!?])`, 'i')
+
 export function resolveAssignTo(text: string, employees: Employee[]): string | undefined {
   const sorted = [...employees].sort((a, b) => b.name.length - a.name.length)
-  for (const employee of sorted) {
-    const name = employee.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    if (new RegExp(`@${name}(?=\\s|$|[，。！？、,.!?])`, 'i').test(text)) return employee.id
-  }
+  for (const employee of sorted) if (atPattern([employee.name]).test(text)) return employee.id
   return undefined
+}
+
+/** 提交时 @ 到的办公室员工（名字或 id）：命中即直达派活 */
+export function resolveEmployee(text: string, employees: Employee[]): Employee | undefined {
+  const sorted = [...employees].sort((a, b) => b.name.length - a.name.length)
+  for (const employee of sorted) if (atPattern([employee.name, employee.id]).test(text)) return employee
+  return undefined
+}
+
+/** @ 到的专家 id，按出现顺序；用户手打 @名字 也走专家发言 */
+export function resolveExpertMentions(text: string, experts: { id: string; name: string }[]): string[] {
+  const hits: [number, string][] = []
+  for (const expert of experts) {
+    const found = atPattern([expert.name]).exec(text)
+    if (found) hits.push([found.index, expert.id])
+  }
+  return hits.sort((a, b) => a[0] - b[0]).map((hit) => hit[1])
+}
+
+/** 去掉 @名字 / @id，作为派活目标：「@爆款导演 你呢」→「你呢」 */
+export function stripMentions(text: string, names: string[]): string {
+  const known = names.filter(Boolean)
+  if (!known.length) return text.trim()
+  let out = text
+  for (const name of [...known].sort((a, b) => b.length - a.length)) out = out.replace(atPattern([name]), ' ')
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').replace(/^[，。！？、,.!?\s]+/, '').trim()
 }
 
 export function mergeTaskFiles(current: TaskFile[], added: TaskFile[]): TaskFile[] {

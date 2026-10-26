@@ -79,6 +79,13 @@ export const BUILTIN_EXPERTS: Expert[] = [
 
 export type ExpertMode = 'group' | 'mention' | 'private'
 
+/** 办公室员工名册（用户可以用 @名字 直接把活派给 TA） */
+export interface OfficeRosterEntry {
+  id: string
+  name: string
+  role: string
+}
+
 export interface ExpertPromptContext {
   team: Expert[]
   mode: ExpertMode
@@ -86,6 +93,8 @@ export interface ExpertPromptContext {
   canHandoff: boolean
   /** 本轮里同事已经做完的部分（交接或依次点名时带给下一位） */
   notes?: string[]
+  /** 办公室员工名册：提到员工时知道是谁负责什么，并引导用户 @ 派活 */
+  roster?: OfficeRosterEntry[]
 }
 
 /** 固定系统规则 + 专家偏好提示词。规则在前，偏好提示词不能覆盖规则 */
@@ -104,6 +113,14 @@ export function buildExpertPrompt(expert: Expert, c: ExpertPromptContext) {
     '同事：',
     ...others.map((e) => `- ${e.name}（${e.role}）${e.keywords.length ? `：擅长${e.keywords.join('、')}` : ''}`),
   ]
+  if (c.roster?.length) {
+    lines.push(
+      '',
+      '办公室同事（用户可以用 @名字 直接把活派给 TA，派活后由办公室执行，你不需要代答）：',
+      ...c.roster.map((e) => `- ${e.name}（${e.role}）`),
+      '用户 @ 这些名字时，他们就是你团队里的同事，不要说不认识、不要说不存在；用户想直接把活交给某人时，提示他用 @名字 派活。',
+    )
+  }
   if (c.mode === 'private') lines.push('', '这是用户和你的私聊，只有你在。不属于你领域的事，建议用户回群里 @ 对应同事。')
   else if (c.mode === 'mention') lines.push('', '用户在群里点名请你回答。')
   if (c.canHandoff) {

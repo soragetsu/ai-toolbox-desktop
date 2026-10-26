@@ -200,3 +200,13 @@ export function outputsOf(output: unknown): { kind: 'image' | 'video' | 'audio' 
 /** 当前办公室引擎（调试 / 状态展示用） */
 export const officeEngine = () => engineId
 export const officeService = () => service
+
+/** 专家团 system prompt 用的办公室名册（agent:chat 注入）；办公室还没初始化 / 初始化失败时为空 */
+export async function officeRoster(): Promise<{ id: string; name: string; role: string }[]> {
+  if (!ready) return []
+  try {
+    return (await svc()).employees().then((list) => list.map(({ id, name, role }) => ({ id, name, role })))
+  } catch {
+    return []
+  }
+}

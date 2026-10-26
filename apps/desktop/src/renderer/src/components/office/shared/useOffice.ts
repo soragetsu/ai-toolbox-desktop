@@ -80,6 +80,15 @@ export function useOffice() {
   return { store, state, demo }
 }
 
+/**
+ * 员工列表：随 employees() 初始加载与 employees.changed 更新；快照是 store.employees 本身，
+ * 没有员工变动时不触发重渲染。对话页的 @ 派活与专家团名册都读这里。
+ */
+export function useEmployees(): Employee[] {
+  const store = useMemo(officeStore, [])
+  return useSyncExternalStore(store.subscribe, () => store.employees)
+}
+
 /** 订阅 prefers-reduced-motion */
 export function usePrefersReduced() {
   const q = useRef(typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null)

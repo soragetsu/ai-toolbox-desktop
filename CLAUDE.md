@@ -65,6 +65,7 @@
 | `feat/library-outputs` | 素材库聚合成片：`plugins/image/src/assets.ts` 扫描 exports / render 与来源标记、`AssetLibrary.tsx` 来源筛选、`OutputStrip.tsx` 视频产出定位、preload 类型与 `lib/mock.ts` 同步 | 已完成，待开 PR |
 | `feat/chat-dispatch` | 对话框直通员工（E1）：`packages/office` 的 assignTo 直达与文件上下文、`office:createTask` / `files:pickFile`、preload / mock、对话与首页 @ 指派和附件、`AssetLibrary.tsx` 选择器扩展 | 已完成，待开 PR；待实测真实本机文件与模型 |
 | `feat/preset-center` | 预设中心（E2）：`packages/office` 自建员工校验合并、settings 持久化与员工 / 工具 IPC、成员编辑器、动态工位、@ 与 assignTo 热更新、office mock | 已完成，待开 PR；待实测真实模型与工位布局 |
+| `feat/chat-fix` | 对话框两个线上 bug：附件 / 项目文件夹进模型上下文（`useThreads` 的 `withFileContext`）、@员工直达派活（`dispatch.ts` 的 `resolveEmployee` / `resolveExpertMentions`、`useThreads.send` 路由、`useOffice` 的 `useEmployees` 提升）、专家团办公室名册（`ExpertChatOptions.roster`、`buildExpertPrompt`、`main/index.ts` 的 `agent:chat` 注入）；`components/assistant/`、`App.tsx`、`main/office.ts`、`packages/agent` 与测试 | 已合并（#80） |
 | `feat/task-handoff` | 任务接力（E1 修正）：`packages/office` 的 `assignTo` 首步直达后由管家续拆（`TaskService.relay` / `continuePrompt`、续拆上限、续做报价）、员工 `handoff_to` 主动交接（`packages/office/src/handoff.ts`、`main/office.ts` 注入、`packages/agent` 引擎额外工具）、步骤汇报回流到任务卡 / 执行栏；产出卡片可点开（`components/OutputViewer.tsx`、`files:readText`、JSON / Markdown 内置预览、`AssetPreview` 视频、成果墙与「查看报告」入口）、office mock 同步 | 已开 PR（#81）；待实测真实模型下的续拆与交接、真实产出文件预览 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
