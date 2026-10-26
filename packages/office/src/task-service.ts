@@ -52,8 +52,8 @@ export const TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
 export const canTransition = (from: TaskStatus, to: TaskStatus) => from === to || TASK_TRANSITIONS[from].includes(to)
 
 const UNFINISHED: TaskStatus[] = ['draft', 'quoted', 'running', 'waiting_approval']
-/** 一个工具连续失败这么多次、期间没有成功过，这一步就不算做完（工具错误要显性） */
-export const TOOL_FAILURES_BEFORE_FAIL = 2
+/** 一个工具失败后没有再成功过（步骤收尾时最后一次工具结果是失败），这一步就不算做完 */
+export const TOOL_FAILURES_BEFORE_FAIL = 1
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || '未知错误'
 
@@ -693,7 +693,8 @@ export class TaskService {
           if (run.canceled) return false
           const failures = this.toolFailures.get(stepKey(t.id, s.id))
           if (failures && failures.count >= TOOL_FAILURES_BEFORE_FAIL) {
-            throw new Error(`工具连续失败 ${failures.count} 次：${failures.last}`)
+            const what = failures.count > 1 ? `工具连续失败 ${failures.count} 次` : '工具失败'
+            throw new Error(`${what}：${failures.last}`)
           }
           const summary = text.trim().slice(0, 400)
           if (summary) this.pushOutput(t, s.id, emp.id, { kind: 'text', name: s.title, preview: summary.slice(0, 500) })
