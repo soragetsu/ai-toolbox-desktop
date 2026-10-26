@@ -1,5 +1,5 @@
-import { Check, ListChecks } from 'lucide-react'
-import { useMemo } from 'react'
+import { AlertTriangle, Check, ListChecks } from 'lucide-react'
+import { useMemo, useState } from 'react'
 import { useAccount } from '../../lib/account'
 import { Windmill } from '../ui/Windmill'
 import { TASK_TXT } from '../office/shared/format'
@@ -58,9 +58,17 @@ export function TaskMessages({ taskId, experts, onOpenImage }: { taskId: string;
 function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof selectChatExecution>> }) {
   const { task, approvals, estimatedCredits } = execution
   const { user } = useAccount()
+  const { store } = useOffice()
   const nameOf = useEmployeeName()
+  const [resuming, setResuming] = useState(false)
+  const [resumeError, setResumeError] = useState('')
   const quote = approvals.find((approval) => approval.kind === 'quote')
   const confirmed = !quote && task.status !== 'draft' && task.status !== 'quoted' && task.status !== 'canceled'
+  const resume = async () => {
+    setResuming(true)
+    setResumeError('')
+    try { await store.src.resumeTask(task.id) } catch (e: any) { setResumeError(String(e?.message ?? e)) } finally { setResuming(false) }
+  }
   return (
     <div className="mt-3 overflow-hidden rounded-[var(--r-xl)] bg-[var(--bg-card)] shadow-[var(--shadow-card)]" data-testid="task-card" data-task-id={task.id} data-task-status={task.status}>
       <div className="flex h-[46px] items-center gap-2.5 px-5 text-[13px] font-semibold text-ink">
@@ -80,11 +88,26 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
             <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ink-2)]">{stepCredits(step) || '—'}</span>
           </div>
           {step.summary && <p className="mt-0.5 line-clamp-2 pl-[34px] text-[12px] leading-[1.5] text-[var(--ink-3)]" title={step.summary} data-testid="task-step-summary">{step.summary}</p>}
+          {step.status === 'failed' && (
+            <p className="mt-0.5 flex items-start gap-1 pl-[34px] text-[12px] leading-[1.5] text-[var(--dot-wait)]" data-testid="task-step-error">
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" /><span className="line-clamp-2 break-all">{step.error || '这一步失败了'}</span>
+            </p>
+          )}
         </div>
       ))}
-      {(task.status === 'failed' || task.status === 'canceled') && task.reason && (
-        <div className="mx-5 border-t border-[var(--divider)] py-2 text-[12px] leading-[1.6] text-[var(--ink-2)]" data-testid="task-reason">{task.reason}</div>
+      {(task.status === 'failed' || (task.status === 'canceled' && task.reason)) && (
+        <div className="mx-5 flex items-start gap-2 border-t border-[var(--divider)] py-2 text-[12px] leading-[1.6] text-[var(--ink-2)]" data-testid="task-reason">
+          <AlertTriangle size={13} className="mt-0.5 shrink-0 text-[var(--dot-wait)]" />
+          <span className="min-w-0 flex-1 break-all">{task.reason || '有步骤没做成，可以从失败的那一步继续。'}</span>
+          {task.status === 'failed' && (
+            <button onClick={resume} disabled={resuming} data-testid="task-resume"
+              className="shrink-0 rounded-[8px] bg-[var(--bg-sunken)] px-2 py-0.5 text-[12px] font-medium text-ink transition hover:bg-[var(--bg-hover)] disabled:opacity-50">
+              {resuming ? '继续中…' : '继续'}
+            </button>
+          )}
+        </div>
       )}
+      {resumeError && <div role="alert" className="mx-5 border-t border-[var(--divider)] py-2 text-[12px] text-[var(--dot-wait)]">继续失败：{resumeError}</div>}
       {execution.outputs.length > 0 && (
         <div className="mx-5 flex min-h-[40px] items-center gap-2 border-t border-[var(--divider)] py-1.5">
           <ReportButton outputs={execution.outputs} />

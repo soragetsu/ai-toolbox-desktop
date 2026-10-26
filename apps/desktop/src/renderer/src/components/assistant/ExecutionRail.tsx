@@ -1,9 +1,10 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { EASE } from '../../lib/motion'
-import { ArrowRight, PanelRightClose, PanelRightOpen } from 'lucide-react'
+import { AlertTriangle, ArrowRight, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { useNav } from '../../lib/nav'
 import { TASK_TXT } from '../office/shared/format'
+import { useOffice } from '../office/shared/useOffice'
 import { ApprovalBatchCard, QuoteActions } from './ApprovalBatchCard'
 import { OutputThumb } from './OutputStrip'
 import { ReportButton } from '../OutputViewer'
@@ -16,6 +17,9 @@ import type { ChatExecution } from './execution'
  */
 export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecution | null; onOpenImage?(paths: string[], index: number): void }) {
   const [collapsed, setCollapsed] = useState(false)
+  const [resuming, setResuming] = useState(false)
+  const [resumeError, setResumeError] = useState('')
+  const { store } = useOffice()
   const { go } = useNav()
   if (!execution) return null
   const { task, approvals, outputs, estimatedCredits } = execution
@@ -66,6 +70,21 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
         <StepList steps={task.steps} />
         {task.steps.length === 0 && <p className="px-1 text-[12px] text-[var(--ink-3)]">办公室正在拆解步骤…</p>}
       </div>
+
+      {task.status === 'failed' && (
+        <div className="mt-3 shrink-0 rounded-[var(--r-xl)] bg-[var(--bg-card)] p-4 shadow-[0_0_0_1.5px_var(--dot-wait),var(--shadow-card)]" data-testid="rail-failure">
+          <div className="flex items-center gap-2 text-[13px] font-semibold text-ink"><AlertTriangle size={14} className="shrink-0 text-[var(--dot-wait)]" />任务失败</div>
+          <p className="mt-1.5 break-words text-[12px] leading-relaxed text-[var(--ink-2)]" data-testid="rail-failure-reason">{task.reason || '有步骤没做成，可以从失败的那一步继续。'}</p>
+          <button onClick={async () => {
+            setResuming(true); setResumeError('')
+            try { await store.src.resumeTask(task.id) } catch (e: any) { setResumeError(String(e?.message ?? e)) } finally { setResuming(false) }
+          }} disabled={resuming} data-testid="rail-resume"
+            className="mt-3 h-8 rounded-[9px] bg-[var(--bg-hover)] px-3 text-[12px] font-medium text-ink transition hover:bg-[var(--bg-sunken)] disabled:opacity-50">
+            {resuming ? '继续中…' : '从失败步骤继续'}
+          </button>
+          {resumeError && <p role="alert" className="mt-2 text-[12px] text-[var(--dot-wait)]">继续失败：{resumeError}</p>}
+        </div>
+      )}
 
       <AnimatePresence initial={false}>{(quote || others.length > 0) && <motion.div key="approvals" exit={{ opacity: 0, y: -2 }} transition={{ duration: 0.15, ease: EASE }} className="mt-3 grid shrink-0 gap-3" aria-label="需要你确认">
         {quote && <div className="rounded-[var(--r-xl)] bg-[var(--bg-card)] p-4 shadow-[0_0_0_1.5px_var(--ink),var(--shadow-raise)]" data-testid="execution-approval" data-approval-id={quote.id}>

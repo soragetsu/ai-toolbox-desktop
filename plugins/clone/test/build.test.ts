@@ -10,7 +10,8 @@ import { probeMedia, type TtsResult } from '@toolbox/plugin-editor'
 import { needsApproval, type LlmCallRequest, type PluginContext } from '@toolbox/plugin-sdk'
 import { routeFromSettings, toolLabel } from '@toolbox/office'
 import clonePlugin, {
-  buildClone, checkSlotScript, generateAssets, readBuildRecord, scriptEstimate, synthesizeVoice, unsupportedNumbers, writeScript,
+  buildClone, checkSlotScript, generateAssets, normalizeBackground, readBuildRecord, SCRIPT_MAX_TOKENS, SCRIPT_MIN_TOKENS, scriptBudget, scriptEstimate,
+  synthesizeVoice, unsupportedNumbers, writeScript,
   type BuildRecord, type Template,
 } from '../src/index'
 import { makeSample } from '../../analyze/test/sample'
@@ -158,4 +159,101 @@ test('clone.script → clone.voice → clone.build：真实 FFmpeg 出主轨与�
   for (const path of Object.values(record.snapshots)) assert.ok(existsSync(path), path)
   assert.ok(existsSync(record.artifacts.log))
   await assert.rejects(buildClone({ project: 'demo', template, script, voice: voice.path, base, buildId: 'build-1' }, ctxOf(dataDir)), /已存在/)
+})
+
+test('clone.script：输出预算随槽位字数与重试放大，撞长度上限后换预算并给出下一步', async () => {
+  const short = { chars: [6, 12] as [number, number] }
+  const long = { chars: [30, 60] as [number, number] }
+  assert.ok(scriptBudget(short) >= SCRIPT_MIN_TOKENS)
+  assert.ok(scriptBudget(long) > scriptBudget(short), '字多的槽位预算更大')
+  assert.ok(scriptBudget(short, { attempt: 1 }) > scriptBudget(short), '重试预算放大')
+  assert.equal(scriptBudget({ chars: [1, 9999] }, { attempt: 3 }), SCRIPT_MAX_TOKENS, '有上限')
+
+  const dir = await mkdtemp(join(tmpdir(), 'clone-script-budget-'))
+  const oneSlot: Template = { ...template, slots: [template.slots[0]], marks: template.marks.filter((m) => m.cue === 'hook'), events: [] }
+  const calls: LlmCallRequest[] = []
+  const llm: PluginContext['llm'] = async (_feature, req) => {
+    calls.push(req)
+    if (calls.length === 1) throw new Error('「DeepSeek」还没输出正文就到了长度上限，多半是推理模型的思考占满了输出长度')
+    return { content: JSON.stringify({ text: script.slots[0].text }), provider: 'fake', model: 'offline' }
+  }
+  const result = await writeScript({ project: 'budget', template: oneSlot, product }, ctxOf(dir, llm))
+  assert.equal(result.calls, 2, '第一次撞长度上限后自动换预算重试')
+  assert.ok(calls[1].maxTokens! > calls[0].maxTokens!, `${calls[0].maxTokens} → ${calls[1].maxTokens}`)
+  assert.match(JSON.stringify(calls[1].messages), /不要写任何思考过程/)
+  assert.match(JSON.stringify(calls[1].messages), /maxTokens=\d+/)
+
+  const alwaysLength: PluginContext['llm'] = async () => { throw new Error('「DeepSeek」还没输出正文就到了长度上限') }
+  await assert.rejects(
+    writeScript({ project: 'budget2', template: oneSlot, product }, ctxOf(dir, alwaysLength)),
+    (e: Error) => /都在输出正文前撞到长度上限/.test(e.message) && /设置 → 模型/.test(e.message) && /字数压到 6–12/.test(e.message),
+  )
+})
+
+test('纯色底参数：十六进制 / 颜色名 / rgb 归一，非法值不拼进 FFmpeg', () => {
+  assert.equal(normalizeBackground('#fff'), '0xFFFFFF')
+  assert.equal(normalizeBackground('#FFFFFF'), '0xFFFFFF')
+  assert.equal(normalizeBackground('0xffffff'), '0xFFFFFF')
+  assert.equal(normalizeBackground({ color: 'white' }), 'white')
+  assert.equal(normalizeBackground('rgb(255, 255, 255)'), '0xFFFFFF')
+  assert.equal(normalizeBackground(''), undefined)
+  assert.equal(normalizeBackground(undefined), undefined)
+  assert.throws(() => normalizeBackground('red; -vf x'), /background 颜色无效/)
+  assert.throws(() => normalizeBackground(1), /background 颜色必须是字符串/)
+})
+
+test('clone.build：没有素材时 background 纯色底出片（真实 FFmpeg），构建记录记来源与哈希', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clone-bg-build-'))
+  const dataDir = join(root, 'data')
+  await mkdir(dataDir, { recursive: true })
+  const voice = await synthesizeVoice({ project: 'white', template, script }, ctxOf(dataDir), { synthesize: fakeTts(root, true) })
+  const render = async (_timeline: unknown, _ctx: PluginContext, o: { dir: string; base: string }) => {
+    const layer = join(o.dir, 'layer.mov')
+    const composite = join(o.dir, 'rendered.mp4')
+    await writeFile(layer, 'offline-render-placeholder')
+    await copyFile(o.base, composite)
+    return { layer, composite }
+  }
+  const first = await buildClone({ project: 'white', template, script, voice: voice.path, background: '#ffffff', width: 720, height: 1280, buildId: 'bg-1' }, ctxOf(dataDir), { render })
+  assert.ok(existsSync(first.base) && existsSync(first.composite))
+  const media = await probeMedia(first.composite, FFPROBE)
+  assert.equal(media.width, 720)
+  assert.equal(media.height, 1280)
+  assert.ok(Math.abs(media.duration - 2) < 0.2, `duration=${media.duration}`)
+  // 抽一帧看左上角是不是白的（FFmpeg color 源真的生效）
+  const pixel = execFileSync(FFMPEG, ['-v', 'error', '-ss', '0.5', '-i', first.base, '-frames:v', '1', '-vf', 'crop=8:8:0:0,scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 1024 })
+  assert.ok([...pixel.subarray(0, 3)].every((v) => v >= 250), `pixel=${[...pixel.subarray(0, 3)]}`)
+  const record = await readBuildRecord(first.recordPath)
+  assert.equal(record.outcome, 'complete')
+  assert.equal(record.base?.source, 'background')
+  assert.equal(record.base?.color, '0xFFFFFF')
+  assert.match(record.base!.hash, /^[0-9a-f]{64}$/)
+  assert.equal(record.params.background, '0xFFFFFF')
+  assert.equal(record.inputs.background, '0xFFFFFF')
+  assert.ok(record.warnings.some((w) => /纯色底/.test(w)))
+  assert.ok(record.steps.every((s) => s.status === 'done'))
+
+  // 同一份纯色底来源 → 同一个 base 哈希（父构建复用按它判定）
+  const second = await buildClone({ project: 'white', template, script, voice: voice.path, bg: { color: 'white' }, width: 720, height: 1280, buildId: 'bg-2' }, ctxOf(dataDir), { render })
+  const secondRecord = await readBuildRecord(second.recordPath)
+  assert.equal(secondRecord.base?.color, 'white')
+  assert.notEqual(secondRecord.base!.hash, record.base!.hash, '颜色写法不同、来源不同，哈希不同')
+  const again = await buildClone({ project: 'white', template, script, voice: voice.path, background: '#ffffff', width: 720, height: 1280, buildId: 'bg-3' }, ctxOf(dataDir), { render })
+  assert.equal((await readBuildRecord(again.recordPath)).base!.hash, record.base!.hash, '同来源重跑哈希一致')
+})
+
+test('clone.build：没给素材也没给 background 时仍然明确报错，非法颜色不落构建目录', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clone-bg-missing-'))
+  const dataDir = join(root, 'data')
+  await mkdir(dataDir, { recursive: true })
+  const voice = await synthesizeVoice({ project: 'plain', template, script }, ctxOf(dataDir), { synthesize: fakeTts(root, true) })
+  await assert.rejects(
+    buildClone({ project: 'plain', template, script, voice: voice.path, buildId: 'none' }, ctxOf(dataDir)),
+    /没有主视觉素材.*background/,
+  )
+  await assert.rejects(
+    buildClone({ project: 'plain', template, script, voice: voice.path, background: 'red; -vf x', buildId: 'bad' }, ctxOf(dataDir)),
+    /background 颜色无效/,
+  )
+  assert.equal(existsSync(join(dataDir, 'clone', 'plain', 'builds', 'bad')), false)
 })

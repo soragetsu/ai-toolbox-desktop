@@ -54,7 +54,7 @@ const DEFS: Def[] = [
   {
     id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
     tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build'],
-    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。',
+    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。',
   },
   {
     id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,
