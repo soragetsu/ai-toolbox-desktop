@@ -46,6 +46,45 @@ export const COPY_STYLES: Record<CopyStyle, { name: string; guide: string }> = {
 export const CHARS_PER_SECOND = 4
 export const CONTEXT_LIMIT = 2000
 
+/** editor.copywrite 的输出预算下限 / 上限（token） */
+export const COPY_MIN_TOKENS = 2048
+export const COPY_MAX_TOKENS = 8192
+
+/**
+ * 输出预算：按条数 × 目标秒数估口播字数，再加输入长度（产品资料 / 参考字幕）与推理模型的思考余量；
+ * 正文前撞长度上限重试时思考余量翻倍，最多到 COPY_MAX_TOKENS（与 clone.script 的 scriptBudget 同因）。
+ */
+export function copywriteBudget(o: { count?: number; seconds?: number; inputChars?: number; attempt?: number } = {}): number {
+  const attempt = Math.max(0, Math.min(3, Math.floor(o.attempt ?? 0)))
+  const count = clamp(Math.round(Number(o.count) || 3), 1, 5)
+  const seconds = clamp(Math.round(Number(o.seconds) || 30), 5, 300)
+  const charsPerScript = seconds * CHARS_PER_SECOND
+  // 每条：hook / body / cta 的正文 + title 与 JSON 键名；2.2 是标点与显示 / 口播双写的余量
+  const output = Math.ceil(count * (charsPerScript * 2.2 + 120) * 1.6)
+  // 输入越长，推理要读的内容越多
+  const input = Math.ceil(Math.max(0, o.inputChars ?? 0) / 3)
+  const headroom = 2000 * 2 ** attempt
+  return Math.min(COPY_MAX_TOKENS, Math.max(COPY_MIN_TOKENS, output + input + headroom + 600))
+}
+
+/** 提供方直接把「撞长度上限」抛成错误时也按同因处理（与 clone.script 的判定一致） */
+export function isLengthLimitError(message: string) {
+  return /长度上限|max[_\s]?tokens?|finish[_\s]?reason.*length|length limit|truncat/i.test(message)
+}
+
+/**
+ * 模型在正文前撞到输出长度上限（推理模型的思考也计入 max_tokens）：
+ * finish_reason=length、空输出、未闭合的思考块、截断的 JSON 都按同因处理。
+ */
+export function isLengthLimitOutput(content: string, finishReason?: string) {
+  if (/length/i.test(finishReason ?? '')) return true
+  const text = String(content ?? '').replace(/<think>[\s\S]*?<\/think>/gi, '').trim()
+  if (!text) return true
+  if (/<think>[\s\S]*$/i.test(text)) return true
+  if (text.includes('{') && !text.includes('}')) return true
+  return false
+}
+
 /** 计入时长的字数：去掉空白 */
 export const countChars = (s: string) => s.replace(/\s/g, '').length
 export const estimateSeconds = (s: string, speed = 1) => Math.round((countChars(s) / (CHARS_PER_SECOND * speed)) * 10) / 10
@@ -76,7 +115,7 @@ export function buildCopywriteMessages(input: CopywriteInput) {
     'hook：开头 3 秒抓住注意力的一句话；body：正文，讲清卖点；cta：结尾引导行动（点击链接 / 评论 / 私信 / 下单等）。',
     `每条 hook + body + cta 合计约 ${chars} 字（对应 ${i.seconds} 秒配音，每秒约 ${CHARS_PER_SECOND} 字），不要超过 ${Math.round(chars * 1.2)} 字。`,
     '文案要能直接朗读：口语化，不用表情符号、话题标签、括号注释、镜头说明，不编造产品信息中没有的数据和承诺，避免「最」「第一」等广告法违禁词。',
-    '只输出 JSON，不要任何解释：{"scripts":[{"title":"一句话概括，不超过 15 字","hook":"…","body":"…","cta":"…"}]}',
+    '直接输出 JSON 正文（不要写思考过程、不要说「好的」、不要任何解释）：{"scripts":[{"title":"一句话概括，不超过 15 字","hook":"…","body":"…","cta":"…"}]}',
   ].join('\n')
   const user = [
     `产品 / 服务：${i.product}`,
@@ -136,22 +175,60 @@ export function parseCopywrite(content: string, opts: { count: number; seconds: 
   return scripts.slice(0, opts.count)
 }
 
-/** editor.copywrite：有 ctx.llm 时按「editor」功能选的模型，否则经云端中转（扣积分） */
+/**
+ * editor.copywrite：有 ctx.llm 时按「editor」功能选的模型，否则经云端中转（扣积分）。
+ * 与 clone.script 同因：推理模型在正文前撞到输出长度上限时，换更大预算并要求直接输出正文重试一次；
+ * 两次都撞就给出可执行建议（压条数 / 换非推理模型 / 调大最大输出长度）。
+ */
 export async function copywrite(input: CopywriteInput, ctx: PluginContext): Promise<CopywriteResult> {
   const { messages, count, seconds } = buildCopywriteMessages(input)
-  const maxTokens = Math.min(8192, 1024 + count * seconds * CHARS_PER_SECOND * 3)
-  let content: string
-  let model: string
-  if (ctx.llm) {
-    const r = await ctx.llm('editor', { messages, temperature: 0.9, maxTokens })
-    content = r.content
-    model = r.model
-  } else {
-    const r = await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', response_format: { type: 'json_object' }, temperature: 0.9, max_tokens: maxTokens, messages })
-    content = r.choices?.[0]?.message?.content ?? ''
-    model = r.model ?? 'deepseek-chat'
+  const inputChars = messages.reduce((n, m) => n + (typeof m.content === 'string' ? m.content.length : 0), 0)
+  let budget = copywriteBudget({ count, seconds, inputChars })
+  let content = ''
+  let model = ''
+  let finishReason: string | undefined
+  let lengthHit = false
+  let lastNote = ''
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (attempt) {
+      const prev = budget
+      budget = copywriteBudget({ count, seconds, inputChars, attempt: 1 })
+      messages.push({
+        role: 'user',
+        content: `上一次在正文前就撞到输出长度上限（maxTokens=${prev}）。这次不要写任何思考过程，直接输出完整 JSON 正文；每条文案压到 ${seconds * CHARS_PER_SECOND} 字以内（不含标点）。`,
+      })
+    }
+    finishReason = undefined
+    try {
+      if (ctx.llm) {
+        const r = await ctx.llm('editor', { messages, temperature: 0.9, maxTokens: budget })
+        content = r.content
+        model = r.model
+      } else {
+        const r = await ctx.cloud('/v1/llm/chat', { model: 'deepseek-chat', response_format: { type: 'json_object' }, temperature: 0.9, max_tokens: budget, messages })
+        content = r.choices?.[0]?.message?.content ?? ''
+        model = r.model ?? 'deepseek-chat'
+        finishReason = r.choices?.[0]?.finish_reason
+      }
+    } catch (e: any) {
+      const message = String(e?.message ?? e)
+      if (!isLengthLimitError(message)) throw e
+      lengthHit = true
+      lastNote = message.replace(/\s+/g, ' ').slice(0, 240)
+      if (attempt === 0) continue
+      break
+    }
+    const scripts = parseCopywrite(content, { count, seconds })
+    if (scripts.length) return { scripts, model }
+    lengthHit = isLengthLimitOutput(content, finishReason)
+    lastNote = finishReason ? `finish_reason=${finishReason}` : String(content ?? '').trim() ? '返回的内容不是可解析的 JSON' : '返回为空'
+    if (!lengthHit) break
   }
-  const scripts = parseCopywrite(content, { count, seconds })
-  if (!scripts.length) throw new Error('模型没有返回可用的文案，请重试或换个模型')
-  return { scripts, model }
+  if (lengthHit) {
+    throw new Error(
+      `模型没有返回可用的文案：两次都在输出正文前撞到输出长度上限（最近一次 maxTokens=${budget}）：推理模型的思考占满了输出长度。` +
+      `下一步：把条数降到 1–2 条、目标时长的字数压到 ${seconds * CHARS_PER_SECOND} 字以内重跑；在 设置 → 模型 换非推理模型，或调大该提供方的「最大输出长度」（留空则按条数 / 时长自适应）。原始情况：${lastNote}`,
+    )
+  }
+  throw new Error(`模型没有返回可用的文案，请重试或换个模型${lastNote ? `（${lastNote}）` : ''}`)
 }

@@ -330,6 +330,48 @@ test('验收 3：手改的 template.json 直接能跑（改字数、删事件、
   assert.throws(() => loadTemplate('{ 不是 json'), /不是合法 JSON/)
 })
 
+test('槽位别名归一：cue / slot / slotId / segment 都认；报错带可用槽位、正确字段与最小示例', () => {
+  const tpl: any = {
+    schemaVersion: 1,
+    slots: [{ id: 'hook', chars: [1, 10] }, { id: 'final', chars: [1, 10] }],
+    marks: [
+      { name: 'm1', slot: 'final', meaning: '揭晓', ratio: 0.5 },
+      { name: 'm2', slotId: 'hook', meaning: '钩子', ratio: 0.1 },
+      { name: 'm3', segment: 'hook', meaning: '开场', ratio: 0.2 },
+    ],
+    events: [
+      { id: 'e1', system: 'head', at: { slot: 'hook', word: 'm2', edge: 'start' }, until: { segment: 'hook', word: null, edge: 'end' } },
+    ],
+  }
+  const ok = validateTemplate(tpl)
+  assert.deepEqual(ok.errors, [])
+  assert.deepEqual(ok.template.marks.map((m) => m.cue), ['final', 'hook', 'hook'])
+  assert.equal(ok.template.events[0].at.cue, 'hook')
+  assert.equal(ok.template.events[0].until?.cue, 'hook')
+  assert.ok(ok.notes.some((n) => /m1.*slot.*cue/.test(n)), ok.notes.join('；'))
+  assert.ok(ok.notes.some((n) => /m2.*slotId.*cue/.test(n)), ok.notes.join('；'))
+  // 归一后仍能直接解析（手改 JSON 直接能跑）
+  assert.deepEqual(loadTemplate(JSON.parse(JSON.stringify(tpl))).marks.map((m) => m.cue), ['final', 'hook', 'hook'])
+
+  // 标记槽位不存在：标记名、拿到的值、可用槽位 id、正确字段名、最小示例
+  const bad = JSON.parse(JSON.stringify(tpl))
+  bad.marks[0].slot = 'ghost'
+  const em = validateTemplate(bad).errors.find((e) => /标记 m1/.test(e))!
+  assert.ok(em, '应报标记 m1 的槽位问题')
+  for (const part of ['标记 m1', '「ghost」', '可用槽位 id 是 hook、final', '"cue"', '{"name":"m1","cue":"hook"']) assert.ok(em.includes(part), `${part} 不在错误里：${em}`)
+
+  // 事件锚点同样接受别名；槽位不存在时示例给到锚点字段
+  const bad2 = JSON.parse(JSON.stringify(tpl))
+  bad2.events[0].at = { slotId: 'nope', word: null, edge: 'start' }
+  const ea = validateTemplate(bad2).errors.find((e) => /事件 e1\.at/.test(e))!
+  assert.ok(ea, '应报事件 e1.at 的槽位问题')
+  for (const part of ['事件 e1.at', '「nope」', '可用槽位 id 是 hook、final', '"cue"', '{"cue":"hook","word":null,"edge":"start"}']) assert.ok(ea.includes(part), `${part} 不在错误里：${ea}`)
+
+  // 别名值是空的也照实报，不按位置猜
+  const bad3 = validateTemplate({ slots: [{ id: 'hook' }], marks: [{ name: 'm1', slot: '', cue: '' }] })
+  assert.match(bad3.errors[0], /标记 m1 的槽位「」不存在.*可用槽位 id 是 hook/)
+})
+
 test('格式库 7 类：每类默认模板都能直接跑，按槽位放好标记就没有兜底提示', () => {
   assert.equal(FORMATS.length, 7)
   for (const f of FORMATS) {

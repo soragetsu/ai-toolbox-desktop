@@ -54,8 +54,40 @@ export const canTransition = (from: TaskStatus, to: TaskStatus) => from === to |
 const UNFINISHED: TaskStatus[] = ['draft', 'quoted', 'running', 'waiting_approval']
 /** 一个工具失败后没有再成功过（步骤收尾时最后一次工具结果是失败），这一步就不算做完 */
 export const TOOL_FAILURES_BEFORE_FAIL = 1
+/** 同一工具 + 同一输入连续失败到这个次数就停止本步，不再让 agent 空转（如 clone.voice 连试 9 次） */
+export const SAME_TOOL_FAILURES_BEFORE_STOP = 3
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)) || '未知错误'
+
+interface ToolFailure {
+  count: number
+  last: string
+  tool: string
+  /** 归一后的参数签名，用来判断「输入有没有实质变化」 */
+  input: string
+}
+
+/** 工具参数归一：对象键排序、字符串去首尾空白，避免只是键顺序 / 空白不同就当成新尝试 */
+function stableInput(v: unknown, depth = 0): string {
+  if (depth > 6) return '…'
+  if (typeof v === 'string') {
+    const t = v.trim()
+    if ((t.startsWith('{') || t.startsWith('[')) && t.length <= 20_000) {
+      try { return stableInput(JSON.parse(t), depth + 1) } catch { /* 普通文本 */ }
+    }
+    return t.replace(/\s+/g, ' ')
+  }
+  if (v === null || typeof v === 'number' || typeof v === 'boolean') return String(v)
+  if (Array.isArray(v)) return `[${v.map((x) => stableInput(x, depth + 1)).join(',')}]`
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    return `{${Object.keys(o).sort().map((k) => `${JSON.stringify(k)}:${stableInput(o[k], depth + 1)}`).join(',')}}`
+  }
+  return ''
+}
+
+const brakeError = (f: ToolFailure) =>
+  `工具 ${f.tool} 连续 ${f.count} 次失败且输入没有实质变化，已停止这一步避免空转。最后一次：${f.last}`
 
 interface Run {
   abort: AbortController
@@ -85,7 +117,11 @@ export class TaskService {
   private approvals = new Map<string, ApprovalRequest & { state: 'pending' | 'approved' | 'rejected'; auto?: boolean }>()
   private outputs: OutputRef[] = []
   /** 每个步骤当前连续失败的工具调用：步骤收尾时据此判定「工具失败但模型说做完了」 */
-  private toolFailures = new Map<string, { count: number; last: string }>()
+  private toolFailures = new Map<string, ToolFailure>()
+  /** 每个步骤最近一次工具调用的参数签名（判断输入有没有实质变化） */
+  private toolCalls = new Map<string, { tool: string; input: string }>()
+  /** 触发无效重试刹车的步骤：立即结束会话，不再重试 */
+  private toolBrakes = new Map<string, ToolFailure>()
   private seq = 0
   private nowFn: () => number
   private newIdFn?: (prefix: string) => string
@@ -280,14 +316,27 @@ export class TaskService {
     const log = (kind: 'think' | 'tool' | 'result' | 'error', text: string, detail?: string) =>
       this.emit({ type: 'log', at, employeeId: c.employeeId, entry: { at, kind, text, detail, taskId: c.taskId, stepId: c.stepId } })
     if (ev.type === 'text' && typeof ev.delta === 'string' && ev.delta.trim()) log('think', ev.delta.trim().slice(0, 2000))
-    else if (ev.type === 'tool_call' && typeof ev.name === 'string') log('tool', `${ev.name} · ${toolLabel(ev.name)}`, short(ev.input))
-    else if (ev.type === 'tool_result' && typeof ev.name === 'string') {
+    else if (ev.type === 'tool_call' && typeof ev.name === 'string') {
+      if (c.stepId) this.toolCalls.set(stepKey(c.taskId, c.stepId), { tool: ev.name, input: stableInput(ev.input).slice(0, 4000) })
+      log('tool', `${ev.name} · ${toolLabel(ev.name)}`, short(ev.input))
+    } else if (ev.type === 'tool_result' && typeof ev.name === 'string') {
       const failed = Boolean(ev.error) || isFailedOutcome(ev.output)
       if (failed) {
         if (c.stepId) {
           const key = stepKey(c.taskId, c.stepId)
+          const call = this.toolCalls.get(key)
+          const input = call?.tool === ev.name ? call.input : ''
           const prev = this.toolFailures.get(key)
-          this.toolFailures.set(key, { count: (prev?.count ?? 0) + 1, last: toolErrorText(ev.name, ev.output) })
+          const same = !!prev && prev.tool === ev.name && prev.input === input
+          const next: ToolFailure = { count: same ? prev.count + 1 : 1, last: toolErrorText(ev.name, ev.output), tool: ev.name, input }
+          this.toolFailures.set(key, next)
+          if (next.count >= SAME_TOOL_FAILURES_BEFORE_STOP) {
+            // 同一工具、同一输入连撞 N 次：立即结束会话（下一次 prompt 会重新放好 guard），本步不再重试
+            this.toolBrakes.set(key, next)
+            log('error', `${ev.name} 连续 ${next.count} 次失败且输入没有实质变化，已停止这一步`, next.last)
+            this.introduced.delete(sessionId)
+            void this.engine.endSession(sessionId).catch(() => {})
+          }
         }
         log('error', `${ev.name} 出错`, short(ev.output))
       } else {
@@ -688,10 +737,15 @@ export class TaskService {
       for (;;) {
         try {
           // 每次重新开工都从零计连续工具失败，避免上一轮的错误算到这一轮
-          this.toolFailures.delete(stepKey(t.id, s.id))
+          const key = stepKey(t.id, s.id)
+          this.toolFailures.delete(key)
+          this.toolCalls.delete(key)
+          this.toolBrakes.delete(key)
           const { text } = await this.engine.prompt({ sessionId: emp.sessionId, employee: emp, text: this.withPersona(emp, this.stepPrompt(t, s)), taskId: t.id, stepId: s.id, signal: run.abort.signal })
           if (run.canceled) return false
-          const failures = this.toolFailures.get(stepKey(t.id, s.id))
+          const brake = this.toolBrakes.get(key)
+          if (brake) throw new Error(brakeError(brake))
+          const failures = this.toolFailures.get(key)
           if (failures && failures.count >= TOOL_FAILURES_BEFORE_FAIL) {
             const what = failures.count > 1 ? `工具连续失败 ${failures.count} 次` : '工具失败'
             throw new Error(`${what}：${failures.last}`)
@@ -709,8 +763,11 @@ export class TaskService {
           return true
         } catch (e) {
           if (run.canceled) return false
-          const error = errText(e)
-          const willRetry = s.retries < this.maxRetries
+          const key = stepKey(t.id, s.id)
+          const brake = this.toolBrakes.get(key)
+          const error = brake ? brakeError(brake) : errText(e)
+          // 刹车是模型在同样的输入上空转，换一轮也不会好：直接失败，等老板处理
+          const willRetry = !brake && s.retries < this.maxRetries
           s.status = 'failed'
           s.error = error
           this.emit({ type: 'step.failed', at: this.now(), taskId: t.id, stepId: s.id, error, retries: s.retries, willRetry })
@@ -730,6 +787,8 @@ export class TaskService {
       }
     } finally {
       this.toolFailures.delete(stepKey(t.id, s.id))
+      this.toolCalls.delete(stepKey(t.id, s.id))
+      this.toolBrakes.delete(stepKey(t.id, s.id))
       const c = this.ctx.get(emp.sessionId)
       if (c?.taskId === t.id && c.stepId === s.id) this.ctx.delete(emp.sessionId)
     }
