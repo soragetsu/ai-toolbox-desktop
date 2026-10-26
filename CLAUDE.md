@@ -65,7 +65,7 @@
 | `feat/library-outputs` | 素材库聚合成片：`plugins/image/src/assets.ts` 扫描 exports / render 与来源标记、`AssetLibrary.tsx` 来源筛选、`OutputStrip.tsx` 视频产出定位、preload 类型与 `lib/mock.ts` 同步 | 已完成，待开 PR |
 | `feat/chat-dispatch` | 对话框直通员工（E1）：`packages/office` 的 assignTo 直达与文件上下文、`office:createTask` / `files:pickFile`、preload / mock、对话与首页 @ 指派和附件、`AssetLibrary.tsx` 选择器扩展 | 已完成，待开 PR；待实测真实本机文件与模型 |
 | `feat/preset-center` | 预设中心（E2）：`packages/office` 自建员工校验合并、settings 持久化与员工 / 工具 IPC、成员编辑器、动态工位、@ 与 assignTo 热更新、office mock | 已完成，待开 PR；待实测真实模型与工位布局 |
-| `feat/clone-review` | 爆款复刻 C6 L5：`clone.build` 派生构建与按槽增量重渲、`clone.matrix` 汇总报价与变体展开、逐词审阅 / 评论修订 / 修订历史、首页「一键复刻爆款」入口、执行栏与办公室产出挂审阅器；`plugins/clone`、`components/clone`、`OutputStrip` / 办公室成果墙、`pages/Home.tsx`、`packages/office`、`lib/mock.ts` | 已完成，待开 PR；待实测长视频增量拼接与真实批量任务 |
+| `feat/clone-review` | 爆款复刻 C6 L5：`clone.build` 派生构建与按槽增量重渲、`clone.matrix` 汇总报价与变体展开、逐词审阅 / 评论修订 / 修订历史、首页「一键复刻爆款」入口、执行栏与办公室产出挂审阅器；`plugins/clone`、`components/clone`、`OutputStrip` / 办公室成果墙、`pages/Home.tsx`、`packages/office`、`lib/mock.ts` | 已开 PR（#79）；待实测长视频增量拼接与真实批量任务 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
