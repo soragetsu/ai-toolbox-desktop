@@ -518,7 +518,7 @@ test('付费工具失败（没有未扣费标记）→ 立即停止该步、不�
 test('付费工具失败后「同类都批准」失效：继续时重新提交要老板再批一次', async () => {
   let svcRef!: TaskService
   let fail = true
-  const { svc } = setup(async (req) => {
+  const { svc, prompts } = setup(async (req) => {
     if (req.employee.id === 'butler') return { text: PLAN }
     if (req.employee.id === 'painter') {
       const r = await svcRef.gate.check({ tool: { name: 'clone.assets', requiresApproval: true }, input: {}, sessionId: req.sessionId, callId: 'c1', route: 'cloud' })
@@ -547,6 +547,10 @@ test('付费工具失败后「同类都批准」失效：继续时重新提交�
   await svc.resolveApproval(svc.gate.pending(t.id)[0].id, 'approve')
   await svc.settled(t.id)
   assert.equal(svc.getTask(t.id)!.status, 'done')
+  // 付费失败时结束了会话：继续后新会话的第一条提示要重新带上人设
+  const painter = prompts.filter((p) => p.sessionId === 'office-painter')
+  assert.equal(painter.length, 2)
+  assert.ok(painter[1].text.startsWith('你是'), '付费失败后重开的会话要重新注入人设')
 })
 
 test('非付费工具失败仍按原策略整步重试（付费判定不影响本机工具）', async () => {
