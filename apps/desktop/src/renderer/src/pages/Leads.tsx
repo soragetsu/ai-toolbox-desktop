@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { ToolPage } from '../components/ui/ToolPage'
+import { leadsHandoff } from '../lib/handoff'
 import { Download, ExternalLink, Link2, MessageCircle, MessageSquareText, Play, RefreshCw, Search, Send, Sparkles, Trash2, X } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, Card, CardTitle, Chip, EmptyState, Notice, Segmented, Switch, inputCls } from '../components/ui'
@@ -37,21 +39,17 @@ const fmtTime = (t: number) => new Date(t).toLocaleString('zh-CN', { month: '2-d
 export function LeadsPage() {
   const [mode, setMode] = useState<'official' | 'assist' | 'auto'>(() => (localStorage.getItem('leads:mode') as any) || 'official')
   const changeMode = (next: 'official' | 'assist' | 'auto') => { setMode(next); localStorage.setItem('leads:mode', next) }
+  const MODE_NAME = { official: '官方企业号', assist: '浏览器助手', auto: '浏览器托管' }
   return (
-    <div className="flex h-full min-h-[680px] flex-col">
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <div>
-          <h1 className="text-[22px] font-bold text-ink">抖音获客</h1>
-          <p className="mt-0.5 text-xs text-sub">企业号官方接口与浏览器辅助模式共享线索看板</p>
-        </div>
+    <ToolPage title="抖音获客" desc="企业号官方接口与浏览器辅助模式共享线索看板" handoff={leadsHandoff({ mode: MODE_NAME[mode] })}
+      actions={
         <Segmented value={mode} onChange={changeMode} inline options={[
           { value: 'official', label: '官方企业号' },
           { value: 'assist', label: '浏览器助手' },
           { value: 'auto', label: '浏览器托管' },
         ]} />
-      </div>
-      {mode === 'official' ? <OfficialMode /> : mode === 'assist' ? <AssistMode /> : <AutoMode />}
-    </div>
+      }
+      right={<div className="min-h-0 min-w-0 overflow-y-auto">{mode === 'official' ? <OfficialMode /> : mode === 'assist' ? <AssistMode /> : <AutoMode />}</div>} />
   )
 }
 
