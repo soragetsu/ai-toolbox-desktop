@@ -77,6 +77,13 @@ export function reduce(state: OfficeState, ev: OfficeEvent, employees?: Employee
       s = { ...s, chat: [...s.chat, { at: ev.at, who: 'sys', text: `${nameOf(s, s.tasks[ev.taskId]?.owner ?? '', employees)}把任务拆成 ${ev.steps.length} 步`, taskId: ev.taskId }] }
       break
     }
+    case 'task.continued': {
+      s = withTask(s, ev.taskId, (t) => ({ ...t, steps: ev.steps, updatedAt: ev.at }))
+      const owner = nameOf(s, s.tasks[ev.taskId]?.owner ?? '', employees)
+      s = { ...s, chat: [...s.chat, { at: ev.at, who: 'sys', text: ev.reason ?? `${owner}接着拆了 ${Math.max(1, ev.steps.length)} 步（第 ${ev.round} 轮）`, taskId: ev.taskId }] }
+      if (owner && !ev.reason) s = pushLog(s, owner, { at: ev.at, kind: 'result', text: `续拆第 ${ev.round} 轮：共 ${ev.steps.length} 步`, taskId: ev.taskId })
+      break
+    }
     case 'task.quoted': {
       s = withTask(s, ev.taskId, (t) => ({
         ...t, quote: ev.quote, status: 'quoted', updatedAt: ev.at,
@@ -108,7 +115,7 @@ export function reduce(state: OfficeState, ev: OfficeEvent, employees?: Employee
       break
     }
     case 'step.done': {
-      s = withStep(s, ev.taskId, ev.stepId, (st) => ({ ...st, status: 'done', progress: 100, note: ev.note ?? st.note, error: null, endedAt: ev.at }), ev.at)
+      s = withStep(s, ev.taskId, ev.stepId, (st) => ({ ...st, status: 'done', progress: 100, note: ev.note ?? st.note, summary: ev.summary ?? st.summary, error: null, endedAt: ev.at }), ev.at)
       break
     }
     case 'step.failed': {

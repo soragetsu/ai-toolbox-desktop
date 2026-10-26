@@ -71,13 +71,19 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
       </div>
       {task.steps.length === 0 && <div className="mx-5 border-t border-[var(--divider)] py-3 text-[13px] text-[var(--ink-3)]">正在拆解步骤…</div>}
       {task.steps.map((step, index) => (
-        <div key={step.id} className="mx-5 flex h-[38px] items-center gap-3.5 border-t border-[var(--divider)] text-[13px] text-ink" data-step-id={step.id}>
-          <span className="w-5 shrink-0 text-[12px] font-medium tabular-nums text-[var(--ink-4)]">{String(index + 1).padStart(2, '0')}</span>
-          <span className="min-w-0 flex-1 truncate" title={step.title}>{step.title}</span>
-          <span className="w-[72px] shrink-0 truncate text-[12px] text-[var(--ink-3)]">{nameOf(step.expert)}</span>
-          <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ink-2)]">{stepCredits(step) || '—'}</span>
+        <div key={step.id} className="mx-5 border-t border-[var(--divider)] py-2 text-[13px] text-ink" data-step-id={step.id}>
+          <div className="flex items-center gap-3.5">
+            <span className="w-5 shrink-0 text-[12px] font-medium tabular-nums text-[var(--ink-4)]">{String(index + 1).padStart(2, '0')}</span>
+            <span className="min-w-0 flex-1 truncate" title={step.title}>{step.title}</span>
+            <span className="w-[72px] shrink-0 truncate text-[12px] text-[var(--ink-3)]">{nameOf(step.expert)}</span>
+            <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ink-2)]">{stepCredits(step) || '—'}</span>
+          </div>
+          {step.summary && <p className="mt-0.5 line-clamp-2 pl-[34px] text-[12px] leading-[1.5] text-[var(--ink-3)]" title={step.summary} data-testid="task-step-summary">{step.summary}</p>}
         </div>
       ))}
+      {(task.status === 'failed' || task.status === 'canceled') && task.reason && (
+        <div className="mx-5 border-t border-[var(--divider)] py-2 text-[12px] leading-[1.6] text-[var(--ink-2)]" data-testid="task-reason">{task.reason}</div>
+      )}
       <div className="mt-1.5 flex min-h-[48px] flex-wrap items-center gap-2 bg-[var(--bg-sunken)] px-5 py-2 text-[13px] text-[var(--ink-2)]">
         合计<b className="font-semibold tabular-nums text-ink" data-testid="task-total">{aboutCredits(estimatedCredits)}</b>
         {quote ? <div className="ml-auto"><QuoteActions approval={quote} compact /></div>

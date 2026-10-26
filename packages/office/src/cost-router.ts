@@ -44,6 +44,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'douyin.draftUpload': '上传到抖音草稿箱',
   'leads.sendReply': '发送获客回复',
   'service.reply': '客服回复',
+  'handoff_to': '交给同事',
 }
 export const toolLabel = (tool: string) => TOOL_LABELS[tool] ?? tool
 
@@ -97,6 +98,17 @@ export interface CostRouterOptions {
 }
 
 export const emptySpend = (): Spend => ({ credits: 0, ownCalls: 0, cloudCalls: 0 })
+
+/** 续拆追加步骤的报价并入原报价（任务卡上的合计不丢） */
+export function mergeQuote(base: Quote | undefined, extra: Quote): Quote {
+  if (!base) return extra
+  return {
+    items: [...base.items, ...extra.items],
+    totalCredits: base.totalCredits + extra.totalCredits,
+    ownCalls: base.ownCalls + extra.ownCalls,
+    cloudCalls: base.cloudCalls + extra.cloudCalls,
+  }
+}
 
 export function addSpend(a: Spend, route: Route, calls: number, credits = 0): Spend {
   return {

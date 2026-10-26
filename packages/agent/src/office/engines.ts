@@ -41,9 +41,9 @@ export class SessionGuard {
   }
 }
 
-/** 员工允许的工具（过滤成已注册的） */
-export const toolsFor = (employee: Pick<Employee, 'tools'>, registered: ToolDefinition[]) => {
-  const allow = new Set(employee.tools)
+/** 员工允许的工具（过滤成已注册的）；extra = 不属于业务插件的宿主工具（如 handoff_to） */
+export const toolsFor = (employee: Pick<Employee, 'tools'>, registered: ToolDefinition[], extra: string[] = []) => {
+  const allow = new Set([...employee.tools, ...extra])
   return registered.filter((t) => allow.has(t.name))
 }
 
@@ -57,7 +57,7 @@ export class DirectOfficeEngine implements OfficeEngine {
   constructor(
     private adapter: DirectAdapter,
     private tools: () => ToolDefinition[],
-    private opts: { onEvent?: SessionEventSink; guard?: SessionGuard } = {},
+    private opts: { onEvent?: SessionEventSink; guard?: SessionGuard; extraTools?: string[] } = {},
   ) {}
 
   async prompt({ sessionId, employee, text, signal }: PromptReq) {
@@ -75,7 +75,7 @@ export class DirectOfficeEngine implements OfficeEngine {
     try {
       await this.adapter.chat(
         messages,
-        toolsFor(employee, this.tools()),
+        toolsFor(employee, this.tools(), this.opts.extraTools),
         (ev) => {
           if (ev.type === 'text') cur += ev.delta
           else if (ev.type === 'tool_call') cur = ''

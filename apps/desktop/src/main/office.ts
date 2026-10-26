@@ -6,7 +6,7 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
 
 /**
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
@@ -44,7 +44,26 @@ export const officeBusinessTools = (tools: ToolDefinition[]): OfficeTool[] => to
 
 /** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
 export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown) {
-  return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, e.tools]))
+  return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, [...e.tools, HANDOFF_TOOL]]))
+}
+
+/**
+ * 员工主动交接工具（handoff_to）：不是业务插件，由主进程单独注册进 AgentCore，
+ * 办公室会话按员工工具子集放开；执行时按员工会话记到当前步骤（见 TaskService.handoff）。
+ * team 在注册时给一份快照（dsh 启动前要注册工具，这时办公室还没初始化）；不传就实时读注册表。
+ */
+export function officeHandoffTool(team?: Employee[]) {
+  return createHandoffTool({
+    employees: () => {
+      if (team) return team
+      try { return mergedEmployees() } catch { return [] }
+    },
+    handoff: async (sessionId, to, reason) => {
+      const s = officeService()
+      if (!s) return { ok: false, error: '办公室还没初始化' }
+      return s.handoff(sessionId, to, reason)
+    },
+  })
 }
 
 export function initOffice(host: OfficeHost) {
@@ -64,11 +83,15 @@ export function initOffice(host: OfficeHost) {
     })
     // 同一个 gate 给 dsh 与 Direct：非办公室会话（AI 助手 / 专家团）ApprovalGate 直接放行
     const hostGate: ToolGate = guard.wrap({
-      check: (req, opts) => gate.check({ tool: req.tool, input: req.input, sessionId: req.sessionId, callId: req.callId, route: router.route(req.tool.name) }, opts),
+      check: (req, opts) => {
+        // handoff_to：gate.check 与 tool.run 拿到的是同一个 input 对象，先记下发起交接的员工会话
+        if (req.tool.name === HANDOFF_TOOL) bindHandoffCaller(req.input, req.sessionId)
+        return gate.check({ tool: req.tool, input: req.input, sessionId: req.sessionId, callId: req.callId, route: router.route(req.tool.name) }, opts)
+      },
     })
     const direct = new DirectAdapter(host.ctx(), host.llm, 12)
     direct.gate = hostGate
-    const directEngine = new DirectOfficeEngine(direct, host.tools, { onEvent: sink, guard })
+    const directEngine = new DirectOfficeEngine(direct, host.tools, { onEvent: sink, guard, extraTools: [HANDOFF_TOOL] })
     let engine: OfficeEngine = directEngine
     if (host.dsh) {
       host.dsh.gate = hostGate
