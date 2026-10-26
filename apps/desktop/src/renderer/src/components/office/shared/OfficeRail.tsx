@@ -1,15 +1,13 @@
 /**
  * 办公室右侧轻数据栏（UI-REVAMP §4.3）：钱、量、任务清单三块 + 收件箱，是场景的索引，不是仪表盘。
  * 「概览」页签：今日积分（StatsCard）、进行中 / 待批 / 完成、任务清单（点任务进入任务聚焦）、收件箱（InboxList）。
- * 「成员」页签（?tab=team）：仓仓团队 + 自建角色（复用 assistant/ExpertEditor 的保存 / 删除接口）。
+ * 「成员」页签（?tab=team）：仓仓团队 + 自建员工（office:saveEmployee / deleteEmployee，保存后可 @ 派工）。
  * 栏跟随浅 / 深主题（外框），场景本身不反色。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import { ArrowLeft, ChevronsLeft, ChevronsRight, Pencil, Plus, Trash2 } from 'lucide-react'
-import { pendingApprovals, type Employee, type OfficeState, type Task } from '@toolbox/office'
-import { Avatar } from '../../assistant/Avatar'
-import type { Expert } from '../../assistant/types'
+import { isCustomEmployee, pendingApprovals, type Employee, type OfficeState, type Task } from '@toolbox/office'
 import { InboxList, StatsCard, Btn, Tag, credits, stepTone } from './overlays'
 import { STEP_TXT, TASK_TXT, TONE, spendTxt, type Tone } from './format'
 
@@ -40,17 +38,17 @@ export interface RailActions {
   cancelTask(id: string): void
   resumeTask(id: string): void
   dispatch(): void
-  editExpert(draft: Partial<Expert>): void
+  editEmployee(draft: Partial<Employee>): void
 }
 
-export function OfficeRail({ state, employees, open, setOpen, tab, setTab, focus, setFocus, flash, experts, onDeleteExpert, act }: {
+export function OfficeRail({ state, employees, open, setOpen, tab, setTab, focus, setFocus, flash, onDeleteEmployee, act }: {
   state: OfficeState; employees: Employee[]
   open: boolean; setOpen(v: boolean): void
   tab: RailTab; setTab(t: RailTab): void
   focus: string | null; setFocus(id: string | null): void
   /** 要滚动到并闪一下的分区（?open=inbox / 点小黑板等映射过来） */
   flash: { section: RailSection; n: number } | null
-  experts: Expert[] | null; onDeleteExpert(id: string): Promise<void>
+  onDeleteEmployee(id: string): Promise<void>
   act: RailActions
 }) {
   const pend = pendingApprovals(state)
@@ -84,7 +82,7 @@ export function OfficeRail({ state, employees, open, setOpen, tab, setTab, focus
       </div>
       <div ref={body} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-3 pb-4 pt-1">
         {tab === 'team'
-          ? <Team state={state} employees={employees} experts={experts} onDelete={onDeleteExpert} act={act} />
+          ? <Team state={state} employees={employees} onDelete={onDeleteEmployee} act={act} />
           : focused
             ? <Focus task={focused} state={state} employees={employees} onBack={() => setFocus(null)} act={act} />
             : <Overview state={state} employees={employees} flash={flash} setFocus={setFocus} act={act} />}
@@ -211,14 +209,15 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
 
 // ───── 成员：仓仓团队 + 自建角色 ─────
 
-function Team({ state, employees, experts, onDelete, act }: { state: OfficeState; employees: Employee[]; experts: Expert[] | null; onDelete(id: string): Promise<void>; act: RailActions }) {
+function Team({ state, employees, onDelete, act }: { state: OfficeState; employees: Employee[]; onDelete(id: string): Promise<void>; act: RailActions }) {
   const [confirm, setConfirm] = useState<string | null>(null)
-  const custom = (experts ?? []).filter((e) => !e.builtin)
+  const custom = employees.filter(isCustomEmployee)
+  const builtins = employees.filter((e) => !isCustomEmployee(e))
   return (
     <>
-      <Section id="tasks" title="仓仓团队" extra={`${employees.length} 位`}>
+      <Section id="tasks" title="仓仓团队" extra={`${builtins.length} 位`}>
         <div className="space-y-1" data-testid="team-list">
-          {employees.map((e) => {
+          {builtins.map((e) => {
             const es = state.employees[e.id]
             const wait = pendingApprovals(state).some((a) => a.employeeId === e.id)
             const tone: Tone = wait ? 'wait' : es?.status === 'working' || es?.status === 'handoff' ? 'work' : es?.status === 'celebrate' ? 'done' : 'idle'
@@ -235,17 +234,17 @@ function Team({ state, employees, experts, onDelete, act }: { state: OfficeState
           })}
         </div>
       </Section>
-      <Section id="inbox" title="自建角色" extra={<button onClick={() => act.editExpert({})} className="inline-flex items-center gap-0.5 hover:text-[var(--ink)]" data-testid="expert-new"><Plus size={12} />新角色</button>}>
-        {experts === null ? <p className="text-[12px] text-[var(--ink-4)]">读取中…</p> : !custom.length ? (
-          <p className="text-[12px] text-[var(--ink-4)]">还没有自建角色。新建一个，在对话里 @ 它就能干活。</p>
+      <Section id="inbox" title="自建员工" extra={<button onClick={() => act.editEmployee({})} className="inline-flex items-center gap-0.5 hover:text-[var(--ink)]" data-testid="employee-new"><Plus size={12} />新员工</button>}>
+        {!custom.length ? (
+          <p className="text-[12px] text-[var(--ink-4)]">还没有自建员工。新建一个，在对话里 @ 它就能干活。</p>
         ) : (
-          <div className="space-y-1" data-testid="custom-experts">
+          <div className="space-y-1" data-testid="custom-employees">
             {custom.map((x) => (
-              <div key={x.id} data-testid="custom-expert" className="group flex items-center gap-2.5 rounded-[12px] bg-[var(--bg-card)] px-2.5 py-2 shadow-[var(--shadow-item)]">
-                {x.avatar ? <Avatar expert={x} size={28} /> : <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--bg-hover)] text-[11px] font-medium text-[var(--ink-2)]">{x.name.slice(0, 1)}</span>}
+              <div key={x.id} data-testid="custom-employee" className="group flex items-center gap-2.5 rounded-[12px] bg-[var(--bg-card)] px-2.5 py-2 shadow-[var(--shadow-item)]">
+                <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-medium text-white" style={{ background: x.color }}>{x.name.slice(0, 1)}</span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[12.5px] font-medium text-[var(--ink)]">{x.name}</span>
-                  <span className="block truncate text-[11px] text-[var(--ink-3)]">{x.role || '自建角色'}</span>
+                  <span className="block truncate text-[11px] text-[var(--ink-3)]">{x.role}</span>
                 </span>
                 {confirm === x.id ? (
                   <span className="flex shrink-0 gap-1">
@@ -254,7 +253,7 @@ function Team({ state, employees, experts, onDelete, act }: { state: OfficeState
                   </span>
                 ) : (
                   <span className="flex shrink-0 gap-0.5">
-                    <button title="编辑" aria-label={`编辑${x.name}`} onClick={() => act.editExpert(x)} className="grid h-6 w-6 place-items-center rounded-[8px] text-[var(--ink-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"><Pencil size={12} /></button>
+                    <button title="编辑" aria-label={`编辑${x.name}`} onClick={() => act.editEmployee(x)} className="grid h-6 w-6 place-items-center rounded-[8px] text-[var(--ink-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"><Pencil size={12} /></button>
                     <button title="删除" aria-label={`删除${x.name}`} onClick={() => setConfirm(x.id)} className="grid h-6 w-6 place-items-center rounded-[8px] text-[var(--ink-3)] hover:bg-[var(--bg-hover)] hover:text-[var(--ink)]"><Trash2 size={12} /></button>
                   </span>
                 )}
@@ -262,7 +261,7 @@ function Team({ state, employees, experts, onDelete, act }: { state: OfficeState
             ))}
           </div>
         )}
-        <p className="mt-2 text-[11px] leading-relaxed text-[var(--ink-4)]">自建角色在对话里 @ 点名使用；办公室里的工位仍由上面 7 位仓仓负责。</p>
+        <p className="mt-2 text-[11px] leading-relaxed text-[var(--ink-4)]">自建员工会按顺序获得工位，保存后立刻可在对话里 @ 点名并派工。</p>
       </Section>
     </>
   )

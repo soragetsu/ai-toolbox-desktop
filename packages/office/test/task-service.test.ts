@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
+import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, sanitizeEmployee, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
 import { FileTaskStore } from '../src/node'
 
 class MemStore implements TaskStore {
@@ -175,6 +175,21 @@ test('assignTo 校验员工存在，不创建无效任务', async () => {
   const { svc } = setup(async () => ({ text: 'ok' }))
   await assert.rejects(svc.createTask({ goal: 'x', assignTo: 'nobody' }), /没有这位员工/)
   assert.deepEqual(await svc.listTasks(), [])
+})
+
+test('删除自建员工不影响已创建任务的报价与执行', async () => {
+  const { svc, events, prompts } = setup(async () => ({ text: '复核完成' }))
+  const custom = sanitizeEmployee({ id: 'cust-check1', name: '复核员', role: '核查', duty: '核查事实', tools: [] }, EMPLOYEES)
+  svc.updateEmployees([...EMPLOYEES, custom])
+  const t = await svc.createTask({ goal: '核查资料', assignTo: custom.id })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  svc.updateEmployees(EMPLOYEES)
+  assert.equal((await svc.employees()).some((e) => e.id === custom.id), false)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'done')
+  assert.ok(events.some((e) => e.type === 'employees.changed'))
+  assert.ok(prompts.some((p) => p.sessionId === custom.sessionId))
 })
 
 test('报价拒绝 = 任务取消，没有员工开工', async () => {

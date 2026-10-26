@@ -151,6 +151,8 @@ export interface Employee {
   id: string
   name: string
   role: string
+  /** 自建员工的职责原文；内置员工也保留该字段用于统一编辑模型 */
+  duty?: string
   /** 复用的专家团专家 id（packages/agent experts.ts，如 butler → guan）；新员工没有 */
   expertId?: string
   /** 固定会话 id：office-<id> */
@@ -308,6 +310,8 @@ interface Ev<T extends string> {
 }
 
 export type OfficeEvent =
+  /** 自建员工保存 / 删除后的活动注册表 */
+  | (Ev<'employees.changed'> & { employees: Employee[] })
   /** 下达任务（task 为 draft） */
   | (Ev<'task.created'> & { task: Task })
   /** 经理拆解完成，写入步骤 */
@@ -404,9 +408,17 @@ export interface PlanInput {
   steps: PlanStepInput[]
 }
 
+export interface OfficeTool {
+  name: string
+  description: string
+}
+
 /** 渲染进程 window.toolbox.office 的形状（P1-2 在 preload 暴露、lib/mock.ts 用假脚本实现；P1-3 只用它） */
 export interface OfficeApi {
   employees(): Promise<Employee[]>
+  tools(): Promise<OfficeTool[]>
+  saveEmployee(input: unknown): Promise<Employee>
+  deleteEmployee(id: string): Promise<Employee[]>
   listTasks(): Promise<Task[]>
   createTask(req: CreateTaskRequest): Promise<Task>
   /** 报价确认 = resolveApproval(报价审批 id, approve / reject) 的快捷方式 */

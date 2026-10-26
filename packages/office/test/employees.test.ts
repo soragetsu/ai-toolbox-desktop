@@ -1,0 +1,56 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { CUSTOM_EMPLOYEE_PREFIX, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, isCustomEmployee, mergeEmployees, newCustomEmployeeId, sanitizeEmployee, visibleEmployees } from '../src/employees'
+
+const custom = (id = 'cust-copy01') => ({
+  id, name: '复核员', role: '事实核查', duty: '检查事实与引用，不编造数据。', color: EMPLOYEE_COLORS[2], prop: 'glasses', tools: ['web.search', 'not.registered'], pro: true,
+})
+
+test('mergeEmployees 合并并校验自建员工，过滤未知工具并动态分配 desk', () => {
+  const list = mergeEmployees([custom()], [], ['web.search'])
+  assert.equal(list.length, 8)
+  const e = list[7]
+  assert.ok(isCustomEmployee(e))
+  assert.deepEqual(e.tools, ['web.search'])
+  assert.equal(e.desk, 7)
+  assert.equal(e.sessionId, 'office-cust-copy01')
+  assert.match(e.persona, /复核员/)
+  assert.match(e.persona, /检查事实与引用/)
+  assert.equal(e.prop, EMPLOYEE_PROPS[2])
+  assert.equal(e.pro, true)
+  assert.equal(visibleEmployees(list, true).some((x) => x.id === e.id), false)
+  assert.equal(visibleEmployees(list, false).length, 8)
+})
+
+test('mergeEmployees 保护内置 id、重复 id 和重名，坏数据不影响其他员工', () => {
+  const list = mergeEmployees([
+    { ...custom(), id: 'butler' },
+    { ...custom(), id: 'cust-same01' },
+    { ...custom(), id: 'cust-same01', name: '另一个' },
+    { ...custom(), id: 'cust-name01', name: '管家' },
+    { ...custom(), id: 'cust-bad01', duty: '' },
+    { ...custom(), id: 'cust-good1', name: '另一位' },
+  ])
+  assert.equal(list.filter((e) => e.id === 'cust-same01').length, 1)
+  assert.equal(list.some((e) => e.id === 'cust-good1'), true)
+  assert.equal(list.some((e) => e.id === 'cust-name01'), false)
+  assert.equal(list.some((e) => e.id === 'cust-bad01'), false)
+  assert.equal(list.filter((e) => e.id === 'butler').length, 1)
+})
+
+test('mergeEmployees 限制自建数量，专家偏好机制保持不变', () => {
+  const many = Array.from({ length: EMPLOYEE_LIMITS.count + 5 }, (_, i) => ({ ...custom(`cust-x${String(i).padStart(4, '0')}`), name: `员工${i}` }))
+  const list = mergeEmployees(many, [{ id: 'guan', prompt: '偏好简短回答' }])
+  assert.equal(list.length, 7 + EMPLOYEE_LIMITS.count)
+  assert.match(list[0].persona, /偏好简短回答/)
+  assert.ok(list.every((e, i) => e.desk === i))
+})
+
+test('sanitizeEmployee 自动生成安全 id，并限制配饰和色板', () => {
+  const e = sanitizeEmployee({ ...custom(), id: '../../bad', color: 'red', prop: 'crown' }, [], ['web.search'])
+  assert.ok(e.id.startsWith(CUSTOM_EMPLOYEE_PREFIX))
+  assert.match(e.id, /^cust-[a-z0-9]{4,16}$/)
+  assert.equal(e.color, EMPLOYEE_COLORS[0])
+  assert.equal(e.prop, 'bowtie')
+  assert.notEqual(newCustomEmployeeId(), newCustomEmployeeId())
+})

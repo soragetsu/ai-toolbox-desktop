@@ -6,6 +6,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { iso } from './iso'
 import { StudioRenderer, type DropHint, type DropZone } from './render'
 import { studioNav } from './nav'
+import { syncDesks } from './layout'
 import { hourOf, lightAt, type TimeMode } from './lighting'
 import { whenSprites } from './sprites'
 import type { OfficeStore } from '../shared/useOffice'
@@ -52,6 +53,8 @@ export const StudioScene = forwardRef<SceneHandle, Props>(function StudioScene({
     focus: (gx, gy, z) => rend.current?.focus(gx, gy, z),
     focusActor: (id) => { const a = store.director.actors.get(id); if (a && rend.current) rend.current.focus(a.x, a.y) },
   }), [store])
+
+  useEffect(() => { syncDesks(store.employees) }, [store, store.employees])
 
   useEffect(() => {
     const cv = canvas.current!

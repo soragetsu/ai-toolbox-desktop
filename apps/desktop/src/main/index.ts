@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
+import { isCustomEmployee, mergeEmployees } from '@toolbox/office'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
@@ -133,7 +134,7 @@ async function initCore() {
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
   // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）
-  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf()) }) : undefined
+  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']) }) : undefined
   core = dsh
     ? new AgentCore(
         dsh,
@@ -154,9 +155,11 @@ async function initCore() {
     userData: app.getPath('userData'),
     tools: () => core.tools,
     experts: teamOf,
+    customEmployees: () => userSettings['office.customEmployees'],
+    updateCustomEmployees: (custom) => updateSettings({ 'office.customEmployees': custom }),
     llm: () => llmTarget(llmHost, 'assistant'),
     dsh,
-    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom() && !mergeEmployees(userSettings['office.customEmployees'], teamOf()).some(isCustomEmployee),
   })
 }
 

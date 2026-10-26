@@ -4,7 +4,7 @@
  * 预览参数：?open=board|chalk|inbox|dispatch|brief|approval|ops:<id>（chalk / inbox 映射到栏内分区）、?tab=team、?task=<id>|active、?rail=open|closed。
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { activeTask, pendingApprovals, type ApprovalDecision, type Step } from '@toolbox/office'
+import { activeTask, pendingApprovals, type ApprovalDecision, type Employee, type Step } from '@toolbox/office'
 import { StudioScene, type SceneHandle } from './studio/StudioScene'
 import type { DropHint, DropZone } from './studio/render'
 import type { TimeMode } from './studio/lighting'
@@ -12,8 +12,7 @@ import { useOffice, usePrefersReduced } from './shared/useOffice'
 import { Anchored, ApprovalCard, AssignCard, BriefCard, DispatchCard, OperationWindow, OutputPreview, TaskBoard } from './shared/overlays'
 import { ControlBar, SHADOW_CARD } from './shared/ControlBar'
 import { OfficeRail, type RailActions, type RailSection, type RailTab } from './shared/OfficeRail'
-import { ExpertEditor } from '../assistant/ExpertEditor'
-import type { Expert } from '../assistant/types'
+import { EmployeeEditor } from './EmployeeEditor'
 import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 
@@ -49,8 +48,7 @@ function Office() {
   const [tab, setTab] = useState<RailTab>(q.get('tab') === 'team' ? 'team' : 'overview')
   const [focus, setFocus] = useState<string | null>(null)
   const [flash, setFlash] = useState<{ section: RailSection; n: number } | null>(null)
-  const [experts, setExperts] = useState<Expert[] | null>(null)
-  const [editing, setEditing] = useState<Partial<Expert> | null>(null)
+  const [editing, setEditing] = useState<Partial<Employee> | null>(null)
   const employees = store.employees
   const task = activeTask(state)
   const src = store.src
@@ -61,8 +59,6 @@ function Office() {
     const f = () => { const w = wide(); if (w !== was) { was = w; setRailOpen(w) } }
     addEventListener('resize', f); return () => removeEventListener('resize', f)
   }, [])
-  const reloadExperts = useCallback(() => { window.toolbox?.agent?.experts().then(setExperts).catch(() => setExperts([])) }, [])
-  useEffect(() => { if (tab === 'team' && experts === null) reloadExperts() }, [tab, experts, reloadExperts])
   /** 原「今日明细」「老板收件箱」浮层改成栏内常驻：展开栏、切到概览、滚到对应分区闪一下 */
   const reveal = useCallback((section: RailSection) => { setRailOpen(true); setTab('overview'); setFocus(null); setFlash((f) => ({ section, n: (f?.n ?? 0) + 1 })) }, [])
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3200); return () => clearTimeout(t) }, [toast])
@@ -228,10 +224,10 @@ function Office() {
     cancelTask: (id) => { src.cancelTask(id).catch(err) },
     resumeTask: (id) => { src.resumeTask(id).catch(err) },
     dispatch: () => setOpen({ kind: 'dispatch' }),
-    editExpert: (d) => setEditing(d),
+    editEmployee: (d) => setEditing(d),
   }
-  const deleteExpert = async (id: string) => {
-    try { const list = await window.toolbox.agent.deleteExpert(id); setExperts(list); setToast('已删除角色') } catch (e) { err(e) }
+  const deleteEmployee = async (id: string) => {
+    try { await window.toolbox.office.deleteEmployee(id); setToast('已删除员工') } catch (e) { err(e) }
   }
 
   // 审批卡打开时，那只仓仓的气泡收起（保持递纸姿势，卡片替它说话）
@@ -250,10 +246,10 @@ function Office() {
         </div>
       </div>
       <OfficeRail state={state} employees={employees} open={railOpen} setOpen={setRailOpen} tab={tab} setTab={setTab} focus={focus} setFocus={setFocus} flash={flash}
-        experts={experts} onDeleteExpert={deleteExpert} act={act} />
+        onDeleteEmployee={deleteEmployee} act={act} />
       {editing && (
-        <ExpertEditor key={editing.id ?? 'new'} draft={editing} onCancel={() => setEditing(null)}
-          onSaved={(e) => { setEditing(null); setToast(`已保存「${e.name}」`); reloadExperts() }} />
+        <EmployeeEditor key={editing.id ?? 'new'} draft={editing} onCancel={() => setEditing(null)}
+          onSaved={(e) => { setEditing(null); setToast(`已保存「${e.name}」`) }} />
       )}
     </div>
   )
