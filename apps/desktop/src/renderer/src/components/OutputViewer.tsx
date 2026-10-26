@@ -63,7 +63,8 @@ export function ReportButton({ outputs, className }: { outputs: OutputRef[]; cla
 const KIND_TXT: Record<OutputPreviewKind, string> = { json: 'JSON', markdown: 'Markdown', text: '文本', image: '图片', video: '视频', other: '文件' }
 const LONG = 400
 
-export function OutputViewer({ output, onClose }: { output: OutputRef | null; onClose(): void }) {  const kind = output ? outputPreviewKind(output) : null
+export function OutputViewer({ output, onClose }: { output: OutputRef | null; onClose(): void }) {
+  const kind = output ? outputPreviewKind(output) : null
   const [text, setText] = useState<string | null>(null)
   const [truncated, setTruncated] = useState(false)
   const [error, setError] = useState('')
