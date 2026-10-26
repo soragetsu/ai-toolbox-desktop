@@ -61,6 +61,7 @@
 | `feat/clone-read` | 爆款复刻 C2 L1 多轮读解 + 拆片报告 + `clone.vision` 模型板块（docs/clone/C1-C2-BRIEF.md §4）：`plugins/clone`（新，`clone.read`、格式库、报告渲染）、`packages/plugin-sdk` 的 `LlmCallRequest` 图片块、`packages/agent/src/llm` 的 `clone.vision` 板块与各适配器图片块（只追加）、`server/src/billing.ts` 带图估算与 `/v1/llm/chat` 请求体上限 / 读图每日上限、`main/llm.ts` / `main/settings.ts` / `main/index.ts` 追加、`components/ModelSettings.tsx` 提示、`lib/mock.ts`、`packages/office` 的 director 与 `TOOL_LABELS` 追加 | 已合并（#72），待用户实测 |
 | `feat/clone-template` | 爆款复刻 C3 L2 模板（CLONE-PLAN §4.3、SPEC Q2 / Q3）：`plugins/clone`（`clone.template`、槽位 / 词锚 / 解析规则、格式库补默认槽位）、`packages/office` 的 director 与 `TOOL_LABELS` 追加、`lib/mock.ts` 追加 | 已合并（#73），规则 3–5 自定待用户实测 |
 | `feat/render-kit` | 爆款复刻 C4 L4 合成 · HTML 动画层（CLONE-PLAN §4.5、T7 / T8，SPEC Q4 / Q5 / Q6 / Q12）：`plugins/render-kit`（新，`render.layer`、6 个组件、确定性逐帧截图、分片并发、透明层编码与 overlay）、`main/index.ts` 一行 import 与离屏渲染宿主注入（追加）、`packages/office` 的剪辑师工具与 `TOOL_LABELS` 追加、`lib/mock.ts` 追加 | 已合并（#74），并发预算 / 中间文件保留 / clone 标点待用户定 |
+| `feat/clone-build` | 爆款复刻 C5 L3 再生 + 出片：`plugins/clone` 的 `clone.script` / `clone.voice` / `clone.assets` / `clone.build`（逐槽改写、TTS 词级目标时间线、主图两层依赖缓存、FFmpeg + 动画层 overlay、构建记录）、`plugins/editor` TTS 字级可选字段、`server/src/clone-speech.ts` 独立中转、`packages/office` 三个员工与报价路由、`lib/mock.ts` 追加 | 已完成，待开 PR；待用户实测真实模型 / 语音 / 素材生成 |
 | `feat/library-outputs` | 素材库聚合成片：`plugins/image/src/assets.ts` 扫描 exports / render 与来源标记、`AssetLibrary.tsx` 来源筛选、`OutputStrip.tsx` 视频产出定位、preload 类型与 `lib/mock.ts` 同步 | 已完成，待开 PR |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
