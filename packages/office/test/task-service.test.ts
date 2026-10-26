@@ -394,7 +394,7 @@ test('同一工具连续 3 次失败且输入没变 → 立即结束该步、不
       for (let k = 0; k < 3; k++) {
         // 只是键顺序不同：归一后仍算同一输入
         svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.voice', input: k % 2 ? { project: 'p', taskId: 't1' } : { taskId: 't1', project: 'p' } })
-        svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: '克隆配音失败：模板不能用：标记 m1 的槽位「」不存在', error: true })
+        svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: '克隆配音失败：模板不能用：标记 m1 的槽位「」不存在（未调用付费接口）', error: true })
       }
       return { text: '我再检查一下' }
     }
@@ -428,7 +428,7 @@ test('同一工具失败但输入有变化 → 不触发刹车，按原策略重
       if (writerCalls === 1) {
         for (const [i, input] of [{ taskId: 't1' }, { taskId: 't2' }, { taskId: 't3' }].entries()) {
           svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.voice', input })
-          svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: `参数 ${i} 失败`, error: true })
+          svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: `参数 ${i} 失败（未调用付费接口）`, error: true })
         }
         return { text: '我先试了三种参数' }
       }
@@ -472,4 +472,97 @@ test('工具只失败一次、之后模型直接收尾 → 步骤仍失败（不
   assert.match(f.steps[0].error!, /^工具失败：clone\.build：base 失败/)
   assert.match(f.reason!, /第 1 步失败：工具失败/)
   assert.equal(events.filter((e) => e.type === 'step.retry').length, 2, '按既有策略重试 2 次')
+})
+
+// ── 付费工具失败不自动重试（SPEC Q13）：上面两条 clone.voice 用例的失败带「未调用付费接口」（输入校验没过、没扣费），仍按 #83 的 3 次刹车处理 ──
+
+test('付费工具失败（没有未扣费标记）→ 立即停止该步、不重试、不让 agent 再提交，错误说明可能已扣费', async () => {
+  let svcRef!: TaskService
+  let painterCalls = 0
+  const { svc, events, ended, prompts } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter') {
+      painterCalls++
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.assets', input: { project: 'p' } })
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.assets', output: 'main/main 生成失败：云端错误 502: bad gateway', error: true })
+      return { text: '生成失败了，我再试一次' }
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  const f = svc.getTask(t.id)!
+  assert.equal(f.status, 'failed')
+  assert.equal(f.steps[1].status, 'failed')
+  assert.match(f.steps[1].error!, /付费工具 复刻素材（clone\.assets）失败，可能已产生费用/)
+  assert.match(f.steps[1].error!, /不自动重试/)
+  assert.match(f.steps[1].error!, /云端错误 502/)
+  assert.equal(painterCalls, 1, '整步不自动重试')
+  assert.equal(events.filter((e) => e.type === 'step.retry' && e.stepId === 's2').length, 0)
+  assert.ok(events.some((e) => e.type === 'step.failed' && e.stepId === 's2' && e.willRetry === false))
+  assert.ok(ended.includes('office-painter'), '第一次付费失败就结束会话')
+  assert.equal(prompts.filter((p) => p.sessionId === 'office-painter').length, 1)
+  assert.equal(svc.isPaidTool('clone.assets'), true)
+  assert.equal(svc.isPaidTool('clone.build'), false)
+})
+
+test('付费工具失败后「同类都批准」失效：继续时重新提交要老板再批一次', async () => {
+  let svcRef!: TaskService
+  let fail = true
+  const { svc } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter') {
+      const r = await svcRef.gate.check({ tool: { name: 'clone.assets', requiresApproval: true }, input: {}, sessionId: req.sessionId, callId: 'c1', route: 'cloud' })
+      if (!r.ok) throw new Error(r.error)
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.assets', input: {} })
+      svcRef.onAgentEvent(req.sessionId, fail
+        ? { type: 'tool_result', name: 'clone.assets', output: '轮询超时', error: true }
+        : { type: 'tool_result', name: 'clone.assets', output: { ok: 1 } })
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await until(() => svc.gate.pending(t.id).some((a) => a.tool === 'clone.assets'))
+  await svc.resolveApproval(svc.gate.pending(t.id)[0].id, 'approve_same_kind')
+  await svc.settled(t.id)
+  assert.equal(svc.getTask(t.id)!.status, 'failed')
+  assert.equal(svc.gate.approvalTools.has('clone.assets'), true)
+
+  fail = false
+  await svc.resumeTask(t.id)
+  // 之前点过「同类都批准」，但失败后不能自动放行重提：必须再出一张待批卡
+  await until(() => svc.gate.pending(t.id).some((a) => a.tool === 'clone.assets'))
+  await svc.resolveApproval(svc.gate.pending(t.id)[0].id, 'approve')
+  await svc.settled(t.id)
+  assert.equal(svc.getTask(t.id)!.status, 'done')
+})
+
+test('非付费工具失败仍按原策略整步重试（付费判定不影响本机工具）', async () => {
+  let svcRef!: TaskService
+  let editorCalls = 0
+  const { svc } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'editor') {
+      editorCalls++
+      if (editorCalls === 1) {
+        svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.build', input: {} })
+        svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.build', output: 'FFmpeg 失败', error: true })
+        return { text: '失败了' }
+      }
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+  assert.equal(svc.getTask(t.id)!.status, 'done')
+  assert.equal(editorCalls, 2)
 })

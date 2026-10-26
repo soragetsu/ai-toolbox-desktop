@@ -46,6 +46,8 @@ export class ApprovalGate {
   private sameKind = new Map<string, Set<string>>()
   private listeners = new Set<Listener>()
   private seq = 0
+  /** 见过需要审批的工具名（付费 / 对外发送）：TaskService 据此判断失败后能不能自动重试 */
+  readonly approvalTools = new Set<string>()
 
   constructor(private opts: ApprovalGateOptions = {}) {}
 
@@ -68,6 +70,7 @@ export class ApprovalGate {
   /** opts.signal 中止时撤掉这条待批项（按拒绝处理） */
   async check(req: ApprovalCheck, opts: { signal?: AbortSignal } = {}): Promise<ApprovalResult> {
     if (!needsApproval(req.tool, req.input)) return { ok: true }
+    this.approvalTools.add(req.tool.name)
     // 不属于办公室员工会话（如专家团聊天）：沿用现有行为，不拦
     const ctx = req.sessionId ? this.opts.lookup?.(req.sessionId) : undefined
     if (!ctx) return { ok: true }
@@ -127,6 +130,11 @@ export class ApprovalGate {
 
   pending(taskId?: string): ApprovalRequest[] {
     return [...this.pendingMap.values()].map((p) => p.req).filter((r) => !taskId || r.taskId === taskId)
+  }
+
+  /** 付费工具失败后撤掉它的「同类都批准」：重新提交必须老板再点一次（不自动重提） */
+  revokeSameKind(taskId: string, cls: string) {
+    this.sameKind.get(taskId)?.delete(cls)
   }
 
   /** 任务结束 / 取消：拒绝该任务所有待批项，清掉「同类都批准」 */
