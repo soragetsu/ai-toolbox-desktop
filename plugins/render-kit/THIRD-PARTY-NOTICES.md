@@ -1,0 +1,41 @@
+# 第三方声明
+
+## adu-motion-video
+
+- 项目：adu-motion-video
+- 来源：https://github.com/adunext/adu-motion-video （改编所依据的提交 4a52ae2cff542cfb0bfcf6e93e5120c55d0110cf）
+- 版权持有人：阿杜Next（Copyright (c) 2026 阿杜Next）
+- 许可：MIT
+
+改编范围（仅代码思路与动效数学，未复制任何视频、GIF、封面、肖像、声音等媒体素材，也未复制其字体）：
+
+- `src/easing.ts`：缓动（五次平滑、五次缓出、指数缓出、回弹、弹簧、衰减落定）、可见度包络、三次贝塞尔、描边生长，改写自各模板包 `motion.js` / `lib.js` 的动效函数，用 TypeScript 重写，改为帧号驱动的纯函数；描边生长改用 `pathLength` 归一化。
+- `src/components/steps.ts`：改写自 vibrant-color-performance「四步骤 → 完成确认」的演出思路。
+- `src/components/breakdown.ts`：改写自 stage-performance「概念 → 分解 → 收拢」的演出思路。
+- `src/page.ts` 的图片解码等待与重试一次：参考其 `scripts/render_project.mjs` 的图片解码防护。
+
+以下为该项目的许可全文：
+
+```
+MIT License
+
+Copyright (c) 2026 阿杜Next
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

@@ -12,7 +12,7 @@ import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from 
 export const RENDER_KIT_VERSION = '0.1.0'
 
 /** 叠放次序（大的在上） */
-const Z: Record<ComponentId, number> = { progress: 10, ranking: 20, sticker: 30, headline: 40, captions: 50, transition: 60 }
+const Z: Record<ComponentId, number> = { progress: 10, ranking: 20, steps: 22, breakdown: 24, sticker: 30, headline: 40, captions: 50, transition: 60 }
 
 /** 模板组件名 → render-kit 组件；其余（broll / music / person / sfx …）不属于动画层 */
 export const TEMPLATE_COMPONENT: Record<string, ComponentId | undefined> = {

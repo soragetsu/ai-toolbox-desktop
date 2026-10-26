@@ -22,7 +22,7 @@ export interface FrameCtx {
   endFrame: number
 }
 
-export type ComponentId = 'captions' | 'headline' | 'ranking' | 'sticker' | 'progress' | 'transition'
+export type ComponentId = 'captions' | 'headline' | 'ranking' | 'sticker' | 'progress' | 'transition' | 'steps' | 'breakdown'
 
 /** 参数表（给导演 / 审阅页 / 工具说明看）：每项一句说明 + 默认值 */
 export type ParamDoc = Record<string, { desc: string; enum?: readonly string[] }>
