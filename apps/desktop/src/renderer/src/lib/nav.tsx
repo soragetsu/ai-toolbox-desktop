@@ -2,8 +2,13 @@ import { createContext, useContext } from 'react'
 import type { PageId } from '../components/Sidebar'
 
 /** 页面内跳转（例如工作台卡片上的「去生图」）；query 附在 hash 上（#/video?image=…），由目标页读取一次 */
-export type Nav = { page: PageId; go: (p: PageId, query?: string) => void }
-export const NavCtx = createContext<Nav>({ page: 'home', go: () => {} })
+export type Nav = {
+  page: PageId
+  go: (p: PageId, query?: string) => void
+  /** 工具页「交给仓仓」：把草稿带进新对话 */
+  handoff: (text: string) => void
+}
+export const NavCtx = createContext<Nav>({ page: 'home', go: () => {}, handoff: () => {} })
 export const useNav = () => useContext(NavCtx)
 
 /** 读取并移除 hash 上的一次性参数（#/video?image=… → #/video） */

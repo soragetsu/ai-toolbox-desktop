@@ -29,7 +29,7 @@ const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> 
   office: OfficePage,
 }
 /** 需要铺满一屏的页面（内部自行处理滚动） */
-const FILL: Partial<Record<PageId, true>> = { home: true, chat: true, image: true, office: true }
+const FILL: Partial<Record<PageId, true>> = { home: true, chat: true, image: true, video: true, editor: true, service: true, leads: true, office: true }
 const PAGE_IDS: PageId[] = ['home', 'chat', 'image', 'video', 'editor', 'service', 'leads', 'settings', 'office']
 
 /** 页面路由同步到 location.hash（#/image），便于刷新保持页面、截图时直达指定页面 */
@@ -109,7 +109,7 @@ function Shell() {
   const openChat = (id?: string) => { if (id) switchTo(id); go('chat') }
   const Page = page === 'home' || page === 'chat' ? null : PAGES[page]
   return (
-    <NavCtx.Provider value={{ page, go }}>
+    <NavCtx.Provider value={{ page, go, handoff: (text) => { reset(); setDraft({ text, files: [] }); go('chat') } }}>
       <motion.div className="glass-win relative z-[1] flex h-full" initial={false}>
         <Sidebar current={page} onChange={go} busy={anyBusy} recentChats={recentChats} activeChat={page === 'chat' ? active.id : undefined} onChat={openChat} />
         <div className="flex min-w-0 flex-1 flex-col">

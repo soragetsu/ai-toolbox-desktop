@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { Wand2, ChevronDown, Dices, Lock, Unlock, RefreshCw, ImageOff, Cpu, Cloud, Loader2, ImagePlus, X } from 'lucide-react'
 import clsx from 'clsx'
-import { Button, Card, Chip, EmptyState, IconButton, Label, ProgressRing, Segmented, Stagger, inputCls } from '../components/ui'
+import { Button, Chip, Disclosure, EmptyState, IconButton, Label, ProgressRing, Segmented, inputCls } from '../components/ui'
+import { ParamPanel, ResultPane, ToolPage } from '../components/ui/ToolPage'
+import { imageHandoff } from '../lib/handoff'
 import { rowIn, stagger } from '../lib/motion'
 import { AssetPreview, type PreviewItem } from '../components/AssetPreview'
 import { AssetCell, AssetFilterTabs, AssetGrid, countLabel, filterAssets, useAssetFilter, useAssetLibrary } from '../components/AssetLibrary'
@@ -43,6 +45,7 @@ export function ImagePage() {
   const [ratio, setRatio] = useState<Ratio>('1:1')
   const [count, setCount] = useState(2)
   const [negOpen, setNegOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
   const [negative, setNegative] = useState(DEFAULT_NEGATIVE)
   const [seed, setSeed] = useState<number>(randomSeed)
   const [seedLocked, setSeedLocked] = useState(false)
@@ -135,20 +138,19 @@ export function ImagePage() {
   const cols = (n: number) => (n <= 1 ? 1 : n <= 4 ? 2 : 4)
 
   return (
-    <Stagger className="grid h-full min-h-0 grid-cols-[340px_minmax(0,1fr)] gap-4">
-      {/* 左：参数卡 */}
-      <Card hover={false} pad={false} className="flex min-h-0 flex-col">
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-[22px] pb-3">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h1 className="text-[20px] font-bold tracking-[-0.02em]">AI 生图</h1>
-              {settings && <Chip tone="accent" round><ModeIcon size={11} />{modeLabel}</Chip>}
-            </div>
-            <p className="mt-1 text-xs text-sub">
-              {grsai ? 'Nano Banana / GPT Image 云端出图，无需显卡' : 'ComfyUI 工作流（高级模式，可在设置中切回 grsai）'}，Ctrl / ⌘ + Enter 快速生成
-            </p>
-          </div>
-
+    <>
+    <ToolPage title="AI 生图" handoff={imageHandoff({ prompt, ratio: r.l, count, ref: !!refImage })}
+      desc={<>{grsai ? 'Nano Banana / GPT Image 云端出图，无需显卡' : 'ComfyUI 工作流（高级模式，可在设置中切回 grsai）'}，Ctrl / ⌘ + Enter 快速生成</>}
+      badge={settings && <span className="flex items-center gap-1.5"><ModeIcon size={13} strokeWidth={1.6} />{modeLabel}</span>}
+      left={
+      <ParamPanel footer={<>
+          {grsai && <GrsaiHint s={grsaiSettings} />}
+          {err && <p className="line-clamp-3 select-text text-xs text-danger">{err}</p>}
+          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
+            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
+            {busy ? `生成中 ${Math.round(progress.value * 100)}%` : <>生成 {count} 张<span className="font-normal opacity-60">· {costLabel}</span></>}
+          </Button>
+      </>}>
           <div>
             <Label>画面描述</Label>
             <div className="relative">
@@ -169,22 +171,6 @@ export function ImagePage() {
               ))}
             </div>
           </div>
-
-          {grsai && (
-            <div>
-              <Label>模型</Label>
-              <select className={inputCls} value={model} onChange={(e) => setModel(e.target.value)}>
-                {GRSAI_IMAGE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
-              </select>
-              <p className="mt-1.5 px-1 text-[11px] leading-4 text-sub">{cur.desc}</p>
-            </div>
-          )}
-          {grsai && cur.sizes.length > 0 && (
-            <div>
-              <Label hint="越高越清晰，耗时更长">分辨率</Label>
-              <Segmented value={cur.sizes.includes(size) ? size : cur.sizes[0]} onChange={setSize} options={cur.sizes.map((x) => ({ value: x, label: x }))} />
-            </div>
-          )}
           {grsai && (
             <div>
               <Label hint={refImage ? '已添加 · 图生图' : '可选 · 图生图 / 改图'}>参考图</Label>
@@ -205,7 +191,6 @@ export function ImagePage() {
               )}
             </div>
           )}
-
           <div>
             <Label hint={grsai ? r.l : `${r.w}×${r.h}`}>比例</Label>
             <Segmented size={RATIOS.length > 4 ? 'sm' : 'md'} value={r.l} onChange={setRatio} options={RATIOS.map((x) => ({ value: x.l, label: x.l }))} />
@@ -214,7 +199,22 @@ export function ImagePage() {
             <Label hint={`${count} 张`}>数量</Label>
             <Segmented value={String(count) as (typeof COUNTS)[number]} onChange={(v) => setCount(+v)} options={COUNTS.map((x) => ({ value: x, label: x }))} />
           </div>
-
+          <Disclosure open={moreOpen} onToggle={() => setMoreOpen((v) => !v)} title="更多参数" extra={<span className="text-faint">{grsai ? '模型 / 分辨率 / 负面提示词' : '种子 / 负面提示词'}</span>} bodyClassName="space-y-5">
+          {grsai && (
+            <div>
+              <Label>模型</Label>
+              <select className={inputCls} value={model} onChange={(e) => setModel(e.target.value)}>
+                {GRSAI_IMAGE_MODELS.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+              </select>
+              <p className="mt-1.5 px-1 text-[11px] leading-4 text-sub">{cur.desc}</p>
+            </div>
+          )}
+          {grsai && cur.sizes.length > 0 && (
+            <div>
+              <Label hint="越高越清晰，耗时更长">分辨率</Label>
+              <Segmented value={cur.sizes.includes(size) ? size : cur.sizes[0]} onChange={setSize} options={cur.sizes.map((x) => ({ value: x, label: x }))} />
+            </div>
+          )}
           {!grsai && <div>
             <Label hint={seedLocked ? '已锁定，可复现结果' : '每次生成后随机'}>种子</Label>
             <div className="flex items-center gap-1.5">
@@ -226,7 +226,6 @@ export function ImagePage() {
               </IconButton>
             </div>
           </div>}
-
           <div className="rounded-2xl bg-fill">
             <button onClick={() => setNegOpen((v) => !v)} className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs text-sub-2 transition hover:text-ink">
               <span>负面提示词 <span className="text-faint">· 不希望出现的内容</span></span>
@@ -242,34 +241,12 @@ export function ImagePage() {
               )}
             </AnimatePresence>
           </div>
-        </div>
-
-        <div className="space-y-2 p-[22px] pt-3">
-          {grsai && <GrsaiHint s={grsaiSettings} />}
-          {err && <p className="line-clamp-3 select-text text-xs text-danger">{err}</p>}
-          <Button size="lg" className="w-full" disabled={!prompt.trim() || busy} onClick={run}>
-            {busy ? <Loader2 size={16} className="animate-spin" /> : <Wand2 size={16} />}
-            {busy ? `生成中 ${Math.round(progress.value * 100)}%` : <>生成 {count} 张<span className="font-normal opacity-60">· {costLabel}</span></>}
-          </Button>
-        </div>
-      </Card>
-
-      {/* 右：舞台 */}
-      <Card hover={false} pad={false} className="flex min-h-0 flex-col p-4">
-        <div className="flex items-center gap-3 px-1.5 pb-3 pt-0.5">
-          <div className="min-w-0">
-            <div className="text-[15px] font-semibold tracking-tight">
-              {view === 'library' ? <>素材库 <span className="font-normal text-sub">{countLabel(shown.length, filter)}</span></>
-                : batch ? <>本次生成 {busy ? done : batch.paths.length}/{batch.n} <span className="font-normal text-sub">· 已用 {elapsed} 秒</span></> : '本次生成'}
-            </div>
-            {view === 'batch' && busy && <div className="mt-0.5 truncate text-[11px] text-sub">{progress.note ?? '生成中'}</div>}
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            {view === 'library' && <><AssetFilterTabs value={filter} onChange={setFilter} /><IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton></>}
-            <Segmented inline value={view} onChange={setView} options={[{ value: 'batch', label: '本次' }, { value: 'library', label: '素材库' }]} />
-          </div>
-        </div>
-
+          </Disclosure>
+      </ParamPanel>}
+      right={
+      <ResultPane tab={view} onTab={setView} tabs={[{ value: 'batch', label: batch ? <>本次 <span className="font-normal text-[var(--ink-3)]">{busy ? done : batch.paths.length}/{batch.n}</span></> : '本次' }, { value: 'library', label: <>素材库 <span className="font-normal text-[var(--ink-3)]">{countLabel(shown.length, filter)}</span></> }]}
+        actions={view === 'library' ? <><AssetFilterTabs value={filter} onChange={setFilter} /><IconButton title="刷新" onClick={refresh}><RefreshCw size={14} /></IconButton></>
+          : batch ? <span className="truncate text-[12px] text-[var(--ink-3)]">{busy ? (progress.note ?? '生成中') + ' · ' : ''}已用 {elapsed} 秒</span> : undefined}>
         <div className="min-h-0 flex-1">
           <AnimatePresence mode="wait" initial={false}>
             {view === 'batch' ? (
@@ -309,9 +286,8 @@ export function ImagePage() {
             )}
           </AnimatePresence>
         </div>
-      </Card>
-
+      </ResultPane>} />
       <AssetPreview items={previewItems} index={preview} onClose={() => setPreview(null)} onIndex={setPreview} onReuse={reuse} onToVideo={toVideo} />
-    </Stagger>
+    </>
   )
 }
