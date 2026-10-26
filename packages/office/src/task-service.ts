@@ -10,6 +10,7 @@ import { CostRouter, addSpend, emptySpend, mergeQuote, toolLabel } from './cost-
 import { EMPLOYEES, MANAGER_ID } from './employees'
 import type { HandoffResult } from './handoff'
 import { MAX_STEPS, continuePrompt, parsePlan, planPrompt, toSteps } from './plan'
+import { alumnusEmployee, dutyError, isOnDuty, type Alumnus } from './roster'
 import { makeBrief } from './state'
 import type {
   ApprovalDecision, ApprovalRequest, CreateTaskRequest, Employee, OfficeEngine, OfficeEvent, OutputKind, OutputRef, Route, Step, StepStatus, Task, TaskFile, TaskStatus, TaskStore,
@@ -21,6 +22,10 @@ export interface TaskServiceOptions {
   gate?: ApprovalGate
   router?: CostRouter
   employees?: Employee[]
+  /** 离职快照：历史任务里的员工找不到时用它显示名字（只读，不能派活） */
+  alumni?: Alumnus[]
+  /** 当前已注册的工具：给了就只把实际可用的工具列给经理（TALENT-MARKET-PLAN §5） */
+  registered?: () => Iterable<string>
   now?: () => number
   newId?: (prefix: string) => string
   /** 每步自动重试次数（不含第一次），默认 2 */
@@ -52,6 +57,7 @@ export const TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
 export const canTransition = (from: TaskStatus, to: TaskStatus) => from === to || TASK_TRANSITIONS[from].includes(to)
 
 const UNFINISHED: TaskStatus[] = ['draft', 'quoted', 'running', 'waiting_approval']
+const OPEN_STEPS: StepStatus[] = ['pending', 'running', 'waiting_approval']
 /** 一个工具失败后没有再成功过（步骤收尾时最后一次工具结果是失败），这一步就不算做完 */
 export const TOOL_FAILURES_BEFORE_FAIL = 1
 /** 同一工具 + 同一输入连续失败到这个次数就停止本步，不再让 agent 空转（如 clone.voice 连试 9 次） */
@@ -119,6 +125,8 @@ export class TaskService {
   private store: TaskStore
   private team: Employee[]
   private retired = new Map<string, Employee>()
+  private alumni = new Map<string, Employee>()
+  private registered?: () => Iterable<string>
   private maxRetries: number
   private maxContinuations: number
   private maxRelays: number
@@ -150,6 +158,8 @@ export class TaskService {
     this.gate = o.gate ?? new ApprovalGate()
     this.router = o.router ?? new CostRouter()
     this.team = o.employees ?? EMPLOYEES
+    this.registered = o.registered
+    this.setAlumni(o.alumni)
     this.maxRetries = o.maxRetries ?? 2
     this.maxContinuations = Math.max(0, o.maxContinuations ?? 2)
     this.maxRelays = Math.max(0, o.maxRelays ?? 3)
@@ -162,11 +172,36 @@ export class TaskService {
   // ── 对外接口（与 OfficeApi 对齐） ──
 
   async employees() { return clone(this.team) }
-  updateEmployees(list: Employee[]) {
-    const active = new Set(list.map((e) => e.id))
-    for (const e of this.team) if (!active.has(e.id)) this.retired.set(e.id, e)
+  /** 当前名单（同步、只读；宿主硬校验用） */
+  currentTeam(): readonly Employee[] { return this.team }
+  /**
+   * 名单变了（招聘 / 停用 / 解雇 / 自建员工增删改）：离开名单或转为休假的员工结束会话（SessionGuard 会拒绝之后的工具调用），
+   * 再发 employees.changed（TALENT-MARKET-PLAN §6.2 的 roster.changed 复用这条事件）。
+   */
+  updateEmployees(list: Employee[], alumni?: Alumnus[]) {
+    const next = new Map(list.map((e) => [e.id, e]))
+    for (const e of this.team) {
+      const n = next.get(e.id)
+      if (!n) this.retired.set(e.id, e)
+      if (!n || ((e.state ?? 'active') !== 'paused' && n.state === 'paused')) {
+        this.introduced.delete(e.sessionId)
+        void this.engine.endSession(e.sessionId).catch(() => {})
+      }
+    }
     this.team = [...list]
+    if (alumni) this.setAlumni(alumni)
     this.emit({ type: 'employees.changed', at: this.now(), employees: clone(this.team) })
+  }
+
+  /** 这位员工手上还有没做完的步骤（停用 / 解雇前检查：有就拒绝，「先完成或取消相关任务」） */
+  openStepsOf(employeeId: string): { taskId: string; stepId: string }[] {
+    const out: { taskId: string; stepId: string }[] = []
+    for (const t of this.tasks.values()) {
+      if (!UNFINISHED.includes(t.status)) continue
+      if (t.assignTo === employeeId && !t.steps.length) out.push({ taskId: t.id, stepId: '' })
+      for (const s of t.steps) if (s.expert === employeeId && OPEN_STEPS.includes(s.status)) out.push({ taskId: t.id, stepId: s.id })
+    }
+    return out
   }
   async listTasks() { return [...this.tasks.values()].sort((a, b) => b.createdAt - a.createdAt).map(clone) }
   getTask(id: string) { const t = this.tasks.get(id); return t ? clone(t) : undefined }
@@ -212,7 +247,7 @@ export class TaskService {
     const goal = String(req.goal ?? '').trim()
     if (!goal) throw new Error('请写下任务内容')
     const assignTo = req.assignTo?.trim()
-    if (assignTo) this.employee(assignTo)
+    if (assignTo) this.dutyEmployee(assignTo)
     const files = normalizeTaskFiles(req.files)
     const workDir = req.workDir?.trim().slice(0, 4096) || undefined
     const now = this.now()
@@ -262,8 +297,10 @@ export class TaskService {
     if (t.status === 'done' || t.status === 'canceled') throw new Error('任务已结束，不能改派')
     const s = t.steps.find((x) => x.id === req.stepId)
     if (!s) throw new Error('步骤不存在')
-    if (s.status !== 'pending') throw new Error('只能改派还没开始的步骤')
-    const to = this.employee(req.employeeId)
+    // 失败的任务：失败 / 取消的步骤也能改派（负责人离职或休假时，改派后点「继续」）
+    const reassignable = s.status === 'pending' || (t.status === 'failed' && (s.status === 'failed' || s.status === 'canceled'))
+    if (!reassignable) throw new Error('只能改派还没开始的步骤')
+    const to = this.dutyEmployee(req.employeeId)
     if (to.id === s.expert) return
     const from = s.expert
     s.expert = to.id
@@ -286,9 +323,11 @@ export class TaskService {
     const s = t.steps.find((x) => x.id === c.stepId)
     if (!s || s.status !== 'running') return { ok: false, error: '只有正在做的步骤可以交接' }
     if (t.status !== 'running' && t.status !== 'waiting_approval') return { ok: false, error: '任务已结束，不能再交接' }
-    const target = this.team.find((e) => e.id === to) ?? this.retired.get(to)
+    const target = this.team.find((e) => e.id === to)
     if (!target) return { ok: false, error: `没有这位同事：${to}` }
     if (target.id === c.employeeId) return { ok: false, error: '不能把工作交给自己' }
+    const off = dutyError(target)
+    if (off) return { ok: false, error: off }
     if ((t.relays ?? 0) >= this.maxRelays) return { ok: false, error: `这个任务已经交接 ${this.maxRelays} 次了，请直接收尾` }
     if (t.steps.length >= MAX_STEPS) return { ok: false, error: `步骤已经 ${MAX_STEPS} 步，不能再加，请直接收尾` }
     const text = reason.trim().slice(0, 200) || `交给${target.name}接着做`
@@ -305,6 +344,14 @@ export class TaskService {
     const t = this.must(taskId)
     if (t.status !== 'failed') throw new Error('只有失败的任务可以继续')
     if (this.runs.has(taskId)) throw new Error('任务还在收尾，请稍后再试')
+    // 负责人已离职 / 休假 / 缺工具：先改派再继续（复用 assignStep）
+    for (const s of t.steps) {
+      if (s.status === 'done' || s.status === 'skipped') continue
+      const e = this.team.find((x) => x.id === s.expert)
+      const off = e ? dutyError(e) : `「${this.employee(s.expert).name}」已离职`
+      if (off) throw new Error(`第 ${t.steps.indexOf(s) + 1} 步「${s.title}」：${off}，请先改派给其他同事`)
+    }
+    if (t.assignTo && !t.steps.length) this.dutyEmployee(t.assignTo)
     for (const s of t.steps) if (s.status === 'failed' || s.status === 'canceled') { s.status = 'pending'; s.error = null; s.retries = 0; s.note = '' }
     t.reason = undefined
     // 老板点「继续」= 再给一份续拆 / 交接预算
@@ -437,7 +484,7 @@ export class TaskService {
     const run = this.runs.get(t.id)!
     const mgr = this.employee(t.owner)
     if (t.assignTo) {
-      const emp = this.employee(t.assignTo)
+      const emp = this.planned(this.dutyEmployee(t.assignTo))
       t.steps = toSteps({ title: t.title, steps: [{ id: 's1', title: t.title, expert: emp.id, tools: emp.tools, brief: '老板点名由你牵头，先把你的这一步做完（不要转交管家重新拆解）。做完后管家会按当前进度接着排后续步骤；如果下一步该哪位同事做，可以直接用 handoff_to 交给 TA。' }] }, (tools) => this.router.stepRoute(tools))
       this.emit({ type: 'task.planned', at: this.now(), taskId: t.id, steps: clone(t.steps) })
       this.emit({ type: 'log', at: this.now(), employeeId: mgr.id, entry: { at: this.now(), kind: 'result', text: `老板点名 ${emp.name}，直接派工并进入报价`, taskId: t.id } })
@@ -452,10 +499,11 @@ export class TaskService {
     for (let attempt = 0; attempt <= this.maxRetries && !calls; attempt++) {
       if (run.canceled) return
       try {
-        const prompt = (attempt ? `上一次的拆解有问题：${lastErr}。请按格式重新输出。\n\n` : '') + planPrompt(t.goal, this.team)
+        const team = this.planTeam()
+        const prompt = (attempt ? `上一次的拆解有问题：${lastErr}。请按格式重新输出。\n\n` : '') + planPrompt(t.goal, team)
         const { text } = await this.engine.prompt({ sessionId: mgr.sessionId, employee: mgr, text: this.withPersona(mgr, prompt), taskId: t.id, signal: run.abort.signal })
         if (run.canceled) return
-        const plan = parsePlan(text, this.team)
+        const plan = parsePlan(text, team)
         t.steps = toSteps(plan, (tools) => this.router.stepRoute(tools))
         calls = new Map(plan.steps.map((p) => [p.id!, p.calls]))
       } catch (e) {
@@ -588,8 +636,8 @@ export class TaskService {
       for (const s of handed) {
         const h = s.handoff!
         if (t.steps.length + appended.length >= MAX_STEPS) continue
-        const target = this.team.find((e) => e.id === h.to) ?? this.retired.get(h.to)
-        if (!target) continue
+        const target = this.team.find((e) => e.id === h.to)
+        if (!target || !isOnDuty(target)) continue
         const tools = target.tools
         appended.push({
           id: this.nextStepId(t, appended), title: `${target.name}接手：${h.reason}`.slice(0, 80), expert: target.id, tools,
@@ -654,11 +702,12 @@ export class TaskService {
         outputs: this.outputs.filter((o) => o.taskId === t.id && o.stepId === s.id).map((o) => o.name),
       }))
       const reason = t.steps.map((s) => s.handoff).filter((h): h is NonNullable<Step['handoff']> => !!h).map((h) => h.reason).join('；')
+      const team = this.planTeam()
       const prompt = continuePrompt({
         goal: t.goal,
         leadName: lead?.name,
         done,
-        employees: this.team,
+        employees: team,
         files: t.files?.map((f) => ({ name: f.name, path: f.path })),
         workDir: t.workDir,
         reason: reason || undefined,
@@ -666,7 +715,7 @@ export class TaskService {
       })
       const { text } = await this.engine.prompt({ sessionId: mgr.sessionId, employee: mgr, text: this.withPersona(mgr, prompt), taskId: t.id, signal: run.abort.signal })
       if (run.canceled) return { steps: [] }
-      const plan = parsePlan(text, this.team, { existing: t.steps.map((s) => s.id), allowEmpty: true })
+      const plan = parsePlan(text, team, { existing: t.steps.map((s) => s.id), allowEmpty: true })
       return { steps: this.stepsFromPlan(t, plan.steps) }
     } catch (e) {
       if (run.canceled) return { steps: [] }
@@ -918,9 +967,33 @@ export class TaskService {
   }
 
   private employee(id: string): Employee {
-    const e = this.team.find((x) => x.id === id) ?? this.retired.get(id)
+    const e = this.team.find((x) => x.id === id) ?? this.retired.get(id) ?? this.alumni.get(id)
     if (!e) throw new Error(`没有这位员工：${id}`)
     return e
+  }
+
+  /** 能派活的员工：在名单里、没休假、不缺必需工具 */
+  private dutyEmployee(id: string): Employee {
+    const e = this.team.find((x) => x.id === id)
+    if (!e) throw new Error(this.retired.has(id) || this.alumni.has(id) ? `「${this.employee(id).name}」已离职，请改派给其他同事` : `没有这位员工：${id}`)
+    const off = dutyError(e)
+    if (off) throw new Error(off)
+    return e
+  }
+
+  /** 经理拆解 / 续拆看到的名单：只列在岗的人，工具按实际已注册的列（TALENT-MARKET-PLAN §5，修 C6） */
+  private planTeam(): Employee[] {
+    return this.team.filter(isOnDuty).map((e) => this.planned(e))
+  }
+
+  private planned(e: Employee): Employee {
+    if (!this.registered) return e
+    const reg = new Set(this.registered())
+    return { ...e, tools: e.tools.filter((x) => reg.has(x)) }
+  }
+
+  private setAlumni(list?: Alumnus[]) {
+    this.alumni = new Map((list ?? []).map((a) => [a.id, alumnusEmployee(a)]))
   }
 
   private must(id: string): Task {

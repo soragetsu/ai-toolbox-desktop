@@ -188,6 +188,74 @@ export interface Employee {
   desk: number
   /** 专业工具员工：少儿模式隐藏（获客专员、客服） */
   pro: boolean
+  // ── 以下由名单（roster.ts）给出，只追加；没有名单的旧调用方不带这些字段 = 在岗 ──
+  /** 在岗 / 休假（停用）；休假的人不派活、不进场景，工位保留 */
+  state?: RosterState
+  /** 座位槽序号（场景 SEATS[seat]）；招聘时分配，之后不变 */
+  seat?: number
+  /** 岗位卡版本（内置卡随 packages/office 走） */
+  cardVersion?: string
+  /** 岗位卡来源 */
+  kind?: JobCardKind
+  /** 缺少的必需工具（没注册）：有值 = 「待上岗」，经理不派 */
+  missing?: string[]
+}
+
+// ───────────────────────── 岗位卡 / 名单（TALENT-MARKET-PLAN §3、§6） ─────────────────────────
+
+export type RosterState = 'active' | 'paused'
+export type JobCardKind = 'builtin' | 'skill' | 'plugin' | 'custom'
+export type JobCardCategory = 'manage' | 'content' | 'video' | 'growth' | 'service'
+
+/** 岗位卡：只描述「这个人是谁、会什么、用哪些工具」；审批和计费不在卡里，由工具定义和 CostRouter 现算 */
+export interface JobCard {
+  schema: 1
+  /** 员工 id：内置沿用 butler 等；目录下发的 2–24 位小写字母 / 数字 / 连字符 */
+  id: string
+  /** semver，如 1.2.0 */
+  version: string
+  kind: JobCardKind
+  name: string
+  role: string
+  summary: string
+  abilities: string[]
+  duty: string
+  sop?: string[]
+  examples?: string[]
+  /** 真实工具名：required 缺一个就不能招；optional 缺了能招，卡上注明 */
+  tools: { name: string; optional?: boolean }[]
+  requires?: { app?: string }
+  category: JobCardCategory
+  prop: EmployeeProp
+  icon: string
+  /** 复用专家团偏好提示词（只有内置卡有） */
+  expertId?: string
+  pro: boolean
+  /** 目录侧下架：已招的人自动停用 */
+  revoked?: boolean
+  changelog?: string
+}
+
+export type JobCardStatus = 'hireable' | 'hired' | 'paused' | 'needs_upgrade' | 'missing_tools' | 'seats_full' | 'revoked'
+
+/** 市场页拿到的视图：卡 + 本机现算的信息（不回存） */
+export interface JobCardView extends JobCard {
+  status: JobCardStatus
+  /** 已招版本（hired / paused 时）；比 version 旧 = 有更新 */
+  hiredVersion?: string
+  /** 缺少的必需工具（missing_tools 时） */
+  missing?: string[]
+  toolsView: { name: string; label: string; registered: boolean; optional: boolean; route: Route; approval: boolean }[]
+  /** P1 一律 0，界面写「暂不计费」 */
+  creditsHint: 0
+}
+
+export interface OfficeMarket {
+  cards: JobCardView[]
+  source: 'cloud' | 'cache' | 'builtin'
+  fetchedAt?: number
+  /** used 含休假（休假不腾工位） */
+  seats: { used: number; max: number }
 }
 
 /** BRIEF §7 角色状态机的全部状态 */
@@ -448,6 +516,17 @@ export interface OfficeApi {
   resumeTask(taskId: string): Promise<void>
   /** 可选：拖拽派活，把 pending 的步骤改派给另一位员工（发 step.assigned）；宿主没实现时界面提示暂不支持 */
   assignStep?(req: { taskId: string; stepId: string; employeeId: string }): Promise<void>
+  // ── 人才市场 / 名单（TALENT-MARKET-PLAN §6.2）：可选，宿主没实现时界面隐藏入口；都返回最新的在岗名单 ──
+  /** 岗位卡目录 + 本机现算的状态（第一版只有内置目录） */
+  market?(opts?: { refresh?: boolean }): Promise<OfficeMarket>
+  /** 招聘：卡的状态必须是 hireable；分配最小空座位 */
+  hire?(cardId: string): Promise<Employee[]>
+  /** 停用 / 恢复：经理不能停用；有未完成步骤时拒绝 */
+  pause?(employeeId: string, paused: boolean): Promise<Employee[]>
+  /** 解雇：经理不能解雇；有未完成步骤时拒绝；释放座位、写离职快照 */
+  fire?(employeeId: string): Promise<Employee[]>
+  /** 换成目录里的新版卡 */
+  updateHire?(employeeId: string): Promise<Employee[]>
   /** 订阅 office:event，返回取消订阅 */
   onEvent(cb: (ev: OfficeEvent) => void): () => void
 }

@@ -16,7 +16,8 @@ export interface ExpertLike {
   prompt: string
 }
 
-type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string }
+/** required：岗位卡里缺一个就「待上岗」的工具（TALENT-MARKET-PLAN §3.4），其余声明的工具都算 optional */
+type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string; required?: string[] }
 
 /**
  * tools 用插件里的真实工具名；douyin.draftUpload 是规划中的工具，
@@ -25,11 +26,12 @@ type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string }
 const DEFS: Def[] = [
   {
     id: 'butler', name: '管家', role: '经理 · 拆解派活', expertId: 'guan', color: '#6f7fd8', prop: 'bowtie', icon: 'list', desk: 0, pro: false,
-    tools: [],
+    tools: [], required: [],
     duty: '你是办公室经理。老板下达任务后，你把它拆成步骤、派给合适的同事，最后汇总简报。你自己不调用业务工具。',
   },
   {
     id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false,
+    required: ['web.search', 'analyze.video'],
     tools: ['web.search', 'web.fetch', 'analyze.video', 'analyze.fetchRef', 'analyze.tiles', 'analyze.frames', 'analyze.cut', 'clone.read', 'clone.template'],
     duty: [
       '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
@@ -44,41 +46,49 @@ const DEFS: Def[] = [
   },
   {
     id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false,
-    tools: ['editor.copywrite', 'clone.script'],
+    tools: ['editor.copywrite', 'clone.script'], required: ['editor.copywrite'],
     duty: '你负责口播文案和标题：句子短、开头有钩子，按要求给出几版。复刻时用 clone.script 按模板逐槽改写，保留钩子与语义标记，只写老板提供的产品事实。',
   },
   {
     id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false,
-    tools: ['image.generate', 'image.models', 'video.generate', 'video.models', 'clone.assets'],
+    tools: ['image.generate', 'image.models', 'video.generate', 'video.models', 'clone.assets'], required: ['image.generate'],
     duty: '你负责封面、海报和生视频。复刻素材用 clone.assets：先定主图，再派生 A-roll / B-roll；不要手写生成链或重复生成同哈希素材。',
   },
   {
     id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
     tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build'],
+    required: ['editor.batchMix'],
     duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。clone.voice / clone.build 的 template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path，不要内联手写模板或文案；只有老板自己给了口播原文时才传 userScript: true。',
   },
   {
     id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,
-    tools: ['leads.keywords', 'leads.keywordScan', 'leads.list', 'leads.draftReply', 'leads.sendReply'],
+    tools: ['leads.keywords', 'leads.keywordScan', 'leads.list', 'leads.draftReply', 'leads.sendReply'], required: ['leads.keywordScan'],
     duty: '你负责关键词获客：找高意向评论、起草回复、引导私信。',
   },
   {
     id: 'service', name: '客服', role: '私信 · 售后', expertId: 'nuan', color: '#d083b0', prop: 'headset', icon: 'chat', desk: 6, pro: true,
-    tools: ['service.search', 'service.listKnowledge', 'service.reply'],
+    tools: ['service.search', 'service.listKnowledge', 'service.reply'], required: ['service.reply'],
     duty: '你负责私信和售后回复，按知识库作答。',
   },
 ]
 
 const RULES = '你在「AI 办公室」里工作，老板是用户。只做派给你的那一步；会扣费或对外发送的操作会先停下来等老板审批，被拒绝时换不花钱 / 不外发的做法或说明原因。完成后用几句话交代产出。'
 
-function persona(d: Def, expert?: ExpertLike) {
-  return [`你是「${d.name}」（${d.role}）。`, d.duty, expert?.prompt ? `偏好：${expert.prompt}` : '', RULES].filter(Boolean).join('\n')
+/**
+ * 人设拼法：固定开头 + 职责 + SOP + 专家偏好 + RULES。RULES 永远在最后，岗位卡改不了（TALENT-MARKET-PLAN S8）。
+ * 岗位卡（market.ts）入职时也走这里。
+ */
+export function composePersona(p: { name: string; role: string; duty: string; sop?: string[] }, expert?: ExpertLike) {
+  const sop = p.sop?.length ? `做法：${p.sop.map((s, i) => `${i + 1}. ${s}`).join('；')}` : ''
+  return [`你是「${p.name}」（${p.role}）。`, p.duty, sop, expert?.prompt ? `偏好：${expert.prompt}` : '', RULES].filter(Boolean).join('\n')
 }
+
+const persona = (d: Def, expert?: ExpertLike) => composePersona(d, expert)
 
 /** 生成员工注册表；experts 传专家团的专家列表时复用其偏好提示词 */
 export function buildEmployees(experts: ExpertLike[] = []): Employee[] {
   const byId = new Map(experts.map((e) => [e.id, e]))
-  return DEFS.map(({ duty, ...d }, desk) => ({
+  return DEFS.map(({ duty, required: _required, ...d }, desk) => ({
     ...d,
     desk,
     tools: [...d.tools],
@@ -88,6 +98,21 @@ export function buildEmployees(experts: ExpertLike[] = []): Employee[] {
 }
 
 export const EMPLOYEES: Employee[] = buildEmployees()
+
+/** 内置员工的 id（岗位卡目录里的卡不能冒用） */
+export const BUILTIN_EMPLOYEE_IDS: readonly string[] = DEFS.map((d) => d.id)
+export const isBuiltinEmployeeId = (id: string) => BUILTIN_EMPLOYEE_IDS.includes(id)
+/** 内置员工必须有的工具（缺一个就「待上岗」）；其余声明的工具缺了也能上岗 */
+export const builtinRequiredTools = (id: string): string[] => [...(DEFS.find((d) => d.id === id)?.required ?? [])]
+/** 内置员工的职责原文（岗位卡展示用；人设另见 composePersona） */
+export const builtinDuty = (id: string) => DEFS.find((d) => d.id === id)?.duty ?? ''
+
+/**
+ * 设置 / 账号 / 授权类工具：不给自建员工、不进岗位卡（TALENT-MARKET-PLAN S6、§8），只能由老板在界面上操作。
+ * handoff_to 是宿主工具，按会话统一放开，也不能写进卡里。
+ */
+export const RESTRICTED_TOOLS: readonly string[] = ['leads.authorize', 'leads.unbindAccount', 'leads.auto.consent', 'leads.auto.limits', 'service.saveConfig', 'handoff_to']
+export const isRestrictedTool = (name: string) => RESTRICTED_TOOLS.includes(name)
 
 /** 少儿模式只隐藏 pro 员工，不改计费和审批 */
 export const visibleEmployees = (list: Employee[], kidMode: boolean) => (kidMode ? list.filter((e) => !e.pro) : list)
@@ -131,7 +156,7 @@ export function sanitizeEmployee(input: unknown, others: Employee[], registeredT
     color: typeof p.color === 'string' && EMPLOYEE_COLORS.includes(p.color) ? p.color : EMPLOYEE_COLORS[0],
     prop: typeof p.prop === 'string' && EMPLOYEE_PROPS.includes(p.prop as EmployeeProp) ? p.prop as EmployeeProp : 'bowtie',
     icon: 'list', desk: 0, pro: p.pro === true,
-    tools: [...allowed].filter((t) => requested.has(t)),
+    tools: [...allowed].filter((t) => requested.has(t) && !isRestrictedTool(t)),
   }
   return { ...def, tools: [...def.tools], sessionId: sessionIdOf(id), persona: persona(def) }
 }
