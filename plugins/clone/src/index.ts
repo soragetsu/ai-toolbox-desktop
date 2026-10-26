@@ -1,5 +1,7 @@
 import { definePlugin, defineTool, quoteCalls } from '@toolbox/plugin-sdk'
 import { expectedCalls, expectedImages, readClone, visionRoute, type ReadInput, type ReadResult } from './read'
+import { runTemplate, type TemplateInput, type TemplateResult } from './template-tool'
+import { FORMAT_IDS } from './formats'
 
 export * from './formats'
 export * from './schema'
@@ -9,6 +11,10 @@ export * from './evidence'
 export * from './quota'
 export * from './report'
 export * from './read'
+export * from './template'
+export * from './resolve'
+export * from './generate'
+export * from './template-tool'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
@@ -49,6 +55,21 @@ export default definePlugin({
         return quoteCalls('clone.read', r, expectedCalls(depth), cloneReadNote(r, depth))
       },
       run: (i, ctx) => readClone(i, ctx),
+    }),
+    defineTool<TemplateInput, TemplateResult>({
+      name: 'clone.template',
+      description:
+        '复刻模板：把 clone.read 的读片结果（analysis.json / timeline.json + structure.json）转成 template.json——槽位（每段改写字数）、语义标记（新文案里用 {标记名} 放到同一个意思的词上）、挂在标记上的事件（大字 / 贴纸 / 榜单 / 音效…）。目标时间以后由新配音的逐字时间决定，参考片秒数只作证据。已有 template.json（老板可能手改过）时只校验并沿用，force 才重新生成。本机执行，不调模型。还没读片时可只给 format 出格式库默认模板',
+      parameters: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string', description: 'analyze.video / clone.read 用的 taskId' },
+          dir: { type: 'string', description: '或任务目录的本机路径（不传 taskId 时用）' },
+          format: { type: 'string', enum: FORMAT_IDS, description: '覆盖读片判断的格式；不给 taskId 时按这个格式出默认模板' },
+          force: { type: 'boolean', description: '忽略已有 template.json 重新生成（旧的备份为 template.bak.json）' },
+        },
+      },
+      run: (i, ctx) => runTemplate(i, ctx),
     }),
   ],
 })
