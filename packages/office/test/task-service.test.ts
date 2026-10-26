@@ -386,6 +386,71 @@ test('单个工具失败但随后成功 → 步骤照常完成', async () => {
   assert.equal(done.steps[0].summary, '做完了')
 })
 
+test('同一工具连续 3 次失败且输入没变 → 立即结束该步、不再重试，错误带最后一次提示', async () => {
+  let svcRef!: TaskService
+  const { svc, events, ended, prompts } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'writer') {
+      for (let k = 0; k < 3; k++) {
+        // 只是键顺序不同：归一后仍算同一输入
+        svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.voice', input: k % 2 ? { project: 'p', taskId: 't1' } : { taskId: 't1', project: 'p' } })
+        svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: '克隆配音失败：模板不能用：标记 m1 的槽位「」不存在', error: true })
+      }
+      return { text: '我再检查一下' }
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+
+  const f = svc.getTask(t.id)!
+  assert.equal(f.status, 'failed')
+  assert.equal(f.steps[0].status, 'failed')
+  assert.match(f.steps[0].error!, /工具 clone\.voice 连续 3 次失败且输入没有实质变化/)
+  assert.match(f.steps[0].error!, /标记 m1 的槽位「」不存在/, '错误里带最后一次可行动提示')
+  assert.match(f.reason!, /第 1 步失败/)
+  assert.equal(events.filter((e) => e.type === 'step.retry' && e.stepId === 's1').length, 0, '刹车后不再重试')
+  assert.equal(prompts.filter((p) => p.sessionId === 'office-writer').length, 1, '不再让 agent 空转第二回合')
+  assert.ok(ended.includes('office-writer'), '触发刹车时立即结束会话')
+  assert.equal(f.steps[0].summary, undefined, '不能当完成')
+})
+
+test('同一工具失败但输入有变化 → 不触发刹车，按原策略重试', async () => {
+  let svcRef!: TaskService
+  let writerCalls = 0
+  const { svc, prompts } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'writer') {
+      writerCalls++
+      if (writerCalls === 1) {
+        for (const [i, input] of [{ taskId: 't1' }, { taskId: 't2' }, { taskId: 't3' }].entries()) {
+          svcRef.onAgentEvent(req.sessionId, { type: 'tool_call', name: 'clone.voice', input })
+          svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: `参数 ${i} 失败`, error: true })
+        }
+        return { text: '我先试了三种参数' }
+      }
+      svcRef.onAgentEvent(req.sessionId, { type: 'tool_result', name: 'clone.voice', output: { ok: true } })
+      return { text: '这次成了' }
+    }
+    return { text: 'ok' }
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await svc.settled(t.id)
+
+  const done = svc.getTask(t.id)!
+  assert.equal(done.status, 'done')
+  assert.equal(done.steps[0].status, 'done')
+  assert.equal(done.steps[0].summary, '这次成了')
+  assert.equal(prompts.filter((p) => p.sessionId === 'office-writer').length, 2, '失败一次后按原策略重试')
+  assert.ok(!done.steps[0].error)
+})
+
 test('工具只失败一次、之后模型直接收尾 → 步骤仍失败（不能假装做完）', async () => {
   let svcRef!: TaskService
   const { svc, events } = setup(async (req) => {
