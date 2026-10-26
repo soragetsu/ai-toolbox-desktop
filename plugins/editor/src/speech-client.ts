@@ -22,8 +22,9 @@ export interface TranscribeOptions {
   /** 取证用：要词级时间（火山 show_utterances + 关 enable_ddc；OpenAI 兼容追加 word 粒度）。剪辑字幕不传，行为不变 */
   words?: boolean
 }
-export interface TtsSentence { text: string; start: number; end: number }
-export interface TtsResult { audio: Buffer; format: 'mp3' | 'wav'; duration: number; sentences: TtsSentence[] }
+export interface TtsWord { text: string; start: number; end: number; confidence?: number }
+export interface TtsSentence { text: string; start: number; end: number; words?: TtsWord[] }
+export interface TtsResult { audio: Buffer; format: 'mp3' | 'wav'; duration: number; sentences: TtsSentence[]; words?: TtsWord[]; wordLevel?: 'exact' | 'approx' | 'none' }
 export interface Voice { id: string; name: string; gender?: 'male' | 'female'; tags?: string[] }
 
 export interface SpeechSettings {
@@ -57,7 +58,7 @@ export class SpeechNotConfiguredError extends Error {
 
 export interface SpeechClient {
   transcribe(audio: Buffer, format: 'mp3' | 'wav', opts?: TranscribeOptions): Promise<AsrResult>
-  synthesize(text: string, opts: { voice: string; speed: number }): Promise<TtsResult>
+  synthesize(text: string, opts: { voice: string; speed: number; words?: boolean }): Promise<TtsResult>
   voices(): Promise<Voice[]>
 }
 
@@ -170,11 +171,11 @@ export function estimateAudioSeconds(audio: Buffer, format: 'mp3' | 'wav'): numb
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000
 
-/** 逐句合成后拼接 MP3，得到每句起止时间 */
-export async function synthesizeSentences(one: (text: string) => Promise<{ audio: Buffer; duration: number }>, text: string, concurrency = 3): Promise<TtsResult> {
+/** 逐句合成后拼接 MP3，得到每句起止时间；有字级时间时同步平移到整段配音 */
+export async function synthesizeSentences(one: (text: string) => Promise<{ audio: Buffer; duration: number; words?: TtsWord[] }>, text: string, concurrency = 3): Promise<TtsResult> {
   const list = splitSentences(text)
   if (!list.length) throw new Error('配音文案为空')
-  const parts: { audio: Buffer; duration: number }[] = new Array(list.length)
+  const parts: { audio: Buffer; duration: number; words?: TtsWord[] }[] = new Array(list.length)
   let next = 0
   await Promise.all(Array.from({ length: Math.min(concurrency, list.length) }, async () => {
     while (next < list.length) {
@@ -186,9 +187,26 @@ export async function synthesizeSentences(one: (text: string) => Promise<{ audio
   const sentences = list.map((s, i) => {
     const start = t
     t += parts[i].duration
-    return { text: s, start: round3(start), end: round3(t) }
+    const words = parts[i].words?.map((w) => ({ ...w, start: round3(start + w.start), end: round3(start + w.end) }))
+    return { text: s, start: round3(start), end: round3(t), ...(words?.length ? { words } : {}) }
   })
-  return { audio: Buffer.concat(parts.map((p, i) => (i === 0 ? p.audio : stripId3(p.audio)))), format: 'mp3', duration: round3(t), sentences }
+  const words = sentences.flatMap((s) => s.words ?? [])
+  return {
+    audio: Buffer.concat(parts.map((p, i) => (i === 0 ? p.audio : stripId3(p.audio)))), format: 'mp3', duration: round3(t), sentences,
+    ...(words.length ? { words, wordLevel: 'exact' as const } : {}),
+  }
+}
+
+export function parseVolcTtsWords(value: any): TtsWord[] {
+  const list = Array.isArray(value?.words) ? value.words : []
+  return list.map((w: any) => {
+    const text = String(w?.word ?? w?.text ?? '').trim()
+    const start = Number(w?.startTime ?? w?.start_time ?? w?.start)
+    const end = Number(w?.endTime ?? w?.end_time ?? w?.end)
+    const confidence = Number(w?.confidence)
+    if (!text || !Number.isFinite(start) || !Number.isFinite(end) || end < start) return undefined
+    return { text, start: round3(start), end: round3(end === start ? start + 0.02 : end), ...(Number.isFinite(confidence) ? { confidence } : {}) }
+  }).filter(Boolean) as TtsWord[]
 }
 
 /** 词：过滤空文本 / 非有限数 / end < start；end == start 时补 20ms（VERIFY-SPEECH-VISION §1.3） */
@@ -393,13 +411,14 @@ function volcApiKeyClient(apiKey: string, base: string, v: NonNullable<SpeechSet
           headers: headers(ttsResourceId),
           body: JSON.stringify({
             user: { uid: 'toolbox' },
-            req_params: { text: t, speaker, audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: speechRate } },
+            req_params: { text: t, speaker, audio_params: { format: 'mp3', sample_rate: 24000, speech_rate: speechRate, ...(opts.words ? { enable_subtitle: true } : {}) } },
           }),
           signal: AbortSignal.timeout(120_000),
         })
         if (r.status === 401 || r.status === 403) throw new SpeechNotConfiguredError(authHint)
         if (!r.ok) throw await upstreamError('语音合成服务', r)
         const chunks: string[] = []
+        const words: TtsWord[] = []
         let failure = ''
         for (const line of (await r.text()).split(/\r?\n/)) {
           const raw = line.trim()
@@ -410,6 +429,8 @@ function volcApiKeyClient(apiKey: string, base: string, v: NonNullable<SpeechSet
           if (code === 20000000) continue // OK：结束标记
           if (code !== 0) { failure ||= `${code}: ${String(j?.message ?? '')}`; continue }
           if (typeof j?.data === 'string' && j.data) chunks.push(j.data)
+          const sentence = j?.sentence ?? (typeof j?.data === 'object' ? j.data.sentence : undefined)
+          if (opts.words && sentence) words.push(...parseVolcTtsWords(sentence))
         }
         if (failure) {
           // 55000000：音色与资源不匹配（方言 / 角色扮演类音色属于其它资源，账号未开通时无法使用）
@@ -420,7 +441,7 @@ function volcApiKeyClient(apiKey: string, base: string, v: NonNullable<SpeechSet
         }
         if (!chunks.length) throw new Error(`语音合成服务未返回音频（音色 ${speaker}）：可能是该音色不支持文案的语言，请换一个音色再试`)
         const audio = Buffer.from(chunks.join(''), 'base64')
-        return { audio, duration: mp3Duration(audio) || estimateAudioSeconds(audio, 'mp3') }
+        return { audio, duration: mp3Duration(audio) || estimateAudioSeconds(audio, 'mp3'), ...(words.length ? { words } : {}) }
       }, checkText(text))
     },
     async voices() { return VOLC_VOICES_2 },

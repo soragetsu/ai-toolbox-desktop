@@ -585,6 +585,32 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
         warnings: [],
       }
     },
+    'clone.script': async (i) => {
+      await sleep(500)
+      const id = i?.taskId ?? i?.project ?? 'mock'
+      const slots = [{ id: 'hook', text: '{hook}选这款真的省心！' }]
+      return { path: `clone/${id}/script.json`, script: { slots }, slots: slots.map((x) => ({ ...x, chars: 9, estimateMs: 2000 })), calls: 1, provider: '官方云端', model: 'deepseek', warnings: [] }
+    },
+    'clone.voice': async (i) => {
+      await sleep(600)
+      const project = i?.project ?? 'mock'
+      const dir = `clone/${project}/voice`
+      const slots = Array.isArray(i?.script?.slots) ? i.script.slots : [{ id: 'hook', text: '{hook}选这款真的省心！' }]
+      const voice = Object.fromEntries(slots.map((s: any) => [s.id, { durationMs: 2200, words: [{ text: '选', startMs: 0, endMs: 400 }, { text: '这', startMs: 400, endMs: 800 }, { text: '款', startMs: 800, endMs: 1200 }] }]))
+      return { path: `${dir}/voice.json`, timelinePath: `${dir}/target-timeline.json`, audio: `${dir}/voice.mp3`, durationMs: 2200, voice, timeline: { fps: 30, totalFrames: 66, durationMs: 2200, slots: [], units: [], marks: {}, events: [], warnings: [] }, warnings: [] }
+    },
+    'clone.assets': async (i) => {
+      await sleep(700)
+      const project = i?.project ?? 'mock'
+      const nodes = [{ id: 'main', role: 'main', kind: 'image', depth: 0, path: 'assets/mock-main/image_1.png', hash: 'mock-main', cached: false }]
+      return { path: `clone/${project}/assets.json`, graph: { schemaVersion: 1, kind: 'clone.assets', project, maxDepth: 2, nodes, edges: [] }, generated: 1, reused: 0, outputs: nodes.map((x) => x.path) }
+    },
+    'clone.build': async (i) => {
+      await sleep(900)
+      const id = i?.buildId ?? 'mock-build'
+      const dir = `clone/${i?.project ?? 'mock'}/builds/${id}`
+      return { id, dir, recordPath: `${dir}/build.json`, base: `${dir}/base.mp4`, timeline: `${dir}/target-timeline.json`, composite: `${dir}/composite.mp4`, layer: `${dir}/render/layer.mov`, warnings: [], outputs: [`${dir}/composite.mp4`] }
+    },
     // 动画层渲染（固定结果：20 秒竖屏）
     'render.layer': async (i) => {
       await sleep(900)

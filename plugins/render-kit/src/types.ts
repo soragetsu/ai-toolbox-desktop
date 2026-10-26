@@ -29,7 +29,7 @@ export type ParamDoc = Record<string, { desc: string; enum?: readonly string[] }
 
 /**
  * 组件 = 参数表 + 纯函数 renderFrame(tMs)。
- * renderFrame 只能读参数与帧号：禁 Date.now / Math.random / 网络（test/determinism.test.ts 静态扫描 + layer.ts 运行时拦截）。
+ * renderFrame 只能读参数与帧号：禁时钟、随机数与网络（静态扫描 + layer.ts 运行时拦截）。
  */
 export interface Component<P> {
   id: ComponentId

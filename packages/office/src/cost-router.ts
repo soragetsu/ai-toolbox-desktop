@@ -11,8 +11,9 @@ export function capabilityOf(tool: string): { capability: Capability; feature?: 
   if (tool === 'service.reply') return { capability: 'llm', feature: 'service' }
   if (tool === 'leads.draftReply') return { capability: 'llm', feature: 'leads' }
   if (tool === 'clone.read') return { capability: 'llm', feature: 'clone.vision' }
-  if (tool === 'image.generate' || tool === 'video.generate') return { capability: 'image' }
-  if (tool === 'editor.tts' || tool === 'editor.asr') return { capability: 'speech' }
+  if (tool === 'clone.script') return { capability: 'llm', feature: 'editor' }
+  if (tool === 'image.generate' || tool === 'video.generate' || tool === 'clone.assets') return { capability: 'image' }
+  if (tool === 'editor.tts' || tool === 'editor.asr' || tool === 'clone.voice') return { capability: 'speech' }
   if (tool === 'web.search' || tool === 'web.fetch') return { capability: 'search' }
   return { capability: 'local' }
 }
@@ -29,6 +30,10 @@ export const TOOL_LABELS: Record<string, string> = {
   'analyze.fetchRef': '抖音取片',
   'clone.read': '读片 · 拆片报告',
   'clone.template': '复刻模板',
+  'clone.script': '复刻改写',
+  'clone.voice': '复刻配音',
+  'clone.assets': '复刻素材',
+  'clone.build': '复刻出片',
   'render.layer': '动画层渲染',
   'editor.copywrite': '写文案',
   'image.generate': '生图',

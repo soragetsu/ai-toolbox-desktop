@@ -43,18 +43,18 @@ const DEFS: Def[] = [
   },
   {
     id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false,
-    tools: ['editor.copywrite'],
-    duty: '你负责口播文案和标题：句子短、开头有钩子，按要求给出几版。',
+    tools: ['editor.copywrite', 'clone.script'],
+    duty: '你负责口播文案和标题：句子短、开头有钩子，按要求给出几版。复刻时用 clone.script 按模板逐槽改写，保留钩子与语义标记，只写老板提供的产品事实。',
   },
   {
     id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false,
-    tools: ['image.generate', 'image.models', 'video.generate', 'video.models'],
-    duty: '你负责封面、海报和生视频。',
+    tools: ['image.generate', 'image.models', 'video.generate', 'video.models', 'clone.assets'],
+    duty: '你负责封面、海报和生视频。复刻素材用 clone.assets：先定主图，再派生 A-roll / B-roll；不要手写生成链或重复生成同哈希素材。',
   },
   {
     id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
-    tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer'],
-    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，用 render.layer 把复刻模板解析出的时间线（逐字字幕、大字、榜单 + 音效、贴纸、数字、转场）渲成透明动画层，给了主轨视频就叠加出成片。',
+    tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build'],
+    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。',
   },
   {
     id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,

@@ -302,3 +302,38 @@ test('ASR 词级（words: true）：OpenAI 兼容追加 word 粒度、顶层 wor
   assert.deepEqual((b.calls[0].init.body as FormData).getAll('timestamp_granularities[]'), ['segment'])
   await b.app.close()
 })
+
+test('复刻配音中转：TTS 后 ASR 回测词级，两个用量分别扣积分', async () => {
+  const { app, u, calls, ledger } = await setup(VOLC, (url, body) => {
+    if (url.pathname === '/api/v1/tts') return { json: { code: 3000, data: silentMp3(2).toString('base64'), addition: { duration: '72' } } }
+    return {
+      headers: { 'x-api-status-code': '20000000', 'x-api-message': 'OK' },
+      json: { audio_info: { duration: 72 }, result: { utterances: [{ start_time: 0, end_time: 72, text: '你好', words: [{ text: '你', start_time: 0, end_time: 36 }, { text: '好', start_time: 36, end_time: 72 }] }] } },
+    }
+  })
+  const r = await app.inject({ method: 'POST', url: '/v1/clone/tts/synthesize', headers: u.auth, payload: { text: '你好', voice: 'x', speed: 1, words: true } })
+  assert.equal(r.statusCode, 200, r.body)
+  const j = r.json()
+  assert.equal(j.wordLevel, 'exact')
+  assert.deepEqual(j.words, [{ text: '你', start: 0, end: 0.036 }, { text: '好', start: 0.036, end: 0.072 }])
+  assert.deepEqual(j.sentences[0].words, j.words)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].body.request.enable_ddc, false)
+  const l = await ledger()
+  assert.equal(l.balance, 98) // 两个短用量各自最低 1 积分
+  assert.ok(l.items.some((i: any) => i.kind === 'charge' && i.sku === 'tts.1kchars'))
+  assert.ok(l.items.some((i: any) => i.kind === 'charge' && i.sku === 'asr.minute'))
+  await app.close()
+})
+
+test('复刻配音：ASR 回测积分不足仍保留已合成音频，不重复扣 TTS', async () => {
+  const { app, u, calls, ledger } = await setup(VOLC, () => ({ json: { code: 3000, data: silentMp3(2).toString('base64'), addition: { duration: '72' } } }), 1)
+  const r = await app.inject({ method: 'POST', url: '/v1/clone/tts/synthesize', headers: u.auth, payload: { text: '你好', voice: 'x', speed: 1, words: true } })
+  assert.equal(r.statusCode, 200, r.body)
+  assert.equal(r.json().wordLevel, 'none')
+  assert.match(r.json().warning, /保留已合成音频/)
+  assert.ok(Buffer.from(r.json().audio, 'base64').length > 0)
+  assert.equal(calls.length, 1)
+  assert.equal((await ledger()).balance, 0)
+  await app.close()
+})

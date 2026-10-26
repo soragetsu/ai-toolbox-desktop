@@ -179,6 +179,15 @@ importers:
       '@toolbox/plugin-analyze':
         specifier: workspace:*
         version: link:../analyze
+      '@toolbox/plugin-editor':
+        specifier: workspace:*
+        version: link:../editor
+      '@toolbox/plugin-image':
+        specifier: workspace:*
+        version: link:../image
+      '@toolbox/plugin-render-kit':
+        specifier: workspace:*
+        version: link:../render-kit
       '@toolbox/plugin-sdk':
         specifier: workspace:*
         version: link:../../packages/plugin-sdk
