@@ -172,14 +172,30 @@ export interface FallbackOptions {
  * - 首选已不可用（dsh 进程退出等）→ 降级；本轮还没执行过工具就用兜底重跑，执行过就只报错，避免重复扣费 / 重复生成。
  */
 export class FallbackOfficeEngine implements OfficeEngine {
+  /** 本次运行固定走兜底的会话（见 prefer） */
+  private preferred = new Set<string>()
+
   constructor(private primary: OfficeEngine, private fallback: OfficeEngine, private opts: FallbackOptions) {}
 
   get active() {
     return this.opts.usable() ? 'primary' : 'fallback'
   }
 
+  /**
+   * 这个会话本次运行一律走兜底（TALENT-MARKET-PLAN §6.3）：dsh 的 restrict 在启动时写进 patch，
+   * 运行中新招的员工 / 工具集合变了的员工在 dsh 里没有对应工具，改走 Direct；下次启动名单已在 patch 里，自动回到 dsh。
+   * 只影响之后的 prompt：正在跑的这一轮不打断（更新卡「下一步开始前生效」）。
+   */
+  prefer(sessionId: string) {
+    this.preferred.add(sessionId)
+  }
+
+  prefers(sessionId: string) {
+    return this.preferred.has(sessionId)
+  }
+
   async prompt(req: PromptReq) {
-    if (!this.opts.usable()) return this.fallback.prompt(req)
+    if (!this.opts.usable() || this.preferred.has(req.sessionId)) return this.fallback.prompt(req)
     const touched = this.opts.activity?.since(req.sessionId) ?? (() => false)
     try {
       return await this.primary.prompt(req)

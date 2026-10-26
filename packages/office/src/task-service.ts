@@ -186,6 +186,9 @@ export class TaskService {
       if (!n || ((e.state ?? 'active') !== 'paused' && n.state === 'paused')) {
         this.introduced.delete(e.sessionId)
         void this.engine.endSession(e.sessionId).catch(() => {})
+      } else if (n.persona !== e.persona || n.tools.join() !== e.tools.join()) {
+        // 人设 / 工具变了（更新卡、改自建员工）：宿主可能把会话换到另一条引擎，下一次派活重新带人设
+        this.introduced.delete(e.sessionId)
       }
     }
     this.team = [...list]
