@@ -4,7 +4,9 @@ import clsx from 'clsx'
 import {
   AlertCircle, Clapperboard, Download, Film, FolderOpen, GripVertical, ImageIcon, Loader2, Mic, Music, Play, Plus, Scissors, Sparkles, Subtitles, Trash2, X,
 } from 'lucide-react'
-import { Button, Card, Chip, IconButton, Notice, PageHeader, Stagger, inputCls } from '../components/ui'
+import { Button, Card, Chip, EmptyState, IconButton, Notice, inputCls } from '../components/ui'
+import { ParamPanel, StepList, ToolPage } from '../components/ui/ToolPage'
+import { editorHandoff } from '../lib/handoff'
 import {
   baseName, DropZone, errMsg, extOf, Field, fmtDur, mediaUrl, ProgressBar, SectionTitle, Segmented, Toggle, useTaskProgress, VideoModal,
 } from '../components/media'
@@ -44,6 +46,7 @@ const RatioIcon = ({ r }: { r: Ratio }) => {
 }
 
 export function EditorPage() {
+  const [step, setStep] = useState('0')
   const [clips, setClips] = useState<Clip[]>([])
   const [intro, setIntro] = useState<Clip>()
   const [outro, setOutro] = useState<Clip>()
@@ -282,6 +285,7 @@ export function EditorPage() {
   const exportBlock = !valid.length ? '' : scriptPending ? `还有 ${scriptPending} 条配音未生成` : multiVo && vo.enabled && !scriptCount ? '还没有文案，请先添加或关闭「导出时使用配音」' : ''
 
   async function run() {
+    setStep('4')
     setBusy(true); setErr(''); setNotice(''); setProgress({ value: 0, note: '准备中…' })
     try {
       const r = await window.toolbox.tools.invoke('editor.batchMix', {
@@ -311,19 +315,95 @@ export function EditorPage() {
 
   const toggleStyle = (id: string) => set('styles', params.styles.includes(id) ? (params.styles.length > 1 ? params.styles.filter((s) => s !== id) : params.styles) : [...params.styles, id])
 
-  return (
-    <Stagger>
-      <PageHeader title="信息流剪辑" desc="一组素材，批量混剪出多个版本，适配抖音 / 快手 / 视频号投放" />
-      <div className="mb-6 flex gap-2">
-        {STEPS.map((s, i) => (
-          <div key={s} className="flex flex-1 items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-zinc-300">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-primary text-on-primary text-[10px]">{i + 1}</span>{s}
-          </div>
-        ))}
-      </div>
+  const stepItems = [
+    { id: '0', label: STEPS[0], hint: valid.length ? `${valid.length} 段 · 预计成片 ${fmtDur(total)}` : '拖入视频 / 图片或选择文件夹', done: valid.length > 0 },
+    { id: '1', label: STEPS[1], hint: '拖动调整顺序、设置截取', done: valid.length > 0 },
+    { id: '2', label: STEPS[2], hint: hasSubs || useVo || bgms.length ? [hasSubs && '字幕', useVo && '配音', bgms.length > 0 && `${bgms.length} 首 BGM`].filter(Boolean).join(' · ') : '可选', done: hasSubs || useVo || bgms.length > 0 },
+    { id: '3', label: STEPS[3], hint: `${params.ratio} · ${params.styles.length} 种字幕样式` },
+    { id: '4', label: STEPS[4], hint: results.length ? `已导出 ${results.length} 个` : `${variants} 个版本`, done: results.length > 0 },
+  ]
+  const stepNo = +step
 
-      <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6">
-        <div className="min-w-0 space-y-6">
+  return (
+    <>
+    <ToolPage title="信息流剪辑" desc="一组素材，批量混剪出多个版本，适配抖音 / 快手 / 视频号投放"
+      handoff={editorHandoff({ clips: valid.length, variants, ratio: params.ratio, hasVoice: useVo })}
+      left={
+      <ParamPanel footer={<>
+            <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
+            <Button className="w-full" disabled={!valid.length || busy || !!exportBlock} onClick={run} title={exportBlock || undefined}>
+              <Scissors size={16} />{busy ? '导出中…' : exportBlock || `开始批量混剪 · ${variants} 个版本`}
+            </Button>
+            {notice && <p className="flex items-start gap-1.5 whitespace-pre-wrap text-xs text-amber-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{notice}</p>}
+            {err && <p className="flex items-start gap-1.5 whitespace-pre-wrap break-all text-xs text-red-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{err.slice(0, 600)}</p>}
+      </>}>
+        <StepList steps={stepItems} current={step} onSelect={setStep} />
+        {stepNo <= 2 && <p className="border-t border-[var(--line)] pt-4 text-[12px] leading-5 text-[var(--ink-3)]">{['先把素材导进来：视频片段 / 图片、BGM、字幕和整个文件夹都可以直接拖入。', '右侧可拖动片段调整顺序，展开片段设置截取区间。', '字幕、BGM、片头片尾和 AI 配音都是可选项，需要时再加。'][stepNo]}</p>}
+        {stepNo === 3 && <div className="space-y-5 border-t border-[var(--line)] pt-5">
+            <Field label="输出比例">
+              <Segmented value={params.ratio} onChange={(v) => set('ratio', v)} options={(['9:16', '16:9', '1:1'] as Ratio[]).map((r) => ({ value: r, label: <><RatioIcon r={r} />{r}</> }))} />
+            </Field>
+            <Field label="画面适配" hint={{ blur: '完整画面 + 模糊背景', crop: '裁切铺满', pad: '黑边' }[params.fit]}>
+              <Segmented value={params.fit} onChange={(v) => set('fit', v)} options={[{ value: 'blur', label: '模糊背景' }, { value: 'crop', label: '裁切' }, { value: 'pad', label: '留黑边' }]} />
+            </Field>
+            <Field label="字幕样式" hint={params.styles.length > 1 ? '多选：按版本轮换' : '可多选'}>
+              <div className={clsx('grid grid-cols-3 gap-2', !hasSubs && 'opacity-60')}>
+                {styles.map((s) => {
+                  const on = params.styles.includes(s.id)
+                  return (
+                    <button key={s.id} onClick={() => toggleStyle(s.id)} title={s.desc}
+                      className={clsx('relative flex h-16 flex-col overflow-hidden rounded-lg border bg-fill p-1.5 text-[10px] transition', on ? 'border-brand ring-2 ring-brand/30' : 'border-line hover:border-line')}>
+                      <span className={clsx('flex flex-1 justify-center', s.preview.position === 'top' ? 'items-start' : 'items-end')}>
+                        <span className="rounded px-1 text-[11px] leading-tight" style={{ color: s.preview.color, fontWeight: s.preview.bold ? 800 : 500, background: s.preview.bg, WebkitTextStroke: s.preview.stroke ? `0.6px ${s.preview.stroke}` : undefined, textShadow: s.preview.stroke ? `0 0 3px ${s.preview.stroke}` : undefined }}>字幕样式</span>
+                      </span>
+                      <span className="mt-1 text-zinc-300">{s.name}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              {!hasSubs && <p className="mt-1.5 text-[11px] text-zinc-500">导入或 AI 识别字幕后生效</p>}
+            </Field>
+        </div>}
+        {stepNo === 4 && <div className="space-y-5 border-t border-[var(--line)] pt-5">
+            <Field label="混剪版本数" hint={multiVo && scriptCount ? `${variants} 个 · ${variants > scriptCount ? `${scriptCount} 条文案轮换` : '每版一条文案'}` : `${params.variants} 个`}>
+              <input type="range" min={variantMin} max={Math.max(20, variantMin)} value={variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-[rgb(var(--c-accent))]" />
+            </Field>
+            <Field label="每个版本用多少素材" hint={useVo && params.fitVoice ? '跟随配音时长' : params.pick === 'all' ? '全部片段，打乱顺序' : `随机抽取约 ${params.pickSeconds} 秒`}>
+              <div className={clsx('space-y-2', useVo && params.fitVoice && 'pointer-events-none opacity-50')}>
+                <Segmented value={params.pick} onChange={(v) => set('pick', v)} options={[{ value: 'all', label: '全部' }, { value: 'random', label: '随机抽取' }]} />
+                {params.pick === 'random' && (
+                  <div className="flex items-center gap-1.5">
+                    {PICK_PRESETS.map((s) => (
+                      <button key={s} onClick={() => set('pickSeconds', s)}
+                        className={clsx('rounded-lg border px-2 py-1 text-xs tabular-nums transition', params.pickSeconds === s ? 'border-brand bg-brand/15 text-ink' : 'border-line text-zinc-400 hover:text-ink')}>{s} 秒</button>
+                    ))}
+                    <input type="number" min={1} step={1} title="自定义目标时长（秒）" className={clsx(inputCls, 'w-20 tabular-nums')} value={params.pickSeconds}
+                      onChange={(e) => set('pickSeconds', Math.max(1, Math.min(600, +e.target.value || 1)))} />
+                  </div>
+                )}
+              </div>
+            </Field>
+            {useVo && <Toggle checked={params.fitVoice} onChange={(v) => set('fitVoice', v)} label={`画面长度跟随配音（${voDurLabel}）`} />}
+            <div className="space-y-3 rounded-xl border border-line bg-black/10 p-3">
+              <Toggle checked={params.keepOriginalAudio} onChange={(v) => set('keepOriginalAudio', v)} label="保留片段原声" />
+              <Field label="BGM 音量" hint={`${Math.round(params.bgmVolume * 100)}%`}>
+                <input type="range" min={0} max={1} step={0.05} value={params.bgmVolume} disabled={!bgms.length} onChange={(e) => set('bgmVolume', +e.target.value)} className="w-full accent-cyan-400 disabled:opacity-40" />
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="封面截取(秒)"><input type="number" min={0} step={0.5} className={inputCls} value={params.coverAt} onChange={(e) => set('coverAt', Math.max(0, +e.target.value))} /></Field>
+                <Field label="图片停留(秒)"><input type="number" min={0.5} step={0.5} className={inputCls} value={params.imageSeconds} onChange={(e) => set('imageSeconds', Math.max(0.5, +e.target.value))} /></Field>
+              </div>
+            </div>
+            <Field label="导出目录">
+              <button onClick={async () => { const d = await window.toolbox.files.pickDir(); if (d) set('outDir', d) }} className={clsx(inputCls, 'flex items-center gap-2 text-left')}>
+                <FolderOpen size={14} className="shrink-0 text-zinc-500" /><span className="truncate">{params.outDir ?? '默认（数据目录 / exports）'}</span>
+              </button>
+            </Field>
+        </div>}
+      </ParamPanel>}
+      right={
+      <div className="min-h-0 min-w-0 space-y-4 overflow-y-auto pr-1">
+        {stepNo <= 1 && <>
           <Card>
             <SectionTitle icon={<Film size={15} />} extra={clips.length > 0 && <button className="text-xs text-zinc-500 hover:text-red-400" onClick={() => { setClips([]); setFolder(null) }}>清空</button>}>
               视频片段 <span className="text-xs font-normal text-zinc-500">{valid.length} 段 · 预计成片 {fmtDur(total)}</span>
@@ -363,7 +443,8 @@ export function EditorPage() {
             </div>
             {folder?.note && <p className="mt-1.5 px-1 text-[11px] text-sub">{folder.note}</p>}
           </Card>
-
+        </>}
+        {stepNo === 2 && <>
           <div className="grid grid-cols-2 gap-6">
             <Card>
               <SectionTitle icon={<Clapperboard size={15} />}>片头 / 片尾</SectionTitle>
@@ -459,7 +540,9 @@ export function EditorPage() {
             <VoiceoverPanel speech={speech} vo={vo} onChange={setVo} available={useVo && params.fitVoice ? 0 : Math.max(0, total - introDur)} onSubtitles={onVoiceSubs} scripts={scripts}
               copyRefs={valid.map((c) => ({ name: baseName(c.path), text: c.cues?.map((x) => x.text).join(' ') }))} />
           </Card>
-
+        </>}
+        {stepNo === 3 && <Card hover={false}><EmptyState size="card" title="在左侧选好成片样式" desc="输出比例、画面适配和字幕样式都在左侧；选好后点「批量导出」" action={<Button variant="quiet" size="sm" onClick={() => setStep('4')}>下一步：批量导出</Button>} /></Card>}
+        {stepNo === 4 && <>
           <AnimatePresence>
             {results.length > 0 && (
               <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
@@ -490,78 +573,11 @@ export function EditorPage() {
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
-
-        <div>
-          <Card className="sticky top-0 space-y-5">
-            <Field label="输出比例">
-              <Segmented value={params.ratio} onChange={(v) => set('ratio', v)} options={(['9:16', '16:9', '1:1'] as Ratio[]).map((r) => ({ value: r, label: <><RatioIcon r={r} />{r}</> }))} />
-            </Field>
-            <Field label="画面适配" hint={{ blur: '完整画面 + 模糊背景', crop: '裁切铺满', pad: '黑边' }[params.fit]}>
-              <Segmented value={params.fit} onChange={(v) => set('fit', v)} options={[{ value: 'blur', label: '模糊背景' }, { value: 'crop', label: '裁切' }, { value: 'pad', label: '留黑边' }]} />
-            </Field>
-            <Field label="字幕样式" hint={params.styles.length > 1 ? '多选：按版本轮换' : '可多选'}>
-              <div className={clsx('grid grid-cols-3 gap-2', !hasSubs && 'opacity-60')}>
-                {styles.map((s) => {
-                  const on = params.styles.includes(s.id)
-                  return (
-                    <button key={s.id} onClick={() => toggleStyle(s.id)} title={s.desc}
-                      className={clsx('relative flex h-16 flex-col overflow-hidden rounded-lg border bg-fill p-1.5 text-[10px] transition', on ? 'border-brand ring-2 ring-brand/30' : 'border-line hover:border-line')}>
-                      <span className={clsx('flex flex-1 justify-center', s.preview.position === 'top' ? 'items-start' : 'items-end')}>
-                        <span className="rounded px-1 text-[11px] leading-tight" style={{ color: s.preview.color, fontWeight: s.preview.bold ? 800 : 500, background: s.preview.bg, WebkitTextStroke: s.preview.stroke ? `0.6px ${s.preview.stroke}` : undefined, textShadow: s.preview.stroke ? `0 0 3px ${s.preview.stroke}` : undefined }}>字幕样式</span>
-                      </span>
-                      <span className="mt-1 text-zinc-300">{s.name}</span>
-                    </button>
-                  )
-                })}
-              </div>
-              {!hasSubs && <p className="mt-1.5 text-[11px] text-zinc-500">导入或 AI 识别字幕后生效</p>}
-            </Field>
-            <Field label="混剪版本数" hint={multiVo && scriptCount ? `${variants} 个 · ${variants > scriptCount ? `${scriptCount} 条文案轮换` : '每版一条文案'}` : `${params.variants} 个`}>
-              <input type="range" min={variantMin} max={Math.max(20, variantMin)} value={variants} onChange={(e) => set('variants', +e.target.value)} className="w-full accent-[rgb(var(--c-accent))]" />
-            </Field>
-            <Field label="每个版本用多少素材" hint={useVo && params.fitVoice ? '跟随配音时长' : params.pick === 'all' ? '全部片段，打乱顺序' : `随机抽取约 ${params.pickSeconds} 秒`}>
-              <div className={clsx('space-y-2', useVo && params.fitVoice && 'pointer-events-none opacity-50')}>
-                <Segmented value={params.pick} onChange={(v) => set('pick', v)} options={[{ value: 'all', label: '全部' }, { value: 'random', label: '随机抽取' }]} />
-                {params.pick === 'random' && (
-                  <div className="flex items-center gap-1.5">
-                    {PICK_PRESETS.map((s) => (
-                      <button key={s} onClick={() => set('pickSeconds', s)}
-                        className={clsx('rounded-lg border px-2 py-1 text-xs tabular-nums transition', params.pickSeconds === s ? 'border-brand bg-brand/15 text-ink' : 'border-line text-zinc-400 hover:text-ink')}>{s} 秒</button>
-                    ))}
-                    <input type="number" min={1} step={1} title="自定义目标时长（秒）" className={clsx(inputCls, 'w-20 tabular-nums')} value={params.pickSeconds}
-                      onChange={(e) => set('pickSeconds', Math.max(1, Math.min(600, +e.target.value || 1)))} />
-                  </div>
-                )}
-              </div>
-            </Field>
-            {useVo && <Toggle checked={params.fitVoice} onChange={(v) => set('fitVoice', v)} label={`画面长度跟随配音（${voDurLabel}）`} />}
-            <div className="space-y-3 rounded-xl border border-line bg-black/10 p-3">
-              <Toggle checked={params.keepOriginalAudio} onChange={(v) => set('keepOriginalAudio', v)} label="保留片段原声" />
-              <Field label="BGM 音量" hint={`${Math.round(params.bgmVolume * 100)}%`}>
-                <input type="range" min={0} max={1} step={0.05} value={params.bgmVolume} disabled={!bgms.length} onChange={(e) => set('bgmVolume', +e.target.value)} className="w-full accent-cyan-400 disabled:opacity-40" />
-              </Field>
-              <div className="grid grid-cols-2 gap-2">
-                <Field label="封面截取(秒)"><input type="number" min={0} step={0.5} className={inputCls} value={params.coverAt} onChange={(e) => set('coverAt', Math.max(0, +e.target.value))} /></Field>
-                <Field label="图片停留(秒)"><input type="number" min={0.5} step={0.5} className={inputCls} value={params.imageSeconds} onChange={(e) => set('imageSeconds', Math.max(0.5, +e.target.value))} /></Field>
-              </div>
-            </div>
-            <Field label="导出目录">
-              <button onClick={async () => { const d = await window.toolbox.files.pickDir(); if (d) set('outDir', d) }} className={clsx(inputCls, 'flex items-center gap-2 text-left')}>
-                <FolderOpen size={14} className="shrink-0 text-zinc-500" /><span className="truncate">{params.outDir ?? '默认（数据目录 / exports）'}</span>
-              </button>
-            </Field>
-            <AnimatePresence>{busy && progress && <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}><ProgressBar value={progress.value} note={progress.note} /></motion.div>}</AnimatePresence>
-            <Button className="w-full" disabled={!valid.length || busy || !!exportBlock} onClick={run} title={exportBlock || undefined}>
-              <Scissors size={16} />{busy ? '导出中…' : exportBlock || `开始批量混剪 · ${variants} 个版本`}
-            </Button>
-            {notice && <p className="flex items-start gap-1.5 whitespace-pre-wrap text-xs text-amber-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{notice}</p>}
-            {err && <p className="flex items-start gap-1.5 whitespace-pre-wrap break-all text-xs text-red-400"><AlertCircle size={13} className="mt-0.5 shrink-0" />{err.slice(0, 600)}</p>}
-          </Card>
-        </div>
-      </div>
+        {results.length === 0 && <Card hover={false}><EmptyState size="card" mascot={busy ? 'work' : 'idle'} title={busy ? '正在混剪…' : '设好版本数，点开始批量混剪'} desc="导出的版本会出现在这里" /></Card>}
+        </>}
+      </div>} />
       <AnimatePresence>{preview && <VideoModal src={preview} onClose={() => setPreview(null)} />}</AnimatePresence>
-    </Stagger>
+    </>
   )
 }
 
