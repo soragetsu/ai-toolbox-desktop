@@ -301,15 +301,30 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 - **环境变量白名单**：`dshChildEnv()` 只传 `DSH_ENV_ALLOW` 里的系统变量 + `DSH_HOME` / `DSH_SYSTEM_PROMPT` / `TOOLBOX_BRIDGE_KEY`。
 - 直连模式（DirectAdapter，默认）不变：没有这些内置工具。
 
+### 命令行能力默认关闭（用户拍板，2026-10-27）
+
+产品装在客户电脑上；Windows 上 dsh 的沙箱只限制写、不限制读和联网，而 AI 会读视频、网页搜索结果、上传文件这些不可信内容（提示注入是现实风险）。所以**命令行能力（pwsh / bash）对所有人默认关闭**；读写任务工作区（fs 工具，仍按任务围栏）和渲染等业务工具不受影响。
+
+- **总开关**：主进程设置 `settings['creative.shell']`，默认 `false`，只认严格的 `true`。值由 `apps/desktop/src/main/creative-shell.ts` 持有（启动时从 settings.json 读一次，不读插件能改的 `ctx.settings`）；`settings:set` 的 `sanitizePatch` 白名单里**没有**这个字段，只能经专用 IPC `creative:setShell` 修改，且只认主窗口主框架发来的调用（抖音窗口、动画层离屏窗口、iframe 都不行）。模型 / 工具调用 / `handoff_to` / 插件都拿不到改开关的入口：`@toolbox/office` 的 `ShellAccess` 只读 `global()`，没有任何 setter。
+- **员工的 `shell` 能力只在总开关开着（或本任务临时开启）时生效**：四位内置创作员工默认的 shell、自建员工勾选的 shell，在关闭时都被忽略。两处都失败即关闭：
+  1. `buildPatch({ shellEnabled })`：默认 `false`，不插一次性 pwsh / bash，并从各会话的 `builtin.allow` 里剔除 shell 名字——dsh 子进程里根本没有命令工具。`DshAdapter` 的 `shellEnabled` 默认 `false`，变化时 `updateSessions` 标记 dirty，dsh 在没有进行中的回合时带新 patch 重启（切换「在员工空闲时生效」）。
+  2. `/tools/precheck`（`BuiltinPolicy.shellSwitch`）：不给 / 抛错 / 返回怪值都当没开，拒绝 shell 并带原因码 `shell_disabled`，错误文本是「命令行能力未开启，请告诉用户：需要在设置里开启，或在弹窗里选择开启；不要尝试绕过。」，不送审。
+- **需要时提醒**：有 shell 能力的员工在关闭时每步提示里写明「命令行能力没开，确实需要就调用 `request_shell` 说明用途，不要绕过」；`request_shell`（宿主工具，只给有 shell 能力的员工会话）或 precheck 拦下命令时，宿主发 `shell.request` 事件，对话执行栏和办公室任务聚焦里出现「需要开启命令行能力」卡：用途 / 被拦下的命令 + 风险说明 + 「仅本任务开启」/「一直开启（可在设置关闭）」/「不开启」。**每个任务最多一张**（多次被拦不重复发）；选「不开启」后本任务不再发卡，模型拿到「老板已选择不开启」。按钮走专用 IPC `office:shellAccess`（同样只认主窗口）。
+- **仅本任务开启**：按 taskId 授予，任务结束（done / failed / canceled）即失效；只要有任务临时开启，patch 就带上命令工具（dsh 空闲时重启），是否放行由 precheck 按任务精确判断。dsh 不能在回合中途加载新工具，所以开启后要等**本步结束**、员工下一步（管家续拆或「继续」）才能用上命令；`request_shell` 会把这一点告诉模型。
+- **一直开启**：等同于在设置里打开总开关（主进程写 `creative.shell`），卡片全部收起。设置页「命令行能力」分区打开时要在确认框里再确认一次风险；关闭一键生效。
+- 开启后**不放宽任何东西**：每条命令仍走命令规则（`shell-rules.ts`）+ 版面检查 + `ApprovalGate` 逐条审批（全文展示、不可批量）。
+- 测试：`packages/office/test/shell-access.test.ts`（去重、按任务开启 / 失效、不开启、always 改不了总开关、`request_shell` 入参改不了开关、提示卡归约）、`packages/agent/test/shell-switch.test.ts`（默认 patch 不暴露、precheck 默认拒绝 + 原因码经 HTTP 带回、按任务开启后仍过规则与审批、任务结束失效）、`test:dsh:builtins` 新增的真机段（没开时 dsh 里没有命令工具、只发一张卡、仅本任务开启后重启带上、任务结束后 precheck 以 `shell_disabled` 拒绝）。
+
 ### 残余风险（必须如实告知老板）
 
-1. **Windows 上 shell 只限制写，不限制读、不隔离网络**：批准一条命令 = 这条命令能读到用户能读的任何文件（浏览器资料、SSH 密钥、其他文档），并能把内容发到任何网址。唯一的防线是老板逐条审批（现在只能逐条批，审批卡显示完整命令和相关脚本全文）。成员编辑器的勾选说明里写了这一条。
+1. **Windows 上 shell 只限制写，不限制读、不隔离网络**：批准一条命令 = 这条命令能读到用户能读的任何文件（浏览器资料、SSH 密钥、其他文档），并能把内容发到任何网址。现在命令行能力默认关闭，开启时设置页确认框 / 任务里的提示卡都会写明这一点；开启后唯一的防线是老板逐条审批（只能逐条批，审批卡显示完整命令和相关脚本全文）。成员编辑器的勾选说明里写了这一条，也写了还需要打开总开关。
 2. **shell 的写围栏是所有任务的上级目录**（已知限制，未修）：ACL 写授权给的是沙箱根 `<userData>/workspaces`，一条被批准的命令可以改别的任务的工作区，也可以写系统临时目录。fs 工具不受影响（宿主按任务拦，且拒绝 junction 化的工作区 / 根）。给其他任务目录加只读 ACL 没做（需要逐任务改 DACL，且与 dsh 自己的 ACL 授权互相影响，待真机验证后再定）。
 3. **fs 工具的 TOCTOU**：宿主 precheck 与 dsh 实际写盘之间若工作区内的目录被换成指向外面的 junction，理论上可能越界；dsh-fs-sandbox 自己也会在写前重新 canonicalize（但它的根是上级目录）。
 4. **审批等待的超时没有实测**：shell 审批挂在 `tools/pre-execute` 钩子里等待；dsh 对 pre-execute 是否有超时、老板很久不批会怎样，没有测。
 5. **只在 Windows 实测**：macOS（Seatbelt）/ Linux（bwrap / Landlock）的读与网络行为没有实测；按源码 Seatbelt / bwrap 也只围写。
 6. 任务工作区目前不自动清理（每个任务一个目录，留着方便老板找产出）。
 7. **命令规则是词法检查，不是完整解析器**：直接执行本任务没写过的脚本、`iex` / `-EncodedCommand` / `Start-Process` 等已改为直接拒绝，但解释器自己加载的、卡上看不到的代码仍可能执行：`python` 从工作区导入同名模块（cwd 在 `sys.path` 里）、`node` 解析 `node_modules`、`npm run` / `pip install` 跑包里的脚本、被执行的 `.py` / `.js` 里再起子进程（只有 `.ps1` / `.sh` 的内容会过规则）、反射等极端拆写。脚本内容在「批准之后、真正执行之前」的极短窗口里若被并行的 write 改掉，宿主拦不住（审批期间禁写、批准后复核内容、执行脚本的命令只能单独一条已收窄这个窗口）。
+9. **命令行能力开关的残余风险**：老板选了「一直开启」或「仅本任务开启」之后，上面 1、2、7、8 的风险照旧存在；开关只决定有没有命令工具，不让命令本身更安全。「仅本任务开启」期间 dsh 里所有勾了 shell 的员工会话都能看到命令工具（patch 是进程级的），放行按任务由 precheck 判断。总开关存在 settings.json 里：开着的时候，一条被批准的命令也能改这个文件（关着时没有命令工具，fs 工具写不到工作区外）。应用重启后「仅本任务开启」全部失效。
 8. **一次性 shell 不等于没有残留（D）**：`Start-Process` / `Start-Job` / 计划任务 / COM 等写法已在命令和被执行的脚本里直接拒绝，但被批准的命令仍可能经规则没覆盖的途径（解释器脚本里起子进程、注册表 / 用户目录改动等）留下独立进程或持久化改动，且「检查 → 执行」之间有 TOCTOU 窗口（Windows 沙箱只限制写到工作区根 + 临时目录，所以多数持久化手段会失败，但没有逐项实测）。
 
 ### 测试结果（本分支）
@@ -317,8 +332,8 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 | 命令 | 结果 |
 | --- | --- |
 | `pnpm -r --no-bail typecheck` / `pnpm build` | 通过 |
-| `pnpm --filter @toolbox/agent test` | 87 / 87 通过（PowerShell 下；含 `dsh-adapter-lifecycle.test.ts`、命令审批版面 / 规则逐条用例、中文脚本补 BOM、同一员工并发两任务的审批卡归属）。`dsh-install.test.ts` 在 Git Bash 下会失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下通过 |
-| `pnpm --filter @toolbox/office test` | 59 / 59 通过（含 `dsh.shell` 不可批量 / 完整命令用例） |
+| `pnpm --filter @toolbox/agent test` | 92 / 92 通过（命令行能力默认关闭后新增 `shell-switch.test.ts`；`dsh-builtins.test.ts` 测的是开启后的规则与审批，显式传 `shellSwitch` / `shellEnabled`）。此前 87 / 87 通过（PowerShell 下；含 `dsh-adapter-lifecycle.test.ts`、命令审批版面 / 规则逐条用例、中文脚本补 BOM、同一员工并发两任务的审批卡归属）。`dsh-install.test.ts` 在 Git Bash 下会失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下通过 |
+| `pnpm --filter @toolbox/office test` | 65 / 65 通过（含 `dsh.shell` 不可批量 / 完整命令用例、`shell-access.test.ts`） |
 | `pnpm test:dsh` | 通过 |
-| `pnpm --filter @toolbox/agent test:dsh:builtins` | 17 / 17 通过，含一次性 shell 状态不泄漏、后台进程 / iex 直接拒绝不送审、含中文的 `.ps1` 在 Windows PowerShell 5.1 下按 UTF-8 执行（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
+| `pnpm --filter @toolbox/agent test:dsh:builtins` | 23 / 23 通过（新增命令行能力默认关闭 / 仅本任务开启 / 任务结束失效 6 项），含一次性 shell 状态不泄漏、后台进程 / iex 直接拒绝不送审、含中文的 `.ps1` 在 Windows PowerShell 5.1 下按 UTF-8 执行（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
 | `pnpm --filter @toolbox/agent dsh:probe:sandbox` | 结论见上表 |
