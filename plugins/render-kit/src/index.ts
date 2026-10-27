@@ -9,6 +9,7 @@ import { CUSTOM_EXAMPLES } from './custom-examples.gen'
 import { scrubError } from './custom'
 import { runPreview, runTemplates, type PreviewToolInput, type TemplatesToolInput } from './custom-tools'
 import { renderHost } from './host'
+import { assertCustomLayerEnabled } from './custom-gate'
 import { renderLayer, type RenderResult } from './render'
 import type { LayerCodec } from './ffmpeg'
 
@@ -29,6 +30,7 @@ export * from './custom-page'
 export * from './custom-protocol'
 export * from './custom-render'
 export * from './custom-tools'
+export * from './custom-gate'
 export { CUSTOM_EXAMPLES, CUSTOM_GUIDE, CUSTOM_GUIDE_NAME } from './custom-examples.gen'
 
 export interface LayerInput extends LayerOptions {
@@ -85,10 +87,11 @@ export async function runLayer(i: LayerInput, ctx: PluginContext): Promise<Layer
 export const agentRoots = (ctx: PluginContext): [string | undefined, string][] => [[ctx.workspace, '<workspace>'], [ctx.dataDir, '<data>'], [ctx.settings?.fontsDir as string | undefined, '<fonts>']]
 
 async function runLayerInner(i: LayerInput, ctx: PluginContext): Promise<LayerResult> {
-  const host = renderHost()
-  if (!host) throw new Error('动画层渲染需要桌面端的离屏窗口（当前宿主没有注入渲染器）')
   const timeline = await timelineOf(i)
   const plan = planLayer(timeline, i)
+  if (plan.customs.length) assertCustomLayerEnabled('render.layer 的自定义层（custom / motion / overlay-ui）不可用')
+  const host = renderHost()
+  if (!host) throw new Error('动画层渲染需要桌面端的离屏窗口（当前宿主没有注入渲染器）')
   // 自定义层：从本任务工作区加载（路径围栏 / 上限 / lint），失败抛中文错误（带报告摘要）
   const { loaded, warnings: customWarnings } = prepareCustoms(plan, ctx.workspace)
   const fontPath = resolveFont(ctx.settings)
@@ -121,7 +124,7 @@ export default definePlugin({
     defineTool<LayerInput, LayerResult>({
       name: 'render.layer',
       description:
-        `动画层渲染（L4）：把复刻模板解析出的目标时间线（逐词字幕、关键词大字、榜单逐条揭晓 + 音效、贴纸、数字 / 进度条、转场遮罩）渲成透明动画层（layer.mov），给了主轨视频 base 就叠加出成片 composite.mp4。本机离屏逐帧截图，同一输入两次渲染帧级一致。组件：${COMPONENT_IDS.join(' / ')}；没有合适的组件时用 custom 叠加自己写的 HTML/JS 自定义层（先 render.templates 看契约、render.preview 预览）`,
+        `动画层渲染（L4）：把复刻模板解析出的目标时间线（逐词字幕、关键词大字、榜单逐条揭晓 + 音效、贴纸、数字 / 进度条、转场遮罩）渲成透明动画层（layer.mov），给了主轨视频 base 就叠加出成片 composite.mp4。本机离屏逐帧截图，同一输入两次渲染帧级一致。组件：${COMPONENT_IDS.join(' / ')}；没有合适的组件时可用 custom 叠加 HTML/JS 自定义层——该功能受「自定义动效层」开关控制（开发版默认开，打包版默认关，用户在 设置 → 自定义动效层 里开启）；关闭时调用会返回说明，不要尝试绕过`,
       parameters: {
         type: 'object',
         properties: {
@@ -139,7 +142,7 @@ export default definePlugin({
           defaults: { type: 'object', description: '按组件覆盖默认参数（captions / headline / ranking / sticker / progress / transition / steps / breakdown / balance / points / chat / stat / quote / compare）' },
           custom: {
             type: 'array',
-            description: '自定义层（本任务工作区里的目录，契约见 render.templates）：[{ dir, at: 事件 id | startFrame, endFrame?, z?（默认 40，在字幕下面）, params? }]；模板事件 component 为 custom / motion / overlay-ui 且 params.dir 指向目录的也会渲染',
+            description: '自定义层（需开启「自定义动效层」；本任务工作区里的目录，契约见 render.templates）：[{ dir, at: 事件 id | startFrame, endFrame?, z?（默认 40，在字幕下面）, params? }]；模板事件 component 为 custom / motion / overlay-ui 且 params.dir 指向目录的也会渲染',
             items: {
               type: 'object',
               properties: {

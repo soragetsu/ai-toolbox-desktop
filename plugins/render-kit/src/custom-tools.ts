@@ -12,6 +12,7 @@ import { CUSTOM_LIMITS, CustomLayerError, loadCustomLayer, scrubError, scrubRepo
 import { CUSTOM_EXAMPLES, CUSTOM_GUIDE, CUSTOM_GUIDE_NAME } from './custom-examples.gen'
 import { previewCustom, type PreviewResult } from './custom-render'
 import { renderHost } from './host'
+import { assertCustomLayerEnabled, customLayerEnabled, CUSTOM_LAYER_OFF_HINT } from './custom-gate'
 
 export interface PreviewToolInput {
   dir: string
@@ -25,6 +26,7 @@ export interface PreviewToolInput {
 const bad = (layer: string, message: string, hint: string): { ok: false; report: CustomReport; frames: []; warnings: [] } => ({ ok: false, report: { layer, stage: 'load', message, hint }, frames: [], warnings: [] })
 
 export async function runPreview(i: PreviewToolInput, ctx: PluginContext): Promise<PreviewResult> {
+  assertCustomLayerEnabled('render.preview 不可用')
   const roots: [string | undefined, string][] = [[ctx.workspace, '<workspace>'], [ctx.dataDir, '<data>'], [ctx.settings?.fontsDir as string | undefined, '<fonts>']]
   let r: PreviewResult
   try {
@@ -80,8 +82,11 @@ export async function runTemplates(i: TemplatesToolInput, ctx: PluginContext) {
   const pick = typeof i?.component === 'string' ? i.component : undefined
   const components = COMPONENT_IDS.filter((id) => !pick || id === pick).map((id) => ({ id, label: COMPONENTS[id].label, params: COMPONENTS[id].doc }))
   const examples = CUSTOM_EXAMPLES.map((e) => ({ name: e.name, title: e.title, description: e.description, files: Object.keys(e.files) }))
-  const out: Record<string, unknown> = { components, custom: { ...CUSTOM_CONTRACT, examples, guide: CUSTOM_GUIDE } }
-  if (pick && !components.length && pick !== 'custom') out.warning = `没有内置组件「${pick}」；可用：${COMPONENT_IDS.join('、')}，或自己写 custom`
+  const on = customLayerEnabled()
+  // 关闭时不列自定义层契约 / 示例 / 说明（不把功能宣传成可用）
+  const out: Record<string, unknown> = on ? { components, custom: { ...CUSTOM_CONTRACT, examples, guide: CUSTOM_GUIDE } } : { components, custom: { enabled: false, message: CUSTOM_LAYER_OFF_HINT } }
+  if (!on && (i?.install || i?.example !== undefined)) throw new Error(`render.templates 的自定义层示例 / 安装不可用：${CUSTOM_LAYER_OFF_HINT}`)
+  if (pick && !components.length && pick !== 'custom') out.warning = `没有内置组件「${pick}」；可用：${COMPONENT_IDS.join('、')}${on ? '，或自己写 custom' : ''}`
   if (i?.example !== undefined) {
     const ex = CUSTOM_EXAMPLES.find((e) => e.name === i.example)
     if (!ex) out.warning = `没有示例「${i.example}」；可用：${CUSTOM_EXAMPLES.map((e) => e.name).join('、')}`
@@ -93,6 +98,7 @@ export async function runTemplates(i: TemplatesToolInput, ctx: PluginContext) {
 
 /** 把示例与说明写进工作区（只写 _templates/custom/<name>/ 与 _skills/render-custom-layer/SKILL.md；路径逐个过工作区围栏） */
 export function installGuides(workspace: string | undefined): { root: string; files: string[] } {
+  assertCustomLayerEnabled('render.templates install 不可用')
   if (!workspace) throw new Error('当前调用没有任务工作区：install 只能在办公室任务里用')
   const tampered = workspaceTampered(workspace)
   if (tampered) throw new Error(tampered)

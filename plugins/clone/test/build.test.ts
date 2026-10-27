@@ -345,3 +345,38 @@ test('clone.build：自定义层快照到 input/custom/<id>/（之后改工作�
   })()
   assert.equal(r3.snapshots.custom, undefined)
 })
+
+test('clone.build：自定义动效层总闸关闭 → motion 事件和 layer.custom 跳过并告警，不是构建失败（不加载、不快照）', async () => {
+  const { setCustomLayerGate } = await import('@toolbox/plugin-render-kit')
+  const root = await mkdtemp(join(tmpdir(), 'clone-custom-gated-'))
+  const ws = await customWorkspace(root)
+  const voice = await synthesizeVoice({ project: 'cg', template: customTemplate, script }, ctxOf(root), { synthesize: fakeTts(root, hasFfmpeg) })
+  const seen: any[] = []
+  const deps = {
+    render: async (t: any, _c: unknown, o: any) => {
+      seen.push({ t, o })
+      const layer = join(o.dir, 'layer.mov')
+      await writeFile(layer, 'placeholder')
+      const composite = join(o.dir, 'rendered.mp4')
+      await copyFile(o.base, composite)
+      return { layer, composite }
+    },
+  }
+  setCustomLayerGate(() => false)
+  try {
+    const p = buildClone({ project: 'cg', template: customTemplate, script, voice: voice.path, background: '#ffffff', buildId: 'g1', layer: { custom: [{ dir: 'motion/burst', at: 'e1' }] } }, { ...ctxOf(root), workspace: ws }, deps)
+    if (!hasFfmpeg) await assert.rejects(p)
+    else await p
+    const rec = await readBuildRecord(join(root, 'clone', 'cg', 'builds', 'g1', 'build.json'))
+    assert.equal(rec.steps.find((s) => s.id === 'timeline')!.status, 'done')
+    assert.ok(rec.warnings.some((w) => /自定义动效层未开启.*设置 → 自定义动效层.*e2/.test(w)), rec.warnings.join('|'))
+    assert.equal(rec.snapshots.custom, undefined, '关闭时不快照自定义层')
+    if (hasFfmpeg) {
+      assert.equal(seen[0].o.customs, undefined)
+      assert.equal(seen[0].o.layer?.custom, undefined)
+      assert.ok(!seen[0].t.events.some((e: any) => e.component === 'motion'))
+    }
+  } finally {
+    setCustomLayerGate(undefined)
+  }
+})

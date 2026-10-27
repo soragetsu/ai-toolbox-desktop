@@ -328,6 +328,14 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
     })
     await step('timeline', async () => {
       if (!(timeline.totalFrames > 0)) throw new Error('目标时间线为空，不能出片')
+      // 自定义动效层总闸关闭：custom / motion / overlay-ui 事件和 layer.custom 跳过并告警（不算构建失败），其余照常出片
+      const hasCustom = layerOpt?.custom?.length || timeline.events.some((e) => CUSTOM_COMPONENTS.includes(e.component))
+      if (hasCustom && !(await import('@toolbox/plugin-render-kit')).customLayerEnabled()) {
+        const skipped = timeline.events.filter((e) => CUSTOM_COMPONENTS.includes(e.component))
+        timeline.events = timeline.events.filter((e) => !CUSTOM_COMPONENTS.includes(e.component))
+        if (layerOpt?.custom?.length) delete layerOpt.custom
+        record.warnings.push(`自定义动效层未开启（设置 → 自定义动效层），已跳过 ${skipped.length} 个自定义事件${layerOpt && i.layer?.custom?.length ? ` 和 layer.custom 的 ${i.layer.custom.length} 个自定义层` : ''}：${skipped.map((e) => e.id).join('、') || '无'}；其余内容照常出片。不要尝试绕过，需要时请用户在设置里开启`)
+      }
       record.artifacts.timeline = join(dir, 'target-timeline.json')
       await writeFile(record.artifacts.timeline, JSON.stringify(timeline, null, 2), 'utf8')
       // 自定义层：在拼主轨之前就从本任务工作区加载 + 校验（路径围栏 / 上限 / lint），快照到 input/custom/<id>/，渲染只用快照

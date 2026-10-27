@@ -318,7 +318,7 @@ export function installMock() {
       get: async () => settings,
       set: async (patch: Partial<Settings>) => {
         // 与主进程一致：命令行能力总开关不能经 settings.set 修改（走 creative.setShell）
-        const { 'creative.shell': _ignored, ...rest } = patch
+        const { 'creative.shell': _ignored, 'creative.customLayer': _ignored2, ...rest } = patch
         settings = { ...settings, ...rest }
         reselect()
         return settings
@@ -401,6 +401,8 @@ export function installMock() {
   api.office = createOfficeMock()
   // 命令行能力总开关（默认关闭）：只经 creative.setShell 修改
   const shellSubs = new Set<(s: { enabled: boolean }) => void>()
+  const clSubs = new Set<(s: ReturnType<typeof clState>) => void>()
+  const clState = () => ({ enabled: settings['creative.customLayer'] !== false, isDefault: settings['creative.customLayer'] === undefined, packaged: false })
   api.creative = {
     getShell: async () => ({ enabled: settings['creative.shell'] === true }),
     setShell: async (enabled: boolean) => {
@@ -408,6 +410,20 @@ export function installMock() {
       const s = { enabled: settings['creative.shell'] === true }
       shellSubs.forEach((f) => f(s))
       return s
+    },
+    // 自定义动效层（mock 当开发版：未设置 = 开）
+    getCustomLayer: async () => clState(),
+    setCustomLayer: async (enabled: boolean) => {
+      settings = { ...settings, 'creative.customLayer': enabled === true }
+      const s = clState()
+      clSubs.forEach((f) => f(s))
+      return s
+    },
+    onCustomLayerChange(cb: (s: ReturnType<typeof clState>) => void) {
+      clSubs.add(cb)
+      return () => {
+        clSubs.delete(cb)
+      }
     },
     onShellChange(cb: (s: { enabled: boolean }) => void) {
       shellSubs.add(cb)

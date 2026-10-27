@@ -11,7 +11,7 @@ import leadsPlugin from '@toolbox/plugin-leads'
 import analyzePlugin from '@toolbox/plugin-analyze'
 import clonePlugin from '@toolbox/plugin-clone'
 import webPlugin from '@toolbox/plugin-web'
-import renderKitPlugin, { RK_SCHEME_PRIVILEGES, useElectronHost } from '@toolbox/plugin-render-kit'
+import renderKitPlugin, { RK_SCHEME_PRIVILEGES, setCustomLayerGate, useElectronHost } from '@toolbox/plugin-render-kit'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
@@ -26,6 +26,7 @@ import { BRAND } from '../shared/brand'
 import { isAppUrl } from './app-origin'
 import { registerDshInstallIpc } from './dsh-install'
 import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
+import { customLayerGate, initCreativeCustomLayer, registerCreativeCustomLayerIpc } from './creative-custom-layer'
 import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
 import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
@@ -263,6 +264,9 @@ registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOO
 registerOfficeIpc()
 // 命令行能力总开关 + 任务里的开启提示卡：只认主窗口的专用 IPC（settings:set 改不了）
 registerCreativeShellIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
+// 自定义动效层总闸：同一套做法（值在主进程，settings:set 改不了，只认主窗口专用 IPC）；render-kit 只拿到只读查询函数
+setCustomLayerGate(customLayerGate)
+registerCreativeCustomLayerIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
@@ -298,6 +302,7 @@ app.whenReady().then(async () => {
   mkdirSync(dataDir, { recursive: true })
   userSettings = loadSettings()
   initCreativeShell(userSettings)
+  initCreativeCustomLayer(userSettings)
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()

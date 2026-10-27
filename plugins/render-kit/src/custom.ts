@@ -5,6 +5,7 @@
  * 这里是 Node 侧：路径围栏（复用 plugin-sdk 的 outsideWorkspace / workspaceTampered）、读目录（拒绝链接 / 硬链接 / 越界）、
  * 清单校验、体积上限、静态 lint、结构化报告。页面运行时见 custom-page.ts，渲染见 custom-render.ts。
  */
+import { assertCustomLayerEnabled } from './custom-gate'
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -296,6 +297,7 @@ export function loadCustomDir(abs: string, label: string): LoadedCustom {
 
 /** 解析 + 读：工具入口统一走这里 */
 export function loadCustomLayer(dir: unknown, workspace: string | undefined): LoadedCustom {
+  assertCustomLayerEnabled('自定义层不可用')
   return loadCustomDir(resolveCustomDir(dir, workspace), typeof dir === 'string' ? dir.trim() : String(dir))
 }
 
