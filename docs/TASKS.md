@@ -11,7 +11,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude（账号 A） | 开始 2026-10-28 |
 | [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
-| [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 待接 | — | — |
+| [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 正在做 | Kimi | — |
 | [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 已完成 | Kimi | `19e9d96` |
 | [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 已完成（定性指向脚本跨帧状态，原脚本未复核；未在 Electron 上跑） | Claude（账号 B） | 本分支 `fix(render-kit): 自定义层不确定性给出差异证据…` |
