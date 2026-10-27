@@ -252,6 +252,16 @@ export interface ApprovalLine {
   credits: number
 }
 
+/** dsh 内置命令审批的完整内容：审批卡必须原样全文展示，不截断、不只放在悬停提示里 */
+export interface ShellApprovalDetail {
+  /** 将要执行的完整命令（超过上限的命令在宿主侧直接拒绝，不会截断后送审） */
+  command: string
+  /** 执行目录（任务工作区） */
+  cwd: string
+  /** 本任务里员工用 write / edit 写过、这条命令可能执行到的脚本文件：当前全文（批准后内容变了会被拒绝执行） */
+  files?: { path: string; content: string }[]
+}
+
 export interface ApprovalRequest {
   id: string
   taskId: string
@@ -271,6 +281,8 @@ export interface ApprovalRequest {
   /** P1 一律 0 */
   credits: number
   items?: ApprovalLine[]
+  /** dsh.shell：完整命令与相关脚本（有它时界面不给「同类都批准 / 本任务都批准」） */
+  shell?: ShellApprovalDetail
   route?: Route
   sessionId?: string
   callId?: string

@@ -117,3 +117,44 @@ test('revokeSameKind：付费工具失败后撤掉它的「同类都批准」，
   assert.ok(gate.approvalTools.has('image.generate') && gate.approvalTools.has('clone.voice'))
   assert.ok(!gate.approvalTools.has('editor.probe'))
 })
+
+test('命令审批（dsh.shell）：审批单带完整命令 / 目录 / 脚本，batch=false，「同类都批准」不放行后续命令', async () => {
+  const { gate, requested } = setup()
+  const shell = { name: 'dsh.shell', description: '执行命令', requiresApproval: true }
+  const command = 'Get-ChildItem\n' + 'x'.repeat(3000)
+  const input = { command, cwd: 'C:\ws\t1', files: [{ path: 'run.ps1', content: 'Write-Output 1' }] }
+  const p = gate.check({ tool: shell, input, sessionId: 'office-editor', route: 'local' })
+  await tick()
+  const a = requested()[0].approval
+  assert.equal(a.batch, false)
+  assert.equal(a.kind, 'external')
+  assert.deepEqual(a.shell, input, '完整命令原样带给界面，不截断')
+  gate.resolve(a.id, 'approve_same_kind')
+  assert.deepEqual(await p, { ok: true })
+  const p2 = gate.check({ tool: shell, input: { command: 'echo 2', cwd: 'C:\ws\t1' }, sessionId: 'office-editor', route: 'local' })
+  await tick()
+  assert.equal(gate.pending().length, 1, '下一条命令仍要老板单独批')
+  assert.notEqual(requested()[1].auto, true)
+  gate.resolve(gate.pending()[0].id, 'reject')
+  assert.equal((await p2).ok, false)
+  // 直接走 request() 想带 batch:true 也不行
+  const p3 = gate.request({ taskId: 't1', employeeId: 'editor', kind: 'external', cls: 'dsh.shell', tool: 'dsh.shell', batch: true, blockAll: false, title: 'x', credits: 0 })
+  await tick()
+  assert.equal(gate.pending()[0].batch, false)
+  gate.resolve(gate.pending()[0].id, 'approve_same_kind')
+  await p3
+  const p4 = gate.request({ taskId: 't1', employeeId: 'editor', kind: 'external', cls: 'dsh.shell', tool: 'dsh.shell', batch: true, blockAll: false, title: 'x', credits: 0 })
+  await tick()
+  assert.equal(gate.pending().length, 1)
+  gate.clearTask('t1')
+  await p4
+})
+
+test('命令审批（dsh.shell）：没有完整命令、不在办公室任务里一律拒绝', async () => {
+  const { gate, events } = setup()
+  const shell = { name: 'dsh.shell', requiresApproval: true }
+  assert.equal((await gate.check({ tool: shell, input: { command: 'echo' }, sessionId: 'office-editor', route: 'local' })).ok, false, '缺 cwd')
+  assert.equal((await gate.check({ tool: shell, input: {}, sessionId: 'office-editor', route: 'local' })).ok, false)
+  assert.equal((await gate.check({ tool: shell, input: { command: 'echo', cwd: '/w' }, sessionId: 'expert-chat-1', route: 'local' })).ok, false)
+  assert.equal(events.length, 0)
+})
