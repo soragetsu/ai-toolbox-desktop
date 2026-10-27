@@ -9,24 +9,26 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 已完成 | Kimi | `7aa6f08` |
-| [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机手动验收待做） | Claude Sonnet 5.5（本会话，2026-10-28 05:02 开始） | 81e5685 |
-| [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 已完成（待真机复核） | Claude Sonnet 5.5（本会话，2026-10-28 05:06 开始） | `ace4112` |
+| [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机手动验收待做） | Claude（账号 A） | `81e5685` |
+| [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 已完成（待真机复核，见 ADR-001） | Claude（账号 B） | `ace4112` |
 | [TASK-CLONE-BUILD-FREEFORM](./TASK-CLONE-BUILD-FREEFORM.md) | 复刻自由化：`clone.build` 收 `events`、模板改为可选 | Kimi | K3.1 Pro | 已完成 | Kimi | `d42341b` |
 | [TASK-P2-11-READ-BUDGET](./TASK-P2-11-READ-BUDGET.md) | 读图撞输出长度上限时放大预算重试一次 | Kimi | K3.1 Pro | 已完成 | Kimi | `d8c0b56` |
 
-（进行中的排最上面，已完成的行保留，方便回溯谁做过什么。）
+（待接的排最上面，已完成的行保留，方便回溯谁做过什么。）
 
 ## 并行分组（避免撞文件）
 
 | 组 | 工单 | 独占目录 |
 | --- | --- | --- |
-| A | OUTPUT-PREVIEW | `apps/desktop/src/main/{office,assets,index}.ts`、渲染层预览组件 |
-| B | CLONE-READ-QUALITY | `plugins/clone/src/`、`docs/adr/` |
-| C | SHELL-ARTIFACT-INSPECT | `packages/agent/src/{shell-rules,builtin-policy}.ts` |
+| A | EVENT-LOG-AND-CANCEL | `packages/agent/src/direct-adapter.ts`、`packages/agent/src/office/engines.ts` |
+| B | CUSTOM-LAYER-DETERMINISM | `plugins/render-kit/src/custom*.ts`、`host.ts`、`png.ts` |
+| C | SHELL-ARTIFACT-INSPECT（已完成） | `packages/agent/src/dsh/{shell-rules,builtin-policy}.ts` |
 
-**三组互不重叠，可同时开工**（不同机器 / 不同终端，各自 `git pull` 同一分支）。
+A 与 C 同属 `packages/agent` 但文件不重叠；C 已完成，A 可以直接开工。
+B 与两者都不冲突。
 
-下一批（P2-9 直连事件流水、P2-12 取消噪音、自定义层不确定性、`g-memory` 断言、工作区围栏策略）
-都在 `plugins/render-kit`、`packages/office/src/task-service.ts`、`packages/plugin-sdk/src/workspace.ts`，
-与上面三组不冲突，等有人交单后再派。
+下一批候选（等有空余执行者再派）：工作区围栏策略（P2-10，`packages/plugin-sdk/src/workspace.ts`，建议 Opus）、
+`custom-e2e` 的 `g-memory` 断言（`plugins/render-kit/test/`，建议 Haiku）、读片 `expectedCalls` 因分批核对偏低（`plugins/clone/src/read.ts`，建议 Sonnet）。
