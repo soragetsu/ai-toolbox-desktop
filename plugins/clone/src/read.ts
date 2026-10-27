@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
 import { makeTiles, type Structure } from '@toolbox/plugin-analyze'
@@ -13,10 +13,16 @@ import {
 import { REPORT_FILE, renderReport } from './report'
 import { R4_SCHEMA, R5_SCHEMA, extractJson, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
 import { isLengthLimitError } from './script'
-import type { Analysis, Confidence, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
+import type { Analysis, Confidence, Downgrade, DowngradeCode, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
 
 export const VISION_FEATURE = 'clone.vision'
 export const CACHE_FILE = 'clone-read.json'
+/** 每一轮的原始输出 / 校验错误落盘目录（任务目录下），出问题时直接看 */
+export const ROUNDS_DIR = 'read-rounds'
+/** 核对轮最多分几批（每批 ≤ MAX_IMAGES_PER_CALL 张图），让引用不同拼图页的结论都有机会被核对 */
+export const MAX_VERIFY_BATCHES = 3
+/** 一次读片最多核对多少条结论 */
+const CLAIM_LIMIT = 40
 /** 每次请求最多几张图（C1-C2-BRIEF §4.2：R4 ≤ 6，单段细读 2–3） */
 export const MAX_IMAGES_PER_CALL = 6
 export const MAX_SECTIONS = 6
@@ -62,6 +68,11 @@ const msOf = (sec: unknown, max: number) => {
   const n = Number(sec)
   return Number.isFinite(n) ? Math.max(0, Math.min(max, Math.round(n * 1000))) : undefined
 }
+/** 模型给的秒数明显落在片外（留 0.5 秒容差） */
+const outOfRange = (sec: unknown, durationMs: number) => {
+  const n = Number(sec)
+  return sec !== undefined && sec !== null && Number.isFinite(n) && (n < 0 || n * 1000 > durationMs + 500)
+}
 const clockS = (ms: number) => `${(ms / 1000).toFixed(2)}s`
 const str = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
@@ -98,7 +109,8 @@ class Reader {
   provider?: string
   model?: string
   warnings: string[] = []
-  checks = { passed: 0, dropped: 0, downgraded: 0, unverified: 0 }
+  checks: Analysis['checks'] = { passed: 0, dropped: 0, downgraded: 0, unverified: 0 }
+  reasons: Partial<Record<DowngradeCode, number>> = {}
   openQuestions: OpenQuestion[] = []
   ev: EvidenceIndex
   durationMs: number
@@ -140,8 +152,14 @@ class Reader {
   }
 
   /** 一轮结构化问答：长度或格式失败自动重试一次；配额用尽向上抛，其他失败返回 ok: false */
-  async ask<T>(round: string, user: LlmContentPart[], schema: Schema, check?: (v: any) => string[]): Promise<Ask<T>> {
+  async ask<T>(round: string, user: LlmContentPart[], schema: Schema, tag: string, check?: (v: any) => string[]): Promise<Ask<T>> {
     const nImg = user.filter((p) => p.type === 'image').length
+    const pagesUsed = user.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^拼图页 ([\w.-]+)/gm)].map((m) => m[1]) : []))
+    const trace: { attempt: number; maxTokens: number; raw?: string; errors?: string[]; callError?: string }[] = []
+    const fin = async (res: Ask<T>): Promise<Ask<T>> => {
+      await this.dump(tag, { round, images: nImg, pages: pagesUsed, ok: res.ok, ...(res.ok ? { value: res.value } : { error: res.error }), attempts: trace })
+      return res
+    }
     const messages: LlmCallRequest['messages'] = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user }]
     let budget = readBudget({ images: nImg })
     let lastErr = ''
@@ -151,12 +169,15 @@ class Reader {
       this.images += nImg
       let text: string
       try {
+        trace.push({ attempt, maxTokens: budget })
         const r = await this.llm({ messages, temperature: 0.2, maxTokens: budget })
         this.provider = r.provider
         this.model = r.model
         text = r.content
+        trace[trace.length - 1].raw = String(text).slice(0, 20000)
       } catch (e: any) {
         const msg = String(e?.message ?? e)
+        trace[trace.length - 1].callError = msg.slice(0, 500)
         if (isLengthLimitError(msg)) {
           if (attempt === 0) {
             budget = readBudget({ images: nImg, attempt: 1 })
@@ -165,10 +186,10 @@ class Reader {
             this.warnings.push(`${round}轮撞长度上限，已放大输出预算到 ${budget}（maxTokens=${budget}）重试一次`)
             continue
           }
-          return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
+          return fin({ ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` })
         }
-        if (/\b429\b|rate.?limit|配额|额度/.test(msg)) throw new Error(msg) // 服务端节流：不重试，直接上抛
-        return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
+        if (/\b429\b|rate.?limit|配额|额度/.test(msg)) { await fin({ ok: false, error: msg.slice(0, 200) }); throw new Error(msg) } // 服务端节流：不重试，直接上抛
+        return fin({ ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` })
       }
       let errors: string[]
       let value: any
@@ -179,15 +200,33 @@ class Reader {
       } catch (e: any) {
         errors = [String(e?.message ?? e)]
       }
-      if (!errors.length) return { ok: true, value }
+      trace[trace.length - 1].errors = errors.slice(0, 10)
+      if (!errors.length) return fin({ ok: true, value })
       lastErr = errors.slice(0, 3).join('；')
       messages.push({ role: 'assistant', content: String(text).slice(0, 8000) }, { role: 'user', content: retryPrompt(errors) })
     }
-    return { ok: false, error: `${round}输出两次都不符合格式：${lastErr}` }
+    return fin({ ok: false, error: `${round}输出两次都不符合格式：${lastErr}` })
   }
 
+  /** 最佳努力落盘到 <任务目录>/read-rounds/<name>.json；写失败不影响读片 */
+  async dump(name: string, data: unknown) {
+    try {
+      const dir = join(this.loc.dir, ROUNDS_DIR)
+      await mkdir(dir, { recursive: true })
+      await writeFile(join(dir, `${name}.json`), JSON.stringify(data, null, 2), 'utf8')
+    } catch { /* 诊断文件，写不了就算了 */ }
+  }
+
+  /** 单条结论的降级：记一次原因码，返回要写到条目上的 downgrade 字段 */
+  reason(code: DowngradeCode, note: string): Downgrade {
+    this.reasons[code] = (this.reasons[code] ?? 0) + 1
+    return { code, note }
+  }
+
+  /** 整轮没出结果：计一次降级（原因码 round-failed），问题进报告的待确认项 */
   downgrade(note: string, atMs?: number) {
     this.checks.downgraded++
+    this.reason('round-failed', note)
     this.warnings.push(note)
     this.openQuestions.push({ q: note, ...(atMs !== undefined ? { atMs } : {}) })
   }
@@ -306,7 +345,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
     { type: 'text', text: [r1Prompt(Math.min(overview.length, 4)), '', vocabForPrompt(), '', `指标：${JSON.stringify(metrics)}`, `镜头：${r.shotList()}`, '逐字转写（字 id + 字 + @起始秒）：', r.transcript(), '', shapeHint(R1_SHAPE)].join('\n') },
     ...(await r.pageParts(overview.slice(0, 4))),
   ]
-  const r1 = await r.ask<R1Out>('粗读', r1User, r1Schema(FORMAT_IDS, SYSTEM_KINDS))
+  const r1 = await r.ask<R1Out>('粗读', r1User, r1Schema(FORMAT_IDS, SYSTEM_KINDS), 'R1-overview')
   if (!r1.ok && r.calls <= 2 && /调用失败/.test(r1.error)) {
     if (r.lastLengthRetryBudget) {
       throw new Error(`${r1.error}。已自动放大输出预算重试过一次（最近一次 maxTokens=${r.lastLengthRetryBudget}）。下一步：在 设置 → 模型 →「拆片 · 读图」换一个非推理模型（或用自选提供方里支持图片的模型），或调大该提供方的「最大输出长度」；提供方已填写最大输出长度时会覆盖工具预算，需在提供方设置里调整`)
@@ -375,7 +414,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
         { type: 'text', text: [r2Prompt(sec.phase, clockS(sec.startMs), clockS(sec.endMs)), `已知系统：${known}`, `这段的镜头：${r.shotList(sec.startMs, sec.endMs) || '—'}`, '这段的逐字转写：', r.transcript(sec.startMs, sec.endMs), '', shapeHint(R2_SHAPE)].join('\n') },
         ...(await r.pageParts(sec.pages.slice(0, 3))),
       ]
-      const a = await r.ask<any>(`细读「${sec.phase}」`, user, r2Schema(EVENT_KINDS, FRAMINGS))
+      const a = await r.ask<any>(`细读「${sec.phase}」`, user, r2Schema(EVENT_KINDS, FRAMINGS), `R2-${sec.id}`)
       r.progress(0.3 + 0.3 * (++done / targets.length), `细读 ${done}/${targets.length} 段`)
       if (!a.ok) return r.downgrade(`细读「${sec.phase}」失败，这段只保留粗读结论：${a.error}`, sec.startMs)
       for (const e of a.value.events ?? []) {
@@ -384,9 +423,17 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
         if (!evd.length || atMs === undefined) { r.checks.dropped++; continue }
         const untilMs = msOf(e.until, D)
         let anchor: TimelineEvent['anchor'] = { atMs }
+        let downgrade: Downgrade | undefined
         if (r.ev.hasWord(e.word)) anchor = { word: e.word, edge: e.edge === 'end' ? 'end' : 'start' }
-        else if (e.word) r.checks.downgraded++ // 引用了不存在的字：退到按时间锚定
-        events.push({ id: '', section: sec.id, system: str(e.system, 40) || 'sys-other', kind: e.kind, atMs, ...(untilMs !== undefined && untilMs > atMs ? { untilMs } : {}), anchor, serves: str(e.serves), detail: cleanDetail(e.detail), evidence: evd, confidence: 'unverified' })
+        else if (e.word) { // 引用了不存在的字：退到按时间锚定
+          r.checks.downgraded++
+          downgrade = r.reason('word-missing', `引用的字 ${str(e.word, 20)} 不存在，已改按时间锚定`)
+        }
+        if (!downgrade && outOfRange(e.at, D)) { // 时间落在片外：msOf 已夹回片内，留个记号
+          r.checks.downgraded++
+          downgrade = r.reason('out-of-range', `模型给的时间 ${Number(e.at)}s 超出片长，已夹回 ${clockS(atMs)}`)
+        }
+        events.push({ id: '', section: sec.id, system: str(e.system, 40) || 'sys-other', kind: e.kind, atMs, ...(untilMs !== undefined && untilMs > atMs ? { untilMs } : {}), anchor, serves: str(e.serves), detail: cleanDetail(e.detail), evidence: evd, confidence: 'unverified', ...(downgrade ? { downgrade } : {}) })
       }
       for (const x of a.value.shots ?? []) if (r.ev.hasShot(x.id)) shotLabels.set(x.id, { id: x.id, framing: x.framing, face: !!x.face, ...(str(x.subjectPos, 20) ? { subjectPos: str(x.subjectPos, 20) } : {}) })
       for (const q of a.value.openQuestions ?? []) r.openQuestions.push(oq(r, q))
@@ -399,7 +446,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
       const pages: string[] = []
       for (const t of moments) pages.push(...(await r.tiles({ start: Math.max(0, t - 600) / 1000, end: Math.min(D, t + 600) / 1000, frames: 4, columns: 2, rows: 2, cell: 540 })).slice(0, 1))
       if (pages.length) {
-        const a = await r.ask<any>('读字', [{ type: 'text', text: [R3_PROMPT, '', shapeHint(R3_SHAPE)].join('\n') }, ...(await r.pageParts(pages))], r3Schema(TEXT_ROLES))
+        const a = await r.ask<any>('读字', [{ type: 'text', text: [R3_PROMPT, '', shapeHint(R3_SHAPE)].join('\n') }, ...(await r.pageParts(pages))], r3Schema(TEXT_ROLES), 'R3-text')
         if (!a.ok) r.downgrade(`读字失败：${a.error}`)
         else {
           for (const x of a.value.texts ?? []) {
@@ -408,7 +455,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
             if (!evd.length || startMs === undefined || !str(x.text)) { r.checks.dropped++; continue }
             const endMs = msOf(x.until, D)
             const box = Array.isArray(x.box) && x.box.length === 4 ? (x.box.map((v: number) => +Number(v).toFixed(3)) as OnScreenText['box']) : undefined
-            texts.push({ id: `ot${texts.length + 1}`, text: str(x.text, 200), role: x.role, startMs, ...(endMs !== undefined && endMs > startMs ? { endMs } : {}), ...(box ? { box } : {}), style: { ...(str(x.style?.sizeTier, 4) ? { sizeTier: str(x.style.sizeTier, 4) } : {}), ...(str(x.style?.color, 20) ? { color: str(x.style.color, 20) } : {}), ...(typeof x.style?.stroke === 'boolean' ? { stroke: x.style.stroke } : {}) }, evidence: evd, confidence: 'unverified' })
+            texts.push({ id: `ot${texts.length + 1}`, text: str(x.text, 200), role: x.role, startMs, ...(endMs !== undefined && endMs > startMs ? { endMs } : {}), ...(box ? { box } : {}), style: { ...(str(x.style?.sizeTier, 4) ? { sizeTier: str(x.style.sizeTier, 4) } : {}), ...(str(x.style?.color, 20) ? { color: str(x.style.color, 20) } : {}), ...(typeof x.style?.stroke === 'boolean' ? { stroke: x.style.stroke } : {}) }, evidence: evd, confidence: 'unverified', ...(outOfRange(x.at, D) ? { downgrade: (r.checks.downgraded++, r.reason('out-of-range', `模型给的时间 ${Number(x.at)}s 超出片长，已夹回 ${clockS(startMs)}`)) } : {}) })
           }
           for (const q of a.value.openQuestions ?? []) r.openQuestions.push(oq(r, q))
         }
@@ -420,42 +467,67 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   // R4 核对
   r.progress(0.7, '核对：逐条回到证据里查')
   const claims = buildClaims(r, hook, systems, events, texts)
-  const verdicts = new Map<string, { verdict: string; reason: string; fix?: any }>()
-  const covered = new Set<string>()
-  if (claims.length) {
-    const imgs = pickImages(r, claims)
-    for (const c of claims) if (c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && imgs.includes(im)) || r.ev.hasWord(x) })) covered.add(c.id)
-    const list = claims.filter((c) => covered.has(c.id))
-    if (list.length) {
-      const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`), '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
-      for (const im of imgs) {
-        const page = [...r.ev.pages.values()].find((p) => p.path === im)
-        parts.push({ type: 'text', text: page ? `拼图页 ${page.id}：` : `帧 ${im}：` }, await r.image(im))
-      }
-      const a = await r.ask<{ verdicts: { id: string; verdict: string; reason: string; fix?: any }[] }>('核对', parts, R4_SCHEMA)
-      if (a.ok) for (const v of a.value.verdicts) verdicts.set(v.id, v)
-      else r.downgrade(`核对轮失败，结论都标为未核对：${a.error}`)
+  type Verdict = { id: string; verdict: string; reason: string; fix?: any }
+  const verdicts = new Map<string, Verdict>()
+  const covered = new Map<string, number>() // 结论 id → 第几批核对覆盖了它
+  const roundFailed = new Set<string>()
+  const conflicts = new Set<string>()
+  const outcomes = new Map<string, string>()
+  let remaining = claims
+  for (let batch = 1; batch <= MAX_VERIFY_BATCHES && remaining.length; batch++) {
+    const imgs = pickImages(r, remaining)
+    const list = remaining.filter((c) => c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && imgs.includes(im)) || r.ev.hasWord(x) }))
+    if (!list.length) break
+    for (const c of list) covered.set(c.id, batch)
+    const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`), '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
+    for (const im of imgs) {
+      const page = [...r.ev.pages.values()].find((p) => p.path === im)
+      parts.push({ type: 'text', text: page ? `拼图页 ${page.id}：` : `帧 ${im}：` }, await r.image(im))
     }
+    const a = await r.ask<{ verdicts: Verdict[] }>('核对', parts, R4_SCHEMA, `R4-verify-${batch}`)
+    if (a.ok) {
+      for (const v of a.value.verdicts) {
+        const prev = verdicts.get(v.id)
+        if (prev && prev.verdict !== v.verdict) conflicts.add(v.id)
+        verdicts.set(v.id, v)
+      }
+    } else {
+      r.downgrade(`核对轮失败，结论都标为未核对：${a.error}`)
+      for (const c of list) roundFailed.add(c.id)
+    }
+    remaining = remaining.filter((c) => !covered.has(c.id))
   }
-  const apply = <T extends { confidence?: Confidence }>(id: string, item: T, onFix: (fix: any) => void, describe: string, atMs?: number, evidence?: string[]): boolean => {
+  /** 没能核对的结论：记原因码（round-failed 已在整轮失败时计过一次，这里不重复计） */
+  const unchecked = (item: { confidence?: Confidence; downgrade?: Downgrade }, id: string | undefined): true => {
+    item.confidence = 'unverified'
+    r.checks.unverified++
+    const code: DowngradeCode = id === undefined || !covered.has(id) ? 'no-evidence' : conflicts.has(id) ? 'conflict' : roundFailed.has(id) ? 'round-failed' : 'unverifiable'
+    const note = { 'no-evidence': id === undefined ? `超出核对上限（${CLAIM_LIMIT} 条）` : `证据不在前 ${MAX_VERIFY_BATCHES} 批核对用的图里`, conflict: '核对轮对这一条前后给出互相矛盾的判定', 'round-failed': '所在核对批次整轮失败', unverifiable: '核对轮回应里没有这一条' }[code as 'no-evidence' | 'conflict' | 'round-failed' | 'unverifiable']
+    if (id !== undefined) outcomes.set(id, code)
+    if (!item.downgrade) item.downgrade = code === 'round-failed' ? { code, note } : r.reason(code, note)
+    return true
+  }
+  const apply = <T extends { confidence?: Confidence; downgrade?: Downgrade }>(id: string, item: T, onFix: (fix: any) => void, describe: string, atMs?: number, evidence?: string[]): boolean => {
     const v = verdicts.get(id)
-    if (!v) { item.confidence = 'unverified'; r.checks.unverified++; return true }
+    if (!v || conflicts.has(id)) return unchecked(item, id)
     if (v.verdict === 'drop') {
       r.checks.dropped++
+      outcomes.set(id, 'dropped')
       r.openQuestions.push({ q: `核对未通过、已删除：${describe}——${str(v.reason, 200)}`, ...(atMs !== undefined ? { atMs } : {}), ...(evidence?.length ? { evidence } : {}) })
       return false
     }
     if (v.verdict === 'fix' && v.fix) onFix(v.fix)
     item.confidence = 'checked'
+    outcomes.set(id, v.verdict === 'fix' ? 'checked-fix' : 'checked')
     r.checks.passed++
     return true
   }
   const hookClaim = claims.find((c) => c.kind === 'hook')
   if (hookClaim) apply(hookClaim.id, hook, (f) => { if (str(f.text)) hook.visual = str(f.text) }, `钩子：${hook.visual}`, 0, hook.evidence)
-  const keptSystems = systems.filter((x) => { const c = claims.find((y) => y.ref === x); return c ? apply(c.id, x, (f) => { if (str(f.behavior)) x.behavior = str(f.behavior) }, `系统 ${x.id}：${x.behavior}`, undefined, x.evidence) : true })
+  const keptSystems = systems.filter((x) => { const c = claims.find((y) => y.ref === x); return c ? apply(c.id, x, (f) => { if (str(f.behavior)) x.behavior = str(f.behavior) }, `系统 ${x.id}：${x.behavior}`, undefined, x.evidence) : unchecked(x, undefined) })
   const keptEvents = events.filter((e) => {
     const c = claims.find((y) => y.ref === e)
-    if (!c) return true
+    if (!c) return unchecked(e, undefined)
     return apply(c.id, e, (f) => {
       if (str(f.serves)) e.serves = str(f.serves)
       if (str(f.text)) e.detail.text = str(f.text, 200)
@@ -467,7 +539,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   })
   const keptTexts = texts.filter((o) => {
     const c = claims.find((y) => y.ref === o)
-    if (!c) return true
+    if (!c) return unchecked(o, undefined)
     return apply(c.id, o, (f) => {
       if (str(f.text)) o.text = str(f.text, 200)
       const at = msOf(f.at, D)
@@ -476,6 +548,8 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
       if (until !== undefined && until > o.startMs) o.endMs = until
     }, `画面文字「${o.text}」（${clockS(o.startMs)}）`, o.startMs, o.evidence)
   })
+
+  await r.dump('R4-claims', claims.map((c) => ({ id: c.id, kind: c.kind, text: c.text, evidence: c.evidence, batch: covered.get(c.id) ?? null, verdict: verdicts.get(c.id) ?? null, outcome: outcomes.get(c.id) ?? null })))
 
   // 组装 timeline
   const timeline: Timeline = {
@@ -493,7 +567,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   // R5 迁移（不带图）
   r.progress(0.85, '整理可迁移 / 必须重做的部分')
   const draft = { format: { id: fmtId, def: fmtDef, why: fmtWhy, confidence: R1.format?.confidence }, thesis: R1.thesis, hook, systems: keptSystems.map(({ evidence: _e, ...x }) => x), arc: sections.map((x) => ({ phase: x.phase, words: x.words, start: x.startMs / 1000, end: x.endMs / 1000 })), events: keptEvents.slice(0, 60).map((e) => ({ system: e.system, kind: e.kind, at: e.atMs / 1000, word: 'word' in e.anchor ? e.anchor.word : null, serves: e.serves, text: e.detail.text })), texts: keptTexts.slice(0, 30).map((o) => ({ text: o.text, role: o.role, at: o.startMs / 1000 })) }
-  const r5 = await r.ask<any>('迁移', [{ type: 'text', text: [R5_PROMPT, '', '前面的分析：', JSON.stringify(draft), '', '逐字转写：', r.transcript(), '', shapeHint(R5_SHAPE)].join('\n') }], R5_SCHEMA)
+  const r5 = await r.ask<any>('迁移', [{ type: 'text', text: [R5_PROMPT, '', '前面的分析：', JSON.stringify(draft), '', '逐字转写：', r.transcript(), '', shapeHint(R5_SHAPE)].join('\n') }], R5_SCHEMA, 'R5-transfer')
   if (!r5.ok) r.downgrade(`迁移建议没生成：${r5.error}`)
   const R5 = r5.ok ? r5.value : { transferable: [], notTransferable: [], payoff: null, cta: null }
 
@@ -511,7 +585,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
     transferable: (R5.transferable ?? []).map((x: unknown) => str(x, 200)).filter(Boolean),
     notTransferable: (R5.notTransferable ?? []).map((x: unknown) => str(x, 200)).filter(Boolean),
     openQuestions: r.openQuestions,
-    checks: r.checks,
+    checks: { ...r.checks, ...(Object.keys(r.reasons).length ? { reasons: { ...r.reasons } } : {}) },
     meta: { depth, promptVersion: PROMPT_VERSION, ...(r.provider ? { provider: r.provider } : {}), ...(r.model ? { model: r.model } : {}), createdAt: new Date().toISOString(), calls: r.calls, images: r.images, wordLevel: s.speech.wordLevel },
   }
 
@@ -595,7 +669,7 @@ function buildClaims(r: Reader, hook: Analysis['hook'], systems: Analysis['syste
   for (const x of systems) push('system', `系统 ${x.id}（${x.kind}）：${x.role}，${x.behavior}`, x.evidence, x)
   for (const e of events) push('event', `${e.system} 在 ${clockS(e.atMs)}${e.untilMs !== undefined ? `–${clockS(e.untilMs)}` : ''} ${e.kind}${'word' in e.anchor ? `，落在 ${e.anchor.word}「${r.ev.word(e.anchor.word)?.text ?? ''}」` : ''}${e.detail.text ? `，文字「${e.detail.text}」` : ''}${e.detail.position ? `，位置 ${e.detail.position}` : ''}；服务：${e.serves}`, e.evidence, e)
   for (const o of texts) push('text', `画面文字「${o.text}」（${o.role}）在 ${clockS(o.startMs)} 出现${o.style.color ? `，颜色 ${o.style.color}` : ''}`, o.evidence, o)
-  return out.slice(0, 40)
+  return out.slice(0, CLAIM_LIMIT)
 }
 
 /** 核对轮用的图：按被引用次数挑最多 MAX_IMAGES_PER_CALL 张（多条结论共用一页） */
