@@ -42,6 +42,8 @@ export interface Settings {
   cloudUrl: string
   /** 高级 Agent 模式（DeepSeek Harness），重启后生效 */
   advancedAgent: boolean
+  /** 免费模式（试用期不扣积分，默认开）：不弹计费审批、付费工具失败按普通失败重试。关掉即恢复积分审批 */
+  billingFree?: boolean
   /** 旧版 AI 助手 / 智能客服使用的模型：只读，已迁移到 llmDefault / llmFeatures */
   llmAssistant?: LlmSelection
   llmService?: LlmSelection
@@ -151,8 +153,10 @@ export interface AgentStatusInfo {
   advancedAgent: boolean
   /** dsh 组件是否已安装 */
   dshInstalled: boolean
-  /** AI 助手当前使用的模型；custom = 用户自带 Key 的提供方（此时不走 dsh） */
+  /** AI 助手当前使用的模型；custom = 用户自带 Key 的提供方 */
   model?: { provider: string; model: string; custom: boolean }
+  /** 高级模式开着却没走 dsh 的原因（组件未装 / 提供方接口不认识），设置页直接显示 */
+  kernelNote?: string
 }
 
 /** 高级模式组件安装进度（agent:installDshProgress） */

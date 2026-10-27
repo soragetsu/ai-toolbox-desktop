@@ -26,7 +26,7 @@ import { cloneSpeechRoutes } from './clone-speech'
 export function buildApp(cfg: Config = loadConfig()): FastifyInstance & { ctx: AppContext } {
   const app = Fastify({ logger: cfg.logger, bodyLimit: 2 * 1024 * 1024, trustProxy: true })
   const db = openDb(cfg.dbPath)
-  const ctx: AppContext = { cfg, db, billing: new Billing(db, cfg.pricing), douyin: new DouyinService(db, cfg.douyin, cfg.fetch, app.log) }
+  const ctx: AppContext = { cfg, db, billing: new Billing(db, cfg.pricing, cfg.billingMode === 'free'), douyin: new DouyinService(db, cfg.douyin, cfg.fetch, app.log) }
 
   // 保留原始请求体：抖音 Webhook 验签需要
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (req, body, done) => {

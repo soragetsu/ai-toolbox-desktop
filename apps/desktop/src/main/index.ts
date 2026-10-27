@@ -18,7 +18,7 @@ import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } fr
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset, isInside } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
-import { llmCall, llmTarget, registerLlmIpc, type LlmHost } from './llm'
+import { dshUpstream, llmCall, llmTarget, registerLlmIpc, type DshUpstream, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
@@ -45,6 +45,10 @@ let experts: ExpertRunner
 let ctx: PluginContext
 let dataDir = ''
 let userSettings: UserSettings
+/** 高级模式的模型上游（启动时决定，见 llm.ts 的 dshUpstream） */
+let dshLlm: DshUpstream | undefined
+/** 高級模式开着却没启用 dsh 的原因，显示在设置页 */
+let dshBlockReason: string | undefined
 
 /** 写入设置：持久化 + 原地同步到插件 ctx.settings，并通知界面刷新内核状态 */
 function updateSettings(patch: Partial<UserSettings>) {
@@ -140,11 +144,16 @@ async function initCore() {
   // Agent 内核：默认直连 DeepSeek（经云端中转）。
   // 设置里开启「高级 Agent 模式」且已安装 DeepSeek Harness 组件时，改用 DshAdapter，出错自动降级到直连（兼容模式）。
   // 环境变量 TOOLBOX_AGENT=direct|dsh 可强制指定（调试用）。切换设置后重启生效。
-  // AI 助手的模型每轮对话开始时按设置解析：官方云端（默认）或自定义提供方（直连，不扣积分）；
-  // dsh 只支持官方云端，选了自定义提供方时本轮直接走 DirectAdapter（preferFallback）。
+  // AI 助手的模型每轮对话开始时按设置解析：官方云端（默认）或自建提供方（本机直连厂商、不扣积分）。
+  // 高级模式下两种都能用：官方云端经桥转发到云端中转，OpenAI 兼容的自建提供方由桥原样转发到它的 baseURL
+  // （dsh 的模型适配器是 dsh-llm-pi-ai，说 openai-completions）。只有 Anthropic / Gemini 这类原生协议说不通，
+  // 这时才不启用 dsh，并把原因写进 kernelNote 显示出来。
   const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
-  const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
+  dshLlm = dshUpstream(llmHost)
+  dshBlockReason = dshLlm.ok ? undefined : dshLlm.reason
+  const forced = process.env.TOOLBOX_AGENT === 'dsh' ? true : process.env.TOOLBOX_AGENT === 'direct' ? false : undefined
+  const useDsh = dshLlm.ok && (forced ?? (Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)))
   // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）；
   // dsh 的 cwd / workspace-write 沙箱根是 <userData>/workspaces（不是 dataDir），每个任务一个子目录；
   // 内置读写 / 命令工具只给有对应能力的员工会话（sessionBuiltins），AI 助手 / 专家团会话一个都拿不到
@@ -153,19 +162,16 @@ async function initCore() {
         home: join(app.getPath('userData'), 'dsh'),
         workspace: join(app.getPath('userData'), 'workspaces'),
         runtimeDirs: dshDirs,
+        llm: dshLlm.ok ? dshLlm.upstream : undefined,
+        model: dshLlm.ok ? dshLlm.model : undefined,
         sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']),
         sessionBuiltins: officeSessionBuiltins(teamOf(), userSettings['office.customEmployees']),
         // 命令行能力默认关闭：总开关 creative.shell 关着时 patch 里没有 pwsh / bash（员工勾了 shell 也一样）
         shellEnabled: officeShellExposed(),
       })
     : undefined
-  core = dsh
-    ? new AgentCore(
-        dsh,
-        ctx,
-        { fallback: direct, preferFallback: () => assistantCustom() },
-      )
-    : new AgentCore(direct, ctx)
+  // 不再用 preferFallback 把自定义模型踢回直连：上游已经接进去了，出问题走正常的降级（fallback）
+  core = dsh ? new AgentCore(dsh, ctx, { fallback: direct }) : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
   // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）；session 给自定义层的独立分区 + rk-layer 协议 + 黑洞代理 + 请求白名单，app 给内存看门狗
   useElectronHost({ BrowserWindow, session, app })
@@ -187,16 +193,21 @@ async function initCore() {
     updateCustomEmployees: (custom) => updateSettings({ 'office.customEmployees': custom }),
     llm: () => llmTarget(llmHost, 'assistant'),
     dsh,
-    // 自建员工改动后 office.ts 会 updateSessions，dsh 在空闲时带新 patch 重启，所以自建员工也能走 dsh
-    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
+    // 自建员工改动后 office.ts 会 updateSessions，dsh 在空闲时带新 patch 重启，所以自建员工也能走 dsh。
+    // 自建模型提供方不再排除：只要 dsh 起来且没降级，员工就走 dsh（上游已在 DshAdapter 的 llm 里接好）
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh',
   })
 }
 
-/** dsh 运行时候选目录：用户下载的组件 → 安装包内置（可选打包 dist:win:dsh）→ 开发时的 packages/agent */
+/**
+ * dsh 运行时候选目录：用户下载的组件 → 安装包内置（可选打包 dist:win:dsh）→ 开发时的 packages/agent / 仓库根。
+ * 仓库用 node-linker=hoisted（见 .npmrc），依赖只落在仓库根的 node_modules，packages/agent/node_modules 里没有
+ * @deepseek-ai/dsh；不把仓库根也列进来，开发模式下会误判「组件未安装」而一直走直连。
+ */
 function dshRuntimeDirs() {
   const dirs = [join(app.getPath('userData'), 'components', 'dsh')]
   if (app.isPackaged) dirs.push(join(process.resourcesPath, 'bin', 'dsh'))
-  else dirs.push(join(app.getAppPath(), 'resources', 'bin', 'dsh'), join(app.getAppPath(), '..', '..', 'packages', 'agent'))
+  else dirs.push(join(app.getAppPath(), 'resources', 'bin', 'dsh'), join(app.getAppPath(), '..', '..', 'packages', 'agent'), join(app.getAppPath(), '..', '..'))
   return dirs
 }
 function dshInstalled(dirs = dshRuntimeDirs()) {
@@ -215,9 +226,13 @@ function agentStatus() {
   try {
     if (userSettings) { const t = llmTarget(llmHost, 'assistant'); model = { provider: t.label, model: t.model, custom: t.custom } }
   } catch {}
-  // 选了自定义提供方时 dsh 不参与，界面显示为直连
-  const adapter = model?.custom && s.adapter === 'dsh' ? 'direct' : s.adapter
-  return { ...s, adapter, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled(), model }
+  // 高级模式开着、组件也装着，却没走 dsh 时给出明确原因（以前这里静默显示「直连」，看不出为什么）
+  const kernelNote = s.adapter === 'dsh'
+    ? undefined
+    : userSettings?.advancedAgent
+      ? (dshBlockReason ?? (dshInstalled() ? undefined : '高级模式组件未安装：点上面的「下载组件」，或改用内置组件的安装包'))
+      : undefined
+  return { ...s, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled(), model, ...(kernelNote ? { kernelNote } : {}) }
 }
 
 registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787', () => win)

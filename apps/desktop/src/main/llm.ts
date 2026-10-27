@@ -75,6 +75,34 @@ export function llmTarget(host: LlmHost, feature: LlmFeature | string): LlmTarge
   }
 }
 
+const PROTOCOL_LABEL: Record<string, string> = { openai: 'OpenAI 兼容', anthropic: 'Anthropic', gemini: 'Google Gemini' }
+
+/**
+ * 高级模式（dsh）能用的模型上游：官方云端，或 **OpenAI 兼容**的自建提供方。
+ * dsh 里的模型适配器是 `dsh-llm-pi-ai`，它说 `openai-completions`；本地桥 `DshBridge` 也有
+ * `{ kind: 'openai', baseURL, apiKey }` 的直连分支（原样转发到 `${baseURL}/chat/completions`）。
+ * 所以自建提供方里只要是 OpenAI 兼容协议（DeepSeek / OpenAI / 通义 / Kimi / SiliconFlow / OpenRouter /
+ * Ollama / LM Studio / 中转站…）都能直接当 dsh 的上游，不必退回直连。
+ * Anthropic / Gemini 说的是各自的原生协议，pi-ai 说不通 → 返回 ok:false 并给出可行动原因。
+ */
+export type DshUpstream =
+  | { ok: true; upstream: { kind: 'cloud' } | { kind: 'openai'; baseURL: string; apiKey?: string }; model: string; label: string; custom: boolean }
+  | { ok: false; reason: string }
+
+export function dshUpstream(host: LlmHost, feature: LlmFeature | string = 'assistant'): DshUpstream {
+  const s = host.settings()
+  const sel = resolveLlmSelection(s, feature, s.llmProviders).selection
+  const p = sel.providerId !== CLOUD_PROVIDER_ID ? s.llmProviders.find((x) => x.id === sel.providerId) : undefined
+  if (!p) return { ok: true, upstream: { kind: 'cloud' }, model: cloudModelOf(feature), label: CLOUD_LABEL, custom: false }
+  const model = sel.model || p.defaultModel || p.models[0] || ''
+  if (!model) return { ok: false, reason: `「${p.name}」还没有配置模型，请在 设置 → 模型 里填写` }
+  if (p.protocol !== 'openai') {
+    const label = PROTOCOL_LABEL[p.protocol] ?? p.protocol
+    return { ok: false, reason: `「${p.name}」用的是 ${label} 接口，高级模式只认识 OpenAI 兼容接口：把它换成 OpenAI 兼容，或让 AI 助手走官方云端` }
+  }
+  return { ok: true, upstream: { kind: 'openai', baseURL: p.baseUrl, apiKey: getKey(p.id) }, model, label: p.name, custom: true }
+}
+
 /** ctx.llm 的实现：插件（客服 / 获客 / 剪辑）按板块调用所选模型，非流式 */
 export async function llmCall(host: LlmHost, feature: string, req: LlmCallRequest): Promise<LlmCallResult> {
   const t = llmTarget(host, feature)

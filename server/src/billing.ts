@@ -5,6 +5,10 @@ import { tx, type DB } from './db'
  * - per1kTokens：按 token 计价（LLM），向上取整，最低 min
  * - perCall：按次计价（生图 / 生视频）
  * 可用环境变量 PRICING_JSON 覆盖，例如 {"image.generate":{"perCall":8}}
+ *
+ * ⚠️ 全局免费模式：`BILLING_MODE=free`（见 config.ts）时 `Billing.free = true`，
+ * **一律不计费、不写账本**（hold 返回 0 元占位、refund / topUp / metered 空转），
+ * 但上游 Key 照常消耗。恢复收费：去掉 BILLING_MODE（或设 metered）后重新部署。
  */
 export type PriceRule = { per1kTokens: number; min?: number; maxOutputTokens?: number } | { perCall: number }
 export type Pricing = Record<string, PriceRule>
@@ -77,7 +81,16 @@ export function priceOf(pricing: Pricing, sku: string, tokens?: number): number 
 export interface LedgerRow { id: number; delta: number; balance: number; kind: string; sku: string | null; note: string | null; ref_id: number | null; created_at: number }
 
 export class Billing {
-  constructor(private db: DB, public pricing: Pricing) {}
+  /**
+   * @param free 全局免费模式（BILLING_MODE=free）：不计费、不写账本，所有 hold / refund / topUp 都空转。
+   *   账本里不会留下 0 元记录，所以关掉再打开时历史流水是干净的；但免费期间的调用事后无法补算。
+   */
+  constructor(private db: DB, public pricing: Pricing, public free = false) {}
+
+  /** 某条 SKU 的单价（免费模式下恒为 0；按 token 的 SKU 传 tokens） */
+  price(sku: string, tokens?: number): number {
+    return this.free ? 0 : priceOf(this.pricing, sku, tokens)
+  }
 
   balance(userId: number): number {
     const r = this.db.prepare('SELECT credits FROM users WHERE id = ?').get(userId) as { credits: number } | undefined
@@ -102,14 +115,16 @@ export class Billing {
     return this.post(userId, amount, kind, { note, allowNegative: true })
   }
 
-  /** 先扣：返回扣费记录，失败时调用 refund 退还 */
+  /** 先扣：返回扣费记录，失败时调用 refund 退还。免费模式返回 0 元占位行，不写账本 */
   hold(userId: number, sku: string, amount: number, note?: string) {
+    if (this.free) return { id: 0, delta: 0, balance: this.balance(userId), kind: 'free', sku, note: note ?? null, ref_id: null, created_at: Date.now() } as LedgerRow
     if (amount <= 0) throw new BillingError('扣费金额必须为正', 500)
     return this.post(userId, -amount, 'charge', { sku, note })
   }
 
   /** 退还某条扣费记录（可部分退还），同一条扣费累计退还不超过原金额 */
   refund(userId: number, charge: LedgerRow, amount = -charge.delta, note = '调用失败自动退还') {
+    if (this.free || charge.id === 0) return null
     const refunded = (this.db.prepare("SELECT COALESCE(SUM(delta), 0) AS s FROM credit_ledger WHERE ref_id = ? AND kind = 'refund'").get(charge.id) as { s: number }).s
     const left = -charge.delta - refunded
     const n = Math.min(amount, left)
@@ -119,14 +134,16 @@ export class Billing {
 
   /** 实际用量超出预扣时补扣（余额不足则扣到 0 为止，不阻断已完成的调用） */
   topUp(userId: number, charge: LedgerRow, amount: number) {
+    if (this.free || charge.id === 0) return null
     if (amount <= 0) return null
     const n = Math.min(amount, this.balance(userId))
     if (n <= 0) return null
     return this.post(userId, -n, 'charge', { sku: charge.sku ?? undefined, refId: charge.id, note: '按实际用量补扣' })
   }
 
-  /** 按次计费：先扣后执行，抛错则全额退还 */
+  /** 按次计费：先扣后执行，抛错则全额退还（免费模式直接执行，不记账） */
   async metered<T>(userId: number, sku: string, fn: () => Promise<T>, note?: string): Promise<T> {
+    if (this.free) return fn()
     const charge = this.hold(userId, sku, priceOf(this.pricing, sku), note)
     try {
       return await fn()

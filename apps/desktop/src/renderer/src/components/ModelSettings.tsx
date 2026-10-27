@@ -45,7 +45,11 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
     await Promise.all([load(), reload()])
   }
 
-  const assistantCustom = resolveLlmSelection(s, 'assistant', providers).selection.providerId !== CLOUD_PROVIDER_ID
+  const assistantSel = resolveLlmSelection(s, 'assistant', providers).selection
+  const assistantProvider = providers.find((p) => p.id === assistantSel.providerId)
+  // 高级模式（dsh）的模型适配器说 OpenAI 兼容协议；Anthropic / Gemini 原生协议接不上，才会退回直连
+  const assistantUnsupported = Boolean(assistantProvider && assistantProvider.protocol !== 'openai')
+  const protocolLabel = (p: string) => ({ openai: 'OpenAI 兼容', anthropic: 'Anthropic', gemini: 'Google Gemini' } as Record<string, string>)[p] ?? p
 
   return (
     <Card hover={false} className="space-y-5">
@@ -61,8 +65,8 @@ export function ModelSettings({ s, patch, reload }: { s: Settings; patch: (p: Pa
         <p className="mt-1.5 px-1 text-[11px] text-sub">所有板块默认使用；需要时可在下方给个别板块单独指定。</p>
       </div>
       <FeatureOverrides s={s} providers={providers} patch={patch} />
-      {s.advancedAgent && assistantCustom && (
-        <Notice tone="info">高级 Agent 模式（DeepSeek Harness）仅支持官方云端。AI 助手选择自定义模型时将使用直连模式，工具调用照常可用。</Notice>
+      {s.advancedAgent && assistantUnsupported && (
+        <Notice tone="info">高级 Agent 模式（DeepSeek Harness）用的是 OpenAI 兼容接口。AI 助手当前选的「{assistantProvider?.name}」是 {protocolLabel(assistantProvider!.protocol)} 协议，接不上，将使用直连模式；换成 OpenAI 兼容的提供方（DeepSeek / OpenAI / 通义 / Kimi / 硅基流动 / OpenRouter / Ollama 等）或官方云端即可走高级模式。</Notice>
       )}
       {!encryption && (
         <Notice tone="warn" icon={false}><ShieldAlert size={13} className="mr-1 inline -translate-y-px" />当前系统不支持安全加密存储，API Key 只保存在内存中，重启应用后需要重新填写。</Notice>

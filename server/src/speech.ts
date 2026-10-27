@@ -113,9 +113,9 @@ export function estimateAudioSeconds(audio: Buffer, format: 'mp3' | 'wav'): numb
   return (audio.length * 8) / 32000
 }
 
-/** 单价 × 用量，向上取整，最低 1 */
-export function usageCost(pricing: Pricing, sku: 'asr.minute' | 'tts.1kchars', units: number): number {
-  return Math.max(1, Math.ceil(priceOf(pricing, sku) * units - 1e-9))
+/** 单价 × 用量，向上取整，最低 1（免费模式下为 0） */
+export function usageCost(pricing: Pricing, sku: 'asr.minute' | 'tts.1kchars', units: number, free = false): number {
+  return free ? 0 : Math.max(1, Math.ceil(priceOf(pricing, sku) * units - 1e-9))
 }
 
 // ---------- 服务商适配器 ----------
@@ -342,7 +342,7 @@ export function speechRoutes(app: FastifyInstance, { cfg, billing }: AppContext)
     const language = typeof b.language === 'string' && b.language ? b.language.slice(0, 20) : undefined
 
     const uid = req.user!.id
-    const pre = usageCost(cfg.pricing, 'asr.minute', est / 60)
+    const pre = usageCost(cfg.pricing, 'asr.minute', est / 60, billing.free)
     const charge = billing.hold(uid, 'asr.minute', pre, `语音识别预扣 ≈${(est / 60).toFixed(1)} 分钟`)
     let result: AsrResult
     try {
@@ -351,7 +351,7 @@ export function speechRoutes(app: FastifyInstance, { cfg, billing }: AppContext)
       billing.refund(uid, charge)
       throw e
     }
-    const actual = usageCost(cfg.pricing, 'asr.minute', result.duration / 60)
+    const actual = usageCost(cfg.pricing, 'asr.minute', result.duration / 60, billing.free)
     if (actual < pre) billing.refund(uid, charge, pre - actual, `按实际时长 ${result.duration.toFixed(1)} 秒退还`)
     else if (actual > pre) billing.topUp(uid, charge, actual - pre)
     return result
@@ -370,7 +370,7 @@ export function speechRoutes(app: FastifyInstance, { cfg, billing }: AppContext)
     if (!(speed >= 0.5 && speed <= 2)) throw httpError(400, 'speed 应为 0.5~2')
 
     const uid = req.user!.id
-    const charge = billing.hold(uid, 'tts.1kchars', usageCost(cfg.pricing, 'tts.1kchars', chars / 1000), `语音合成 ${chars} 字`)
+    const charge = billing.hold(uid, 'tts.1kchars', usageCost(cfg.pricing, 'tts.1kchars', chars / 1000, billing.free), `语音合成 ${chars} 字`)
     try {
       const out = await synthesizeSentences(tts, text, b.voice, speed)
       return { ...out, audio: out.audio.toString('base64') }

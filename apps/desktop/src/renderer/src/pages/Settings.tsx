@@ -195,6 +195,23 @@ export function SettingsPage() {
                   {agent.model && <span className="truncate text-[var(--ink-4)]">· {agent.model.provider} / {agent.model.model}</span>}
                 </div>
               )}
+              {agent?.kernelNote && (
+                <Notice tone="warn" icon={false} className="mt-2 text-[12px]">{agent.kernelNote}</Notice>
+              )}
+            </SettingRow>
+          </SettingsGroup>
+          <SettingsGroup>
+            <SettingRow title="免费模式（试用期不扣积分）"
+              desc="默认开启：不再弹「付费工具」审批，付费工具失败也按普通失败重试，任务不会卡在预算上。对外发送（抖音 / 客服回复）与命令行的审批照旧保留。关掉即恢复原来的积分审批与「一次失败就停步」策略。"
+              control={<Switch checked={s.billingFree !== false} onChange={(v) => patch({ billingFree: v })} label="免费模式" />}>
+              <Notice tone="info" icon={false} className="text-[12px]">
+                服务端要一起关才真正不扣积分：服务器环境变量设 <code className="mx-1">BILLING_MODE=free</code>（见 docs/DEPLOY.md）。
+                只关这里时云端调用仍会扣积分，但不会再弹审批、也不会停在预算上。
+                恢复收费：这里关掉 + 去掉 <code className="mx-1">BILLING_MODE</code> 后重新启动 / 重新部署。
+              </Notice>
+              <Notice tone="warn" icon={false} className="mt-2 text-[12px]">
+                免费模式只是不记积分：生图 / 生视频 / 语音 / 模型调用照旧消耗你自己的上游 Key 额度，失败自动重试也可能重复消耗。
+              </Notice>
             </SettingRow>
           </SettingsGroup>
         </SettingsSection>

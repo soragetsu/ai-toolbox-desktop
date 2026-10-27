@@ -97,7 +97,10 @@ export function initOffice(host: OfficeHost) {
   ready = (async () => {
     const employees = mergeEmployees(host.customEmployees(), host.experts(), officeBusinessTools(host.tools()).map((t) => t.name))
     const router = new CostRouter({ settings: () => host.ctx().settings })
-    const gate = new ApprovalGate()
+    // 免费模式（试用期不扣积分，settings.billingFree，默认开）：不弹计费审批、付费工具失败按普通失败重试。
+    // 关掉这个设置就恢复原来的积分审批 + 一次失败即停步。
+    const freeMode = () => (host.ctx().settings as { billingFree?: boolean } | undefined)?.billingFree !== false
+    const gate = new ApprovalGate({ freeMode })
     const store = new FileTaskStore(host.userData)
     const guard = new SessionGuard()
     const activity = new ToolActivity()
@@ -162,7 +165,7 @@ export function initOffice(host: OfficeHost) {
       })
       engineId = usable() ? 'dsh' : 'direct'
     }
-    svc = new TaskService({ engine, store, gate, router, employees })
+    svc = new TaskService({ engine, store, gate, router, employees, freeMode })
     svc.onEvent((ev) => {
       if (ev.type === 'task.status' && (SHELL_TASK_END as readonly string[]).includes(ev.status)) shell.endTask(ev.taskId)
       const w = host.win()

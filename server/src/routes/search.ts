@@ -15,7 +15,7 @@ export function searchRoutes(app: FastifyInstance, ctx: AppContext) {
 
   const upstream = async (sku: 'web.search' | 'web.fetch', uid: number, body: Record<string, unknown>, note: string) => {
     if (!cfg.deepseekKey) throw httpError(503, '服务端未配置 DEEPSEEK_API_KEY，联网搜索不可用')
-    const price = priceOf(cfg.pricing, sku)
+    const price = billing.price(sku)
     const charge: LedgerRow | null = price > 0 ? billing.hold(uid, sku, price, note) : null
     const refund = (why: string) => { if (charge) billing.refund(uid, charge, price, why) }
     let r: Response

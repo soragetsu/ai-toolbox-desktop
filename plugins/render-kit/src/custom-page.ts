@@ -511,8 +511,10 @@ export function customCsp(scriptHashes: string[]): string {
 /** 拼装页面；mainLine = main.js 第 1 行在页面里的行号（把页面行号换算回 main.js:行） */
 export function customPageHtml(o: CustomPageInput): { html: string; mainLine: number } {
   const runtime = runtimeJs(o)
-  // main.js 原样内联；只把 </script 转义掉（字符串 / 正则里 <\/ 与 </ 等价），免得提前结束脚本
-  const main = `\n${o.sources['main.js'].replace(/<\/script/gi, '<\\/script')}\n`
+  // main.js 原样内联；只把 </script 转义掉（字符串 / 正则里 <\/ 与 </ 等价），免得提前结束脚本。
+  // 换行先归一成 LF：HTML 解析器会把内联脚本里的 CRLF / CR 归一成 LF，CSP 的 sha256 是对归一后的文本算的，
+  // Windows 检出（core.autocrlf=true）带 CRLF 的 main.js 不归一的话 hash 必然对不上，整段脚本被 script-src-elem 拦掉
+  const main = `\n${o.sources['main.js'].replace(/\r\n?/g, '\n').replace(/<\/script/gi, '<\\/script')}\n`
   const csp = customCsp([sha(runtime), sha(main)])
   const baseCss = `@font-face { font-family: '${FONT_FAMILY}'; src: url('${RK_FONT_URL}') format('truetype'); font-display: block; }
 :root { --rk-font: '${FONT_FAMILY}'; --rk-u: ${+(o.width / 1080).toFixed(6)}; }

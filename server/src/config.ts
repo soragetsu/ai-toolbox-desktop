@@ -68,6 +68,11 @@ export interface Config {
   /** 云端 ComfyUI 集群地址（/v1/comfy/* 中转），为空则返回 503 */
   comfyCloudUrl: string
   pricing: Pricing
+  /**
+   * 计费模式：metered（默认，按 pricing 扣积分）| free（全局免费，不扣积分、不写账本）。
+   * 环境变量 BILLING_MODE=free 打开；去掉或设 metered 即恢复收费。见 docs/DEPLOY.md。
+   */
+  billingMode: 'metered' | 'free'
   douyin: DouyinConfig
   /** 后台定时刷新抖音 token 的间隔，0 表示关闭 */
   tokenRefreshIntervalMs: number
@@ -111,6 +116,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     grsaiImageFormat: env.GRSAI_IMAGE_FORMAT === 'base64' ? 'base64' : 'dataUrl',
     comfyCloudUrl: (env.COMFY_CLOUD_URL ?? '').replace(/\/+$/, ''),
     pricing,
+    billingMode: (env.BILLING_MODE ?? '').trim().toLowerCase() === 'free' ? 'free' : 'metered',
     douyin: {
       clientKey: env.DOUYIN_CLIENT_KEY ?? '',
       clientSecret: env.DOUYIN_CLIENT_SECRET ?? '',

@@ -355,12 +355,25 @@ export class DshAdapter implements AgentAdapter {
       this.everPrompted.add(sessionId)
       this.promptedNow.add(sessionId)
       // 会话工作目录切到任务工作区：相对路径 / shell 的 cwd 都落在这里（沙箱根仍是 workspaceRoot，越界由 BuiltinPolicy 拦）
-      if (opts.cwd && this.cwds.get(sessionId) !== opts.cwd) {
-        mkdirSync(opts.cwd, { recursive: true })
-        await this.rpc!.request('session/working-directory/set', { sessionId, path: opts.cwd }, 30_000)
-        this.cwds.set(sessionId, opts.cwd)
+      const run = async () => {
+        if (opts.cwd && this.cwds.get(sessionId) !== opts.cwd) {
+          mkdirSync(opts.cwd, { recursive: true })
+          await this.rpc!.request('session/working-directory/set', { sessionId, path: opts.cwd }, 30_000)
+          this.cwds.set(sessionId, opts.cwd)
+        }
+        return await this.turn(sessionId, text, onEvent, signal)
       }
-      return await this.turn(sessionId, text, onEvent, signal)
+      try {
+        return await run()
+      } catch (e: any) {
+        // dsh 把会话持久化在 home 里：dsh 进程重启（崩溃 / patch 变化 / 应用重启）后内存里没有 office-<员工> 这个 id，
+        // 但盘上还在 → 懒创建撞 `session "..." already exists`。恢复这条已存在的会话再重试一次，历史不丢。
+        if (!/already exists/i.test(String(e?.message ?? e))) throw e
+        this.ctx.log?.('[dsh] 会话已存在于持久化存储，恢复后重试：' + sessionId)
+        await this.rpc!.request('session/resume', { sessionId }, 30_000)
+        this.cwds.delete(sessionId)
+        return await run()
+      }
     } finally {
       this.active--
     }

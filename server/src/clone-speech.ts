@@ -20,7 +20,7 @@ export function cloneSpeechRoutes(app: FastifyInstance, { cfg, billing }: AppCon
     if (!voice) throw httpError(400, '缺少可用音色')
 
     const uid = req.user!.id
-    const ttsCharge = billing.hold(uid, 'tts.1kchars', usageCost(cfg.pricing, 'tts.1kchars', chars / 1000), `爆款复刻配音 ${chars} 字`)
+    const ttsCharge = billing.hold(uid, 'tts.1kchars', usageCost(cfg.pricing, 'tts.1kchars', chars / 1000, billing.free), `爆款复刻配音 ${chars} 字`)
     let out: Awaited<ReturnType<typeof synthesizeSentences>>
     try {
       out = await synthesizeSentences(tts, text, voice, speed)
@@ -35,13 +35,13 @@ export function cloneSpeechRoutes(app: FastifyInstance, { cfg, billing }: AppCon
       if (!asr) warning = '服务端未配置 ASR，目标时间线将按字数插值（approx）'
       else {
         const est = estimateAudioSeconds(out.audio, out.format)
-        const pre = usageCost(cfg.pricing, 'asr.minute', est / 60)
+        const pre = usageCost(cfg.pricing, 'asr.minute', est / 60, billing.free)
         let charge: ReturnType<typeof billing.hold> | undefined
         try {
           charge = billing.hold(uid, 'asr.minute', pre, `复刻配音词级回测预扣 ≈${(est / 60).toFixed(1)} 分钟`)
           const recognized = await asr.transcribe(out.audio, out.format, undefined, { words: true })
           words = recognized.segments.flatMap((s) => s.words ?? [])
-          const actual = usageCost(cfg.pricing, 'asr.minute', recognized.duration / 60)
+          const actual = usageCost(cfg.pricing, 'asr.minute', recognized.duration / 60, billing.free)
           if (actual < pre) billing.refund(uid, charge, pre - actual, `按实际时长 ${recognized.duration.toFixed(1)} 秒退还`)
           else if (actual > pre) billing.topUp(uid, charge, actual - pre)
           if (!words.length) warning = 'ASR 未返回词级时间，目标时间线将按字数插值（approx）'

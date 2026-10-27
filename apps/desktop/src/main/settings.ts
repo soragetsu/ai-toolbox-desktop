@@ -42,6 +42,13 @@ export interface UserSettings {
   nativeGlass: boolean
   /** 拆片 · 读图：本机每日读图上限（带图调用次数，0 = 不限，不设 = 50） */
   'clone.vision'?: { dailyLimit: number }
+  /**
+   * 免费模式（试用期不扣积分）：默认开。
+   * 影响两件事：① 办公室不再弹「付费工具」审批（对外发送 / 命令行照旧要批）；
+   * ② 付费工具失败不再「一次就停步」，按普通失败重试。**上游真实额度仍会重复消耗**。
+   * 关掉（false）就恢复整套积分审批与停步策略。服务端对应的开关是 BILLING_MODE=free。
+   */
+  billingFree: boolean
   [key: string]: unknown
 }
 
@@ -60,6 +67,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   theme: 'system',
   reduceTransparency: false,
   nativeGlass: false,
+  billingFree: true,
 }
 
 const file = () => join(app.getPath('userData'), 'settings.json')
@@ -114,6 +122,7 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (typeof patch.theme === 'string') out.theme = normalizeTheme(patch.theme)
   if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
   if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
+  if (typeof patch.billingFree === 'boolean') out.billingFree = patch.billingFree
   // 命令行能力总开关 creative.shell 故意不在这里：只能经 creative:setShell（主窗口专用 IPC）修改，见 creative-shell.ts；自定义动效层开关 creative.customLayer 同理（creative-custom-layer.ts）
   const cv = patch['clone.vision'] as { dailyLimit?: unknown } | undefined
   if (cv && typeof cv === 'object' && Number.isFinite(Number(cv.dailyLimit))) out['clone.vision'] = { dailyLimit: Math.max(0, Math.min(1000, Math.floor(Number(cv.dailyLimit)))) }

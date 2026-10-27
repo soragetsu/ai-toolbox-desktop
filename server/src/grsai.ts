@@ -86,9 +86,9 @@ export function mapState(t: GrsaiTask): RelayStatus & { urls: string[] } {
  * 计价：默认按 grsai.image（每张）/ grsai.video（每条）的 perCall，
  * 可在 PRICING_JSON 里按模型覆盖，如 {"grsai.image:nano-banana-pro":{"perCall":12},"grsai.video:minimax-h3":{"perCall":120}}
  */
-export function grsaiPrice(pricing: Pricing, kind: 'image' | 'video', model: string) {
+export function grsaiPrice(pricing: Pricing, kind: 'image' | 'video', model: string, free = false) {
   const sku = `grsai.${kind}`
-  return { sku, amount: priceOf(pricing, pricing[`${sku}:${model}`] ? `${sku}:${model}` : sku) }
+  return { sku, amount: free ? 0 : priceOf(pricing, pricing[`${sku}:${model}`] ? `${sku}:${model}` : sku) }
 }
 
 // ---------------- 字段映射（集中在这里，厂商改字段时只改这一处） ----------------
@@ -247,7 +247,7 @@ export function grsaiRoutes(app: FastifyInstance, { cfg, billing }: AppContext) 
     const count = Math.max(1, Math.min(8, Math.round(Number(b.count) || 1)))
     const body = grsaiImageBody(b, cfg.grsaiImageFormat)
     const uid = req.user!.id
-    const { sku, amount } = grsaiPrice(cfg.pricing, 'image', String(body.model))
+    const { sku, amount } = grsaiPrice(cfg.pricing, 'image', String(body.model), billing.free)
     const charge = billing.hold(uid, sku, amount * count, `grsai 生图 ${body.model} × ${count}`)
     // nano-banana / gpt-image 每个任务出一张图，多张就提交多个任务
     const settled = await Promise.allSettled(Array.from({ length: count }, () => client.submit(body)))

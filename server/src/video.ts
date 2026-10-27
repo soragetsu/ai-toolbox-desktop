@@ -49,7 +49,7 @@ class GrsaiVendor implements VideoVendor {
   constructor(private client: GrsaiClient, private cfg: Config) {}
   prepare(req: VideoSubmit) {
     const { model, seconds, resolution } = grsaiVideoBody(req, this.cfg.grsaiImageFormat)
-    const { sku, amount } = grsaiPrice(this.cfg.pricing, 'video', model)
+    const { sku, amount } = grsaiPrice(this.cfg.pricing, 'video', model, this.cfg.billingMode === 'free')
     return { req: { ...req, model, seconds, resolution }, sku, amount, note: `grsai 视频 ${model} ${resolution} ${seconds}s` }
   }
   async submit(req: VideoSubmit) {

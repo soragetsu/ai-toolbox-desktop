@@ -85,6 +85,22 @@ docker compose -f server/docker-compose.yml exec server node -e "const{DatabaseS
 
 ## 6. 计费规则
 
+### ⚠️ 当前状态：全局免费（试用期）
+
+**默认不计费。** 服务端环境变量 `BILLING_MODE=free` 时：单价一律按 0 算，**不写账本**（不会留下 0 元流水），上游 Key 照常消耗。
+
+| 动作 | 怎么做 |
+| --- | --- |
+| **恢复收费** | 去掉 `BILLING_MODE`（或设 `BILLING_MODE=metered`），重新部署 server；再把桌面端 设置 → 高级 →「免费模式」关掉，重启应用 |
+| 只关桌面端的审批 | 设置 → 高级 →「免费模式」开关（`settings.json` 的 `billingFree`），立即生效 |
+| 只改单价 | `PRICING_JSON`，见下表 |
+
+桌面端的 `billingFree` 只管「弹不弹计费审批、失败要不要一次就停步」；真正扣不扣积分在服务端。两边都要开回来才是完整收费。
+
+免费期间的调用**没有计费记录，事后无法补算**；要核算成本请直接看上游厂商的账单。
+
+### 计价表
+
 计价表默认值（`PRICING_JSON` 可覆盖）：
 
 | SKU | 规则 |

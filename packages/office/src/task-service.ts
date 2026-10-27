@@ -29,6 +29,11 @@ export interface TaskServiceOptions {
   maxContinuations?: number
   /** 员工 handoff_to 最多追加几次，默认 3 */
   maxRelays?: number
+  /**
+   * 免费模式（试用期不扣积分，settings.billingFree）：付费工具失败按普通失败重试，
+   * 不再「一次失败就停步 + 撤销同类都批准」。注意：上游真实额度仍会重复消耗。
+   */
+  freeMode?: () => boolean
 }
 
 /** AgentEvent（packages/agent core.ts）的同形子集，主进程透传即可 */
@@ -148,6 +153,7 @@ export class TaskService {
   private seq = 0
   private nowFn: () => number
   private newIdFn?: (prefix: string) => string
+  private freeMode?: () => boolean
 
   constructor(o: TaskServiceOptions) {
     this.engine = o.engine
@@ -160,6 +166,7 @@ export class TaskService {
     this.maxRelays = Math.max(0, o.maxRelays ?? 3)
     this.nowFn = o.now ?? Date.now
     this.newIdFn = o.newId
+    this.freeMode = o.freeMode
     this.gate.bind({ emit: (ev) => this.emit(ev), lookup: (sid) => this.contextOf(sid) })
     this.gate.subscribe((e) => this.onGate(e))
   }
@@ -382,6 +389,8 @@ export class TaskService {
 
   /** 付费工具：走云端 / 自用 Key 的（扣积分或花老板自己的钱），或审批闸门见过需要审批的（含对外发送） */
   isPaidTool(tool: string) {
+    // 免费模式：一律按普通工具处理（失败走正常重试策略，不再一次失败就整步停住）
+    if (this.freeMode?.()) return false
     return this.router.route(tool) !== 'local' || this.gate.approvalTools.has(tool)
   }
 

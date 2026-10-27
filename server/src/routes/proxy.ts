@@ -33,7 +33,7 @@ export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
     if (!rule || !('per1kTokens' in rule)) throw new BillingError('未配置 llm.chat 计价', 500)
     const est = estimateChatTokens(body, rule)
     const toolsTokens = body.tools ? Math.ceil(JSON.stringify(body.tools).length / 4) : 0
-    const pre = priceOf(cfg.pricing, 'llm.chat', est.input + est.output + toolsTokens)
+    const pre = billing.price('llm.chat', est.input + est.output + toolsTokens)
     // 读图（带图片的请求）：按账号每 24 小时限次（CLONE-PLAN R4），预扣记录的备注以「读图」开头用于计数
     const images = countImages(body)
     if (images > 0) visionQuota(ctx, uid)
@@ -42,7 +42,7 @@ export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
     /** 结算：按实际（或估算）用量多退少补 */
     const settle = (used: number, how = '实际用量') => {
       if (!(used > 0)) return
-      const actual = priceOf(cfg.pricing, 'llm.chat', used)
+      const actual = billing.price('llm.chat', used)
       if (actual < pre) billing.refund(uid, charge, pre - actual, `按${how} ${used} tokens 退还`)
       else if (actual > pre) billing.topUp(uid, charge, actual - pre)
     }

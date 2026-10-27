@@ -18,6 +18,11 @@ export interface ApprovalGateOptions {
   lookup?: (sessionId: string) => GateContext | undefined
   now?: () => number
   newId?: () => string
+  /**
+   * 免费模式（试用期不扣积分，settings.billingFree）：只跳过「扣积分」这一类审批，
+   * 「对外发送 / 命令行」这两类照旧必须老板点头（那是安全边界，与计费无关）。
+   */
+  freeMode?: () => boolean
 }
 
 /** 对外发送类工具；其余需要审批的按「扣积分 / 付费 API」处理 */
@@ -71,6 +76,8 @@ export class ApprovalGate {
   /** opts.signal 中止时撤掉这条待批项（按拒绝处理） */
   async check(req: ApprovalCheck, opts: { signal?: AbortSignal } = {}): Promise<ApprovalResult> {
     if (!needsApproval(req.tool, req.input)) return { ok: true }
+    // 免费模式：扣积分类审批直接放行；对外发送 / 命令行仍然要审
+    if (this.opts.freeMode?.() && approvalKindOf(req.tool.name) === 'credits') return { ok: true }
     this.approvalTools.add(req.tool.name)
     const name = req.tool.name
     const shell = name === SHELL_TOOL ? shellDetailOf(req.input) : undefined

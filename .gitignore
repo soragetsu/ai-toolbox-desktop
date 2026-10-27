@@ -15,3 +15,6 @@ apps/desktop/resources/bin/dsh/
 # dsh 摸底 / 组件打包产物
 .dsh-pack/
 packages/agent/.probe/
+
+# server 运行时数据（sqlite / 上传），本地产生的
+server/data/
