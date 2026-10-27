@@ -35,6 +35,8 @@ export const TOOL_LABELS: Record<string, string> = {
   'clone.assets': '复刻素材',
   'clone.build': '复刻出片',
   'render.layer': '动画层渲染',
+  'render.preview': '动画预览',
+  'render.templates': '动画模板清单',
   'editor.copywrite': '写文案',
   'image.generate': '生图',
   'video.generate': '生视频',

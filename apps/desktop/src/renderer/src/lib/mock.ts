@@ -711,6 +711,17 @@ function installSpeechMock(api: any, sleep: (ms: number) => Promise<unknown>) {
         skipped: [], warnings: [],
       }
     },
+    // 自定义层预览（固定结果：3 帧、自检通过）
+    'render.preview': async (i) => {
+      await sleep(600)
+      const dir = 'render/preview-mock0custom'
+      return { ok: true, layer: i?.dir ?? 'motion/mock', hash: 'mock0custom0001', durationFrames: 60, frames: [0, 29, 59].map((f) => ({ frame: f, path: `${dir}/f${String(f).padStart(6, '0')}.png` })), determinism: 'ok', warnings: [] }
+    },
+    // 动画模板清单（简化：只列示例名）
+    'render.templates': async () => ({
+      components: [{ id: 'headline', label: '关键词大字', params: {} }, { id: 'ranking', label: '榜单', params: {} }],
+      custom: { summary: '自定义层：layer.json + main.js（window.__frame(f, ctx)），先 render.preview 再出片', examples: [{ name: 'bar-chart', title: '柱状图生长' }, { name: 'counter', title: '数字滚动 + 粒子' }, { name: 'shape-sequence', title: '图形依次出现（CSS 动画）' }] },
+    }),
   }
   const invoke = api.tools.invoke
   api.tools.invoke = async (name: string, input: any) => (name in tools ? tools[name](input ?? {}) : invoke(name, input))
