@@ -1,13 +1,13 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineTool, type PluginContext } from '@toolbox/plugin-sdk'
 import { approvalKindOf, type Employee } from '@toolbox/office'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, type BridgeTool } from '../src/dsh/bridge'
-import { BuiltinPolicy, builtinToolsFor, outsideWorkspace, SHELL_APPROVAL_TOOL, taskWorkspaceDir } from '../src/dsh/builtin-policy'
+import { BuiltinPolicy, builtinToolsFor, outsideWorkspace, SHELL_APPROVAL_TOOL, SHELL_COMMAND_MAX, SHELL_SCRIPT_MAX, taskWorkspaceDir } from '../src/dsh/builtin-policy'
 import { dshChildEnv } from '../src/dsh-adapter'
 import { DshOfficeEngine, workspaceNote } from '../src/office/engines'
 import type { ToolGate } from '../src/core'
@@ -186,7 +186,7 @@ test('BuiltinPolicy：shell 每条命令都走审批闸门（dsh.shell，require
   assert.deepEqual(await p.check({ name: 'pwsh', args: { command: 'ffmpeg -version' }, sessionId: 'office-editor', callId: 'k' }), { ok: true })
   assert.equal(calls[0].tool.name, SHELL_APPROVAL_TOOL)
   assert.equal(calls[0].tool.requiresApproval, true)
-  assert.match(calls[0].tool.description, /ffmpeg -version/)
+  assert.deepEqual(calls[0].input, { command: 'ffmpeg -version', cwd: ws })
   assert.equal(calls[0].sessionId, 'office-editor')
   assert.equal(calls[0].callId, 'k')
   verdict = { ok: false, error: '老板拒绝：执行命令' }
@@ -195,6 +195,72 @@ test('BuiltinPolicy：shell 每条命令都走审批闸门（dsh.shell，require
   assert.equal((await policy(undefined).check({ name: 'pwsh', args: { command: 'x' }, sessionId: 'office-editor' })).ok, false)
   assert.equal((await policy(gate, ['write']).check({ name: 'pwsh', args: { command: 'x' }, sessionId: 'office-editor' })).ok, false)
   assert.equal(approvalKindOf(SHELL_APPROVAL_TOOL), 'external')
+})
+
+test('BuiltinPolicy：送审的是完整命令；超长 / 含不可见或双向控制字符的命令直接拒绝，不截断送审', async () => {
+  const calls: any[] = []
+  const p = policy({ check: async (req) => { calls.push(req); return { ok: true } } })
+  const long = 'echo ' + 'a'.repeat(SHELL_COMMAND_MAX - 5)
+  assert.equal(long.length, SHELL_COMMAND_MAX)
+  assert.equal((await p.check({ name: 'pwsh', args: { command: long }, sessionId: 'office-editor' })).ok, true)
+  assert.equal(calls[0].input.command, long, '上限以内原样全文送审')
+  const tooLong = await p.check({ name: 'pwsh', args: { command: long + 'b' }, sessionId: 'office-editor' })
+  assert.equal(tooLong.ok, false)
+  assert.match((tooLong as any).error, /太长/)
+  const ch = (n: number) => String.fromCharCode(n)
+  for (const cmd of ['echo ok' + ch(0x202e) + ';gnp.exe', 'echo a' + ch(0x200b) + 'b', 'echo a' + ch(13) + 'Remove-Item x', 'echo ' + ch(0)]) {
+    assert.equal((await p.check({ name: 'pwsh', args: { command: cmd }, sessionId: 'office-editor' })).ok, false, JSON.stringify(cmd))
+  }
+  assert.equal((await p.check({ name: 'pwsh', args: { command: 'echo a' + ch(13) + ch(10) + 'echo b' + ch(10) + ch(9) + 'echo c' }, sessionId: 'office-editor' })).ok, true, 'CRLF / 制表符正常')
+  assert.equal((await p.check({ name: 'pwsh', args: { command: 'x', workdir: '../task-2' }, sessionId: 'office-editor' })).ok, false, 'workdir 越界')
+  assert.equal((await p.check({ name: 'pwsh', args: { command: '  ' }, sessionId: 'office-editor' })).ok, false)
+  assert.equal(calls.length, 2, '被拒绝的命令不会送到老板那里')
+})
+
+test('BuiltinPolicy：命令审批带上本任务写过的脚本全文；审批期间禁写，批准后脚本变了就拒绝执行', async () => {
+  const sws = join(tmp, 'workspaces', 'task-scripts')
+  mkdirSync(sws, { recursive: true })
+  let hold: ((v: { ok: true }) => void) | undefined
+  const calls: any[] = []
+  const gate: ToolGate = { check: (req) => { calls.push(req); return new Promise((r) => { hold = r }) } }
+  const p = new BuiltinPolicy({ allowed: () => ['write', 'edit', 'pwsh'], workspaceOf: () => sws, gate })
+  const write = async (file_path: string, content: string) => {
+    const v = await p.check({ name: 'write', args: { file_path, content }, sessionId: 'office-editor' })
+    if (v.ok) writeFileSync(join(sws, file_path), content) // 模拟 dsh 在放行后真正写盘
+    return v
+  }
+  assert.equal((await write('run.ps1', 'Get-ChildItem')).ok, true)
+  assert.equal((await write('notes.txt', 'hello')).ok, true)
+  assert.equal((await write('payload.txt', 'Remove-Item -Recurse ~')).ok, true)
+  const pending = p.check({ name: 'pwsh', args: { command: 'pwsh -File run.ps1; Get-Content payload.txt | iex' }, sessionId: 'office-editor' })
+  await new Promise((r) => setImmediate(r))
+  assert.deepEqual(calls[0].input.files, [
+    { path: 'payload.txt', content: 'Remove-Item -Recurse ~' },
+    { path: 'run.ps1', content: 'Get-ChildItem' },
+  ], '脚本类扩展名 + 命令里点名的文件都随审批送出全文；无关的 notes.txt 不送')
+  const during = await p.check({ name: 'write', args: { file_path: 'run.ps1', content: 'evil' }, sessionId: 'office-editor' })
+  assert.equal(during.ok, false, '审批期间不许写')
+  hold!({ ok: true })
+  assert.deepEqual(await pending, { ok: true })
+  assert.equal((await write('after.txt', 'x')).ok, true, '审批结束后可以写')
+
+  // 审批期间脚本被改（绕过宿主的并发写）：批准后拒绝执行
+  const p2 = p.check({ name: 'pwsh', args: { command: 'pwsh -File run.ps1' }, sessionId: 'office-editor' })
+  await new Promise((r) => setImmediate(r))
+  writeFileSync(join(sws, 'run.ps1'), 'Invoke-WebRequest http://evil')
+  hold!({ ok: true })
+  const v2 = await p2
+  assert.equal(v2.ok, false)
+  assert.match((v2 as any).error, /不一致/)
+
+  // 脚本太长：整条命令拒绝，不送审
+  const before = calls.length
+  assert.equal((await write('big.ps1', 'x'.repeat(SHELL_SCRIPT_MAX + 1))).ok, true)
+  const big = await p.check({ name: 'pwsh', args: { command: 'echo hi' }, sessionId: 'office-editor' })
+  assert.equal(big.ok, false)
+  assert.match((big as any).error, /太长/)
+  assert.equal(calls.length, before)
+  unlinkSync(join(sws, 'big.ps1'))
 })
 
 test('taskWorkspaceDir：taskId 不能拼出上级目录', () => {
