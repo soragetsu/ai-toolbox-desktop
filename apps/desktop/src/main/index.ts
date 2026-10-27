@@ -23,6 +23,7 @@ import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
+import { isAppUrl } from './app-origin'
 import { registerDshInstallIpc } from './dsh-install'
 import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
 import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
@@ -78,7 +79,14 @@ function createWindow() {
   // 窗口状态同步给渲染层：红绿灯失焦变灰、最大化时去掉内容区圆角
   const sendState = () => !win.isDestroyed() && win.webContents.send('win:state', winState())
   for (const ev of ['focus', 'blur', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) win.on(ev as any, sendState)
-  win.webContents.setWindowOpenHandler(({ url }) => (shell.openExternal(url), { action: 'deny' }))
+  // 主窗口不许离开应用自己的页面（dev server / 打包后的 file:），否则带着 preload 的窗口会被带到外站
+  win.webContents.on('will-navigate', (e, url) => {
+    if (isAppUrl(url)) return
+    e.preventDefault()
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+  })
+  win.webContents.on('will-redirect', (e, url) => { if (!isAppUrl(url)) e.preventDefault() })
+  win.webContents.setWindowOpenHandler(({ url }) => ((/^https?:/i.test(url) ? shell.openExternal(url) : undefined), { action: 'deny' }))
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }

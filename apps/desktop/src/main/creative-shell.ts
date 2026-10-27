@@ -1,6 +1,7 @@
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { CREATIVE_SHELL_KEY, SHELL_CHOICES, ShellAccess, type ShellChoice } from '@toolbox/office'
 import type { UserSettings } from './settings'
+import { isAppUrl } from './app-origin'
 
 /**
  * 命令行能力总开关（settings['creative.shell']，默认关闭）与按任务临时开启（docs/DSH.md「命令行能力默认关闭」）。
@@ -31,7 +32,7 @@ export const shellAccess = () => access
 
 function fromMainWindow(e: IpcMainInvokeEvent, win: () => BrowserWindow | undefined) {
   const w = win()
-  return Boolean(w && !w.isDestroyed() && e.sender === w.webContents && e.senderFrame === w.webContents.mainFrame)
+  return Boolean(w && !w.isDestroyed() && e.sender === w.webContents && e.senderFrame === w.webContents.mainFrame && isAppUrl(e.senderFrame?.url ?? ''))
 }
 
 export function registerCreativeShellIpc(o: { win: () => BrowserWindow | undefined; save: (patch: Partial<UserSettings>) => void }) {
@@ -58,7 +59,9 @@ export function registerCreativeShellIpc(o: { win: () => BrowserWindow | undefin
     if (typeof taskId !== 'string' || !taskId) throw new Error('缺少任务 id')
     if (!SHELL_CHOICES.includes(choice as ShellChoice)) throw new Error(`未知的选择：${String(choice)}`)
     if (!access) throw new Error('办公室还没初始化')
+    // 任务已结束 / 不存在（过期的提示卡）：什么都不改，也不开总开关
+    if (!access.resolve(taskId, choice as ShellChoice)) return { ok: false as const, error: 'not_found' }
     if (choice === 'always') setGlobal(true)
-    access.resolve(taskId, choice as ShellChoice)
+    return { ok: true as const }
   })
 }
