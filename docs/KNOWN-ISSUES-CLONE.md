@@ -51,6 +51,7 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **P1-8** 安全拒绝后智能体反复猜写法 | shell 规则与版面拒绝统一附「✅ 正确写法」的只读检查 / 单条脚本最小示例；iex、EncodedCommand、后台进程、双语句与空白上限保持拒绝 | `packages/agent/src/dsh/shell-rules.ts`、`builtin-policy.ts` |
 | 侧栏「最近」点办公室任务不聚焦 | 入口改用 `task=<id>`；旧 `open=<taskId>` 在任务存在时兼容聚焦，其余 `open` 行为不变 | `apps/desktop/src/renderer/src/components/Sidebar.tsx`、`office/OfficePage.tsx`；回归 `main/office-navigation.test.ts` |
 | 已完成任务重启后产出栏为空 | 任务 JSON 追加完整 `outputRecords: OutputRef[]`，启动快照与 `listTasks()` 归约时按 id 去重灌回 `state.outputs`；旧存档只有 id 时显示「产出记录已过期」，不伪造卡片 | `packages/office/src/types.ts`、`task-service.ts`、`state.ts`、`OfficeRail.tsx`；回归 `packages/office/test/output-persistence.test.ts` |
+| 自定义层 V8 内存分配失败被记成 `frame`，导致 `g-memory` 用例失败 | `RangeError` 且原文命中 `allocation` / `out of memory` / `heap` 时归为 `memory`，保留原 message、frame、where、console 并复用内存指引；普通 `RangeError` 仍归为 `frame`，`g-memory` 的 `memory / crashed / timeout` 断言不变 | `plugins/render-kit/src/custom-render.ts`；回归 `plugins/render-kit/test/custom.test.ts`、`custom-e2e.test.ts` |
 | **自定义层「同一帧两次渲染不一致」**（`motion/ai-temp` 第 263、293、302 帧）+ `main.js` 读成 `invalid UTF-8 text` | 定性：本机 Chrome 实测纯函数层换窗口 / 倒序逐字节逐像素一致，跨帧状态只随渲染顺序变（新窗口同序则一致），后段才生效的计数器复现出「只有末尾几帧不一致」的形态 → 指向脚本跨帧状态（原脚本不在本机，未用原件复核）。自检改为逐像素比较（判定仍是完全相同，抽样不变）；失败时给每帧像素差异比例 / 差异范围 / 同窗口重渲结果，A / B 截图落盘 `nondeterministic/f<帧>-a.png`、`-b.png`；加载时识别 UTF-16 / UTF-32 / GBK 并给出改法。详见 `docs/AGENT-DRIVEN-CREATION.md`「自定义层确定性自检：不一致从哪来」 | `plugins/render-kit/src/custom-render.ts`、`png.ts`、`custom.ts`；回归 `plugins/render-kit/test/custom-determinism.test.ts`（含本机 Chrome 真截图）。未在 Electron 上跑 |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
@@ -92,5 +93,4 @@ P2-11 按以下设计完成：
 
 - 免费模式（`BILLING_MODE=free` / `billingFree`）只免「积分」，**上游 Key 额度照烧**；自动重试可能重复消耗。见 `CLAUDE.md` 顶部。
 - 办公室已按 P1-13 使用 `office-<员工>@<taskId>` 会话；同任务继续 / 重试会恢复持久化历史，新任务不再载入上一轮对话。dsh 持久化文件仍按协议保留。
-- 自定义动效层的真机阻塞项仍未清：`plugins/render-kit/test/custom-e2e.test.ts` 在本机跑到 `g-memory` 用例时，V8 先抛 `Array buffer allocation failed`（stage 记成 `frame`），而断言要 `memory / crashed / timeout`。要么放宽断言，要么把这类分配失败归到 `memory`。
 - `apps/desktop/resources/bin/dsh`（内嵌运行时，约 790 MB）已在 `.gitignore`，用 `pnpm --filter @toolbox/agent dsh:prepare:win` 生成。

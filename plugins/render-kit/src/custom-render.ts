@@ -74,7 +74,8 @@ async function failReport(c: LoadedCustom, a: Assembled, step: Exclude<CustomSte
   const d = surface ? await surface.diag().catch(() => ({ console: [], blocked: [] })) : { console: [], blocked: [] }
   const where = whereInMain(step, a.mainLine)
   const blocked = [...new Set(d.blocked)]
-  const stage = ((step.stage === 'frame' || step.stage === 'setup' || step.stage === 'load') && (/不允许创建/.test(step.message) || (blocked.length && /图片|fetch|网络/.test(step.message))) ? 'blocked' : step.stage) as CustomStage
+  const stage = (/\bRangeError\b/.test(step.message) && /allocation|out of memory|heap/i.test(step.message) ? 'memory'
+    : (step.stage === 'frame' || step.stage === 'setup' || step.stage === 'load') && (/不允许创建/.test(step.message) || (blocked.length && /图片|fetch|网络/.test(step.message))) ? 'blocked' : step.stage) as CustomStage
   return {
     layer: c.label, stage, ...(step.frame !== undefined ? { frame: step.frame } : {}), message: step.message, ...(where ? { where } : {}),
     ...(d.console.length ? { console: d.console } : {}), ...(blocked.length ? { blocked } : {}), hint: hintFor(stage, step.message), ...extra,

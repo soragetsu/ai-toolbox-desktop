@@ -47,10 +47,10 @@ test('自定义层端到端：示例预览 + 守卫 / 拦截 / 超时报告 + �
   failed(g.unc, ['blocked', 'setup'])
   failed(g.canvas, ['frame'], /canvas 尺寸/)
   failed(g.memory, ['memory', 'crashed', 'timeout'])
-  failed(g.loop, ['timeout']); assert.equal(g.loop.report.frame, 9)
+  failed(g.loop, ['timeout']); assert.equal(g.loop.report.frame, 6, 'fixture 在 f>5 时进入死循环，首个超时帧是 6')
   failed(g.blank, ['blank'])
   failed(g.stateful, ['nondeterministic'])
-  failed(g.throws, ['frame']); assert.equal(g.throws.report.where?.split(':').slice(0, 2).join(':'), 'main.js:2')
+  failed(g.throws, ['frame']); assert.equal(g.throws.report.where?.split(':').slice(0, 2).join(':'), 'main.js:3', 'fixture 的 __frame 在第 2 行，抛错语句在第 3 行')
   // 报告里不出现本机路径（页面经 rk-layer://layer/ 加载）
   const { snapshot: _s, ...rest } = g.throws.report
   assert.ok(!/[A-Za-z]:[\\/]|file:\/\/\//.test(JSON.stringify(rest)), JSON.stringify(rest))

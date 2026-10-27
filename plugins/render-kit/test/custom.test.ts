@@ -401,6 +401,35 @@ test('自检：同一帧两个窗口结果不同 → nondeterministic（附帧�
   assert.match(reportText((b as any).report), /全部透明.*建议/)
 })
 
+test('报告：V8 Array buffer 分配失败归 memory，保留原文 / 帧号 / 行号 / 控制台', async () => {
+  const message = 'RangeError: Array buffer allocation failed'
+  const h = fakeHost({
+    frame: (f) => ({ ok: false, stage: 'frame', frame: f, message, stack: `${message}\n    at window.__frame (file:///C:/x/page.html:999:9)` }),
+    diag: { console: ['error: allocation failed'], blocked: [] },
+  })
+  const r = await previewCustom({ layer: loaded(), env: env(h.host), outDir: tmp() })
+  assert.equal(r.ok, false)
+  if (r.ok) return
+  assert.equal(r.report.stage, 'memory')
+  assert.equal(r.report.message, message)
+  assert.equal(r.report.frame, 0)
+  assert.match(r.report.where ?? '', /^main\.js:\d+:9$/)
+  assert.deepEqual(r.report.console, ['error: allocation failed'])
+  assert.match(r.report.hint, /内存用量太大/)
+})
+
+test('报告：普通 RangeError 仍是真正的 frame 异常，不误归 memory', async () => {
+  const message = 'RangeError: Invalid array length'
+  const h = fakeHost({ frame: (f) => ({ ok: false, stage: 'frame', frame: f, message }) })
+  const r = await previewCustom({ layer: loaded(), env: env(h.host), outDir: tmp() })
+  assert.equal(r.ok, false)
+  if (r.ok) return
+  assert.equal(r.report.stage, 'frame')
+  assert.equal(r.report.message, message)
+  assert.equal(r.report.frame, 0)
+  assert.doesNotMatch(r.report.hint, /内存用量太大/)
+})
+
 test('报告：脚本异常带 main.js 行号 / 控制台末尾 / 建议；超时、DOM 超限、setup 失败、被拦请求都有对应 stage', async () => {
   const c = loaded()
   const throwing = fakeHost({
