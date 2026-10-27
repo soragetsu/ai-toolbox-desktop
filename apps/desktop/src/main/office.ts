@@ -1,3 +1,4 @@
+import { emptyUntilReady } from './read-guard'
 import { ipcMain, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { outputsOf } from './office-outputs'
@@ -9,7 +10,7 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool, type Task } from '@toolbox/office'
 import { bindShellAccess, shellAccess, shellGlobal } from './creative-shell'
 import { fullAccessOn } from './creative-full-access'
 
@@ -198,8 +199,8 @@ const mergedEmployees = () => {
 }
 
 export function registerOfficeIpc() {
-  ipcMain.handle('office:employees', async () => (await svc()).employees())
-  ipcMain.handle('office:tools', async () => officeBusinessTools(host().tools()))
+  ipcMain.handle('office:employees', emptyUntilReady(() => Boolean(ready), async () => (await svc()).employees(), [] as Employee[]))
+  ipcMain.handle('office:tools', emptyUntilReady(() => Boolean(hostRef), async () => officeBusinessTools(host().tools()), [] as OfficeTool[]))
   ipcMain.handle('office:saveEmployee', async (_e, input: unknown) => {
     const team = mergedEmployees()
     const custom = team.filter(isCustomEmployee)
@@ -226,7 +227,7 @@ export function registerOfficeIpc() {
     }
     return team
   })
-  ipcMain.handle('office:listTasks', async () => (await svc()).listTasks())
+  ipcMain.handle('office:listTasks', emptyUntilReady(() => Boolean(ready), async () => (await svc()).listTasks(), [] as Task[]))
   ipcMain.handle('office:createTask', async (_e, req: CreateTaskRequest) => {
     const goal = String(req?.goal ?? '').trim()
     if (!goal) throw new Error('请先写下任务目标')
