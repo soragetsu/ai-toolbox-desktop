@@ -242,8 +242,11 @@ export function templateFromAnalysis(i: GenerateInput): { template: Template; wa
     })
   }
 
-  // 0 事件的模板出片只有字幕、没有动效，下游还会照常接受：直接报错，不静默产出空模板
-  if (!events.length) throw new ZeroEventsError(a.meta?.depth)
+  // 0 事件：不再拦死。模板只是加速器，复刻允许「照读片结果自己排动效」（clone.build 的 events）。
+  // 这里产出降级模板并明确告诉智能体：出片只有字幕 + 配音。
+  if (!events.length) {
+    warnings.push('读片没有抽出任何可迁移的动效事件（画面大字 / 贴纸 / 转场都没通过核对）：这是【降级模板】，出片只有字幕 + 配音，没有参考片的动效。要动效请用 clone.build 的 events 自己排，或用 clone.read（depth: "full"、force: true）重新读片后再跑 clone.template')
+  }
   if (s.speech?.wordLevel === 'approx') warnings.push('参考片的逐字时间是插值的（approx），锚词可能偏一两个字，请核对标记的参考词')
   if (!words.length) warnings.push('参考片没有逐字转写，事件都只能按槽位比例放（不强制标记）')
 

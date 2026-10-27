@@ -288,6 +288,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
       ...(background ? { background } : {}),
     },
     artifacts: { voice: voiceDoc.audio, log: logPath }, steps, warnings: [...loaded.warnings, ...scriptIn.warnings],
+    ...(loaded.template.events.length ? {} : { effects: 'subtitles-only' as const }),
   }
   const save = async () => { record.updatedAt = now(); await writeFile(recordPath, JSON.stringify(record, null, 2), 'utf8') }
   const step = async (name: BuildStep['id'], fn: () => Promise<void>) => {

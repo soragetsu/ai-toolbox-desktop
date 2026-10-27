@@ -95,29 +95,26 @@ test('评审包回归：quick 读片 → clone.template 拒绝并给出 depth: f
 
 // ---------- 2. 0 事件 ----------
 
-test('评审包回归：读片 timeline 0 事件 → 生成模板直接报错（不再只是警告），不写出空模板', async () => {
+test('评审包回归：读片 timeline 0 事件 → 产出【降级模板】并警告，不再报错（复刻自由化）', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'clone-guard-zero-'))
   const dir = await makeTaskDir(dataDir, 'ref2', (a) => { a.meta.depth = 'full' })
   const [structure, analysis, timeline] = await Promise.all([fixture('structure.json'), fixture('analysis.json'), fixture('timeline.json')])
   assert.equal(timeline.sections.flatMap((s: any) => s.events).length, 0)
-  assert.throws(() => templateFromAnalysis({ structure, analysis, timeline }), (e: Error) =>
-    e instanceof ZeroEventsError && /0 个事件/.test(e.message) && /快速粗读/.test(e.message) && /depth: "full"、force: true/.test(e.message))
-  await assert.rejects(runTemplate({ taskId: 'ref2' }, ctxOf(dataDir)), /没有任何可迁移的事件.*clone\.read/)
-  assert.equal(existsSync(join(dir, 'template.json')), false)
-  // 已有的 0 事件模板也不沿用
-  await writeFile(join(dir, 'template.json'), JSON.stringify(twoSlot([])), 'utf8')
-  await assert.rejects(runTemplate({ taskId: 'ref2' }, ctxOf(dataDir)), /没有任何事件（0 个）.*force: true/)
+  const r = templateFromAnalysis({ structure, analysis, timeline })
+  assert.equal(r.template.events.length, 0, '降级模板就是 0 事件')
+  assert.ok(r.warnings.some((w) => /降级模板/.test(w) && /events/.test(w)), r.warnings.join('；'))
+  // runTemplate 现在照常写出模板（不再因为 0 事件拒绝）
+  await runTemplate({ taskId: 'ref2' }, ctxOf(dataDir))
+  assert.equal(existsSync(join(dir, 'template.json')), true)
 })
 
-test('0 事件模板到了 clone.voice / clone.build 也被拒绝（未调用付费接口）', async () => {
+test('0 事件模板不再被拒：clone.voice 照常合成（复刻自由化）', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'clone-guard-zero-voice-'))
   const tts = fakeTts()
   const script = { a: '第一段文字', b: '第二段文字' }
-  await assert.rejects(synthesizeVoice({ project: 'z', template: twoSlot([]), script, userScript: true }, ctxOf(dataDir), tts),
-    (e: Error) => /模板没有任何事件（0 个）/.test(e.message) && e.message.includes(PREFLIGHT_NOTE))
-  assert.equal(tts.state.calls, 0)
-  await assert.rejects(buildClone({ project: 'z', template: twoSlot([]), script, userScript: true, voice: { audio: 'x', slots: {} }, buildId: 'b0' }, ctxOf(dataDir)), /0 个/)
-  assert.equal(existsSync(join(dataDir, 'clone', 'z', 'builds', 'b0')), false, '输入不合格不占 buildId')
+  const r = await synthesizeVoice({ project: 'z', template: twoSlot([]), script, userScript: true }, ctxOf(dataDir), tts)
+  assert.ok(r.path, '0 事件模板也能配音')
+  assert.ok(tts.state.calls > 0, '真的调用了 TTS')
 })
 
 // ---------- 3. 内联模板、校验提示、at.text、同帧 / 1 帧 ----------

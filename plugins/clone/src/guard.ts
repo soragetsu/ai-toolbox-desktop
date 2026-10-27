@@ -91,7 +91,7 @@ export async function loadTemplateInput(i: TemplateInputs, ctx: GuardContext): P
   if (r.errors.length) throw new PreflightError(new TemplateError(r.errors).message)
   for (const n of r.notes) warnings.push(`模板校验提示：${n}`)
   if (!r.template.events.length) {
-    throw new PreflightError('模板没有任何事件（0 个），出片只会有字幕、没有参考片的动效：请用 clone.read（depth: "full"）完整读片后用 clone.template 重新生成，或在模板 events 里补上大字 / 贴纸等事件')
+    warnings.push('模板没有任何事件（0 个）：出片只会有字幕、没有参考片的动效。要动效请用 clone.build 的 events 直接排，或用 clone.read（depth: "full"、force: true）重新读片后跑 clone.template')
   }
   return { template: r.template, raw, origin, ...(path ? { path } : {}), warnings }
 }
