@@ -82,9 +82,9 @@ P2-11 按以下设计完成：
 
 | # | 事项 | 说明 |
 | --- | --- | --- |
-| P2-9 | 直连模式下的工具失败没有结构化记录 | 只有 dsh 回合写 `session.v4.jsonl`；建议 direct 也落一份事件流水，否则报错复盘只能靠 agent 的 summary |
+| P2-9 | 直连模式下的工具失败没有结构化记录（已修） | 只有 dsh 回合写 `session.v4.jsonl`；已改：direct 回合在任务工作区落 `agent-events.jsonl`（`tool_call` / `tool_result` / `tool_error` / `approval_request` / `step_end`，Key 与完整 command 脱敏，错误原文截断 500 字；`packages/agent/src/event-log.ts`）。详见 `docs/TASK-EVENT-LOG-AND-CANCEL.md`；未用真机验证 |
 | P2-10 | 工作区围栏与产物位置矛盾 | 智能体想读 `data/assets`、`data/clone`、`data/render` 下的产物，全被「路径不在工作区里」挡住（4 条）。要么工具回传工作区相对路径，要么在提示词里说清「这些目录只能通过工具回传的 URL 读」 |
-| P2-12 | 取消后的连锁报错 | `任务已取消，不再执行工具` ×5，属噪音，可在取消后直接停掉工具入口 |
+| P2-12 | 取消后的连锁报错（已修） | `任务已取消，不再执行工具` ×5，属噪音。已改：直连取消后正常结束本轮（不再执行剩余工具、不抛异常），`SessionGuard.forward` 对已结束会话只放行 1 条终止记录（dsh 无 cancel，其拒绝仍由 gate 返回，但不再进入日志）；未用真机验证 |
 | P2-14 | 交付产出无法预览（已修） | 两处：`clone.build` 返回的 `composite` 没被 `outputsOf()` 登记；成片落在 `workspaces/<task>/exports/`，而 `toolbox-asset://` 白名单只认 `data/` → 404。已改：`outputsOf` 按 composite → layer → sfxTrack → 其余登记并去重（`main/office-outputs.ts`）；协议与「在文件夹中显示」改接受多个只读根 `data` + `workspaces`（`main/asset-roots.ts` 的 `isInsideAny`），`copyAsset` 仍只认 `data/`。详见 `docs/TASK-OUTPUT-PREVIEW.md`；真机播放待验 |
 
 ## 4. 已知取舍（别当成 bug 再报）

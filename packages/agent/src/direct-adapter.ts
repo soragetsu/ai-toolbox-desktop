@@ -1,5 +1,6 @@
 import type { ToolDefinition, PluginContext } from '@toolbox/plugin-sdk'
 import type { AdapterChatOptions, AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
+import { EventLog, scrubText, summarizeInput } from './event-log'
 import { CloudLlmProvider } from './llm/cloud'
 import type { LlmProvider, LlmToolSpec } from './llm/types'
 
@@ -36,6 +37,11 @@ export class DirectAdapter implements AgentAdapter {
 
   async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void, opts: AdapterChatOptions = {}) {
     const history = [...messages]
+    const wsDir = opts.sessionId ? this.workspaceOf?.(opts.sessionId) : undefined
+    const log = wsDir ? new EventLog(wsDir) : undefined
+    let calls = 0
+    let failures = 0
+    let status: 'ok' | 'error' | 'cancelled' = 'ok'
     const toolSpecs: LlmToolSpec[] = tools.map((t) => ({ name: t.name.replace(/\./g, '__'), description: t.description, parameters: t.parameters as any }))
     try {
       const target = await this.resolve()
@@ -47,6 +53,8 @@ export class DirectAdapter implements AgentAdapter {
         history.push(msg)
         if (!msg.tool_calls?.length) break
         for (const call of msg.tool_calls) {
+          // 取消后正常结束本轮：不再逐条执行 / 逐条回拒绝，剩余工具调用直接丢弃
+          if (opts.signal?.aborted) break
           const name = call.function.name.replace(/__/g, '.')
           const tool = tools.find((t) => t.name === name)
           let input: any = {}
@@ -58,11 +66,17 @@ export class DirectAdapter implements AgentAdapter {
             failed = true
             output = { error: `工具参数不是合法 JSON：${call.function.arguments}` }
           }
+          calls++
           onEvent({ type: 'tool_call', id: call.id, name, input })
+          log?.write('tool_call', { id: call.id, name, input: summarizeInput(input) })
           if (!failed && tool && this.gate) {
             // 办公室 ApprovalGate：会扣费 / 对外发送的工具先等老板审批，拒绝时把原因回给模型
+            let needs = false
+            try { needs = typeof tool.requiresApproval === 'function' ? !!tool.requiresApproval(input) : !!tool.requiresApproval } catch { /* 按需要审批记 */ needs = true }
+            if (needs) log?.write('approval_request', { id: call.id, name })
             const verdict = await this.gate.check({ tool, input, sessionId: opts.sessionId, callId: call.id }, { signal: opts.signal })
             if (!verdict.ok) {
+              if (opts.signal?.aborted) break // 取消导致的拒绝：本轮到此为止，不回给模型也不再刷记录
               failed = true
               output = { error: verdict.error }
             }
@@ -77,13 +91,25 @@ export class DirectAdapter implements AgentAdapter {
               output = { error: String(e?.message ?? e) }
             }
           }
+          if (failed) {
+            failures++
+            const msg = typeof output === 'object' && output && 'error' in (output as any) ? String((output as any).error) : String(output)
+            log?.write('tool_error', { id: call.id, name, error: scrubText(msg) })
+          } else {
+            log?.write('tool_result', { id: call.id, name, preview: scrubText(JSON.stringify(summarizeInput(output)) ?? '', 300) })
+          }
           onEvent({ type: 'tool_result', id: call.id, name, output, error: failed })
           history.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(output) })
         }
       }
     } catch (e: any) {
+      status = 'error'
+      log?.write('tool_error', { name: 'llm', error: scrubText(String(e?.message ?? e)) })
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     }
+    if (opts.signal?.aborted && status === 'ok') status = 'cancelled'
+    log?.write('step_end', { status, calls, failures })
+    await log?.flush()
     onEvent({ type: 'done' })
   }
 }

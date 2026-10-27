@@ -1,6 +1,7 @@
 export * from './core'
 export * from './dsh-adapter'
 export * from './direct-adapter'
+export { EVENT_LOG_FILE, EventLog, scrubText, summarizeInput } from './event-log'
 export * from './sse'
 export * from './llm'
 export { DshBridge, completionToChunks, toWireName, type LlmUpstream } from './dsh/bridge'

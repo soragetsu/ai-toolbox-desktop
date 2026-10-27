@@ -21,11 +21,27 @@ export type SessionEventSink = (sessionId: string, ev: AgentEvent) => void
  */
 export class SessionGuard {
   private ended = new Set<string>()
+  private reported = new Set<string>()
   end(sessionId: string) {
     this.ended.add(sessionId)
+    this.reported.delete(sessionId)
   }
   open(sessionId: string) {
     this.ended.delete(sessionId)
+    this.reported.delete(sessionId)
+  }
+  /**
+   * 事件出口过滤：已结束会话只放行 1 条明确的终止记录（第一条被拒绝的工具结果），
+   * 其余工具调用 / 拒绝 / 文本一律丢弃，不再逐条刷「不再执行工具」。其它事件原样放行。
+   */
+  forward(sessionId: string, ev: AgentEvent): boolean {
+    if (!this.isEnded(sessionId)) return true
+    if (ev.type !== 'tool_call' && ev.type !== 'tool_result' && ev.type !== 'text') return true
+    if (ev.type === 'tool_result' && ev.error && !this.reported.has(sessionId)) {
+      this.reported.add(sessionId)
+      return true
+    }
+    return false
   }
   isEnded(sessionId?: string) {
     return !!sessionId && this.ended.has(sessionId)
@@ -80,7 +96,7 @@ export class DirectOfficeEngine implements OfficeEngine {
           if (ev.type === 'text') cur += ev.delta
           else if (ev.type === 'tool_call') cur = ''
           else if (ev.type === 'error') error = ev.message
-          if (ev.type !== 'done') this.opts.onEvent?.(sessionId, ev)
+          if (ev.type !== 'done' && (this.opts.guard?.forward(sessionId, ev) ?? true)) this.opts.onEvent?.(sessionId, ev)
         },
         { signal: ac.signal, sessionId },
       )
@@ -150,7 +166,7 @@ export class DshOfficeEngine implements OfficeEngine {
     try {
       const cwd = employee.capabilities?.length && this.opts.workspaceOf ? this.opts.workspaceOf(taskId) : undefined
       const body = cwd ? `${workspaceNote(employee, cwd, process.platform, this.opts.shellEnabled?.(taskId) === true)}\n\n${text}` : text
-      return await this.dsh.promptSession(sessionId, body, (ev) => ev.type !== 'done' && this.opts.onEvent?.(sessionId, ev), ac.signal, { cwd, intro: employee.persona })
+      return await this.dsh.promptSession(sessionId, body, (ev) => ev.type !== 'done' && (this.opts.guard?.forward(sessionId, ev) ?? true) && this.opts.onEvent?.(sessionId, ev), ac.signal, { cwd, intro: employee.persona })
     } finally {
       signal?.removeEventListener('abort', onAbort)
       set.delete(ac)
