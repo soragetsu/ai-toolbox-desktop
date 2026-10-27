@@ -22,6 +22,7 @@ import { AppearanceProvider } from './lib/appearance'
 import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
+import { notifyRouteQueryChanged } from './lib/route-query'
 import type { ChatDraft } from './components/assistant/dispatch'
 
 const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> = {
@@ -92,6 +93,7 @@ function Shell() {
   }, [])
   const go = (p: PageId, query?: string) => {
     history.replaceState(null, '', `${location.pathname}${location.search}#/${p}${query ? `?${query}` : ''}`)
+    notifyRouteQueryChanged()
     setPage(p)
   }
   const [draft, setDraft] = useState<ChatDraft | null>(null)

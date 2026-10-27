@@ -15,6 +15,8 @@ import { OfficeRail, type RailActions, type RailSection, type RailTab } from './
 import { EmployeeEditor } from './EmployeeEditor'
 import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
+import { legacyOfficeTaskId } from '../../lib/office-navigation'
+import { routeQuery, subscribeRouteQuery } from '../../lib/route-query'
 
 type Open =
   | { kind: 'approval'; id: string }
@@ -24,17 +26,18 @@ type Open =
   | { kind: 'brief'; id: string }
   | { kind: 'assign'; emp: string; steps: string[]; initial?: string }
 
-const q = new URLSearchParams(location.search)
 /** 窗口宽度 < 1200 时右栏默认收起成 40px 竖条（UI-REVAMP §4.3） */
 const RAIL_BREAK = 1200
 const wide = () => innerWidth >= RAIL_BREAK
 
 export function OfficePage() {
-  if (q.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
-  return <Office />
+  const [query, setQuery] = useState(() => routeQuery(location))
+  useEffect(() => subscribeRouteQuery(window, () => setQuery(routeQuery(location))), [])
+  if (query.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
+  return <Office q={query} />
 }
 
-function Office() {
+function Office({ q }: { q: URLSearchParams }) {
   const { store, state, demo } = useOffice()
   const scene = useRef<SceneHandle>(null)
   const sysReduced = usePrefersReduced()
@@ -74,20 +77,27 @@ function Office() {
   const auto = useRef(q.get('open'))
   const autoTask = useRef(q.get('task'))
   useEffect(() => {
+    auto.current = q.get('open')
+    autoTask.current = q.get('task')
+  }, [q])
+  useEffect(() => {
     const t = autoTask.current
     if (t) { const id = t === 'active' ? state.activeTaskId : t; if (id && state.tasks[id]) { setFocus(id); setTab('overview'); autoTask.current = null } }
     const o = auto.current
     if (!o) return
+    const legacyTask = legacyOfficeTaskId(o, state.tasks)
+    if (legacyTask) { setFocus(legacyTask); setTab('overview'); auto.current = null; return }
     if (o === 'chalk' || o === 'inbox') { reveal(o === 'chalk' ? 'stats' : 'inbox'); auto.current = null; return }
     if (o === 'team') { setRailOpen(true); setTab('team'); auto.current = null; return }
     if (o === 'approval') { const a = pendingApprovals(state)[0]; if (a) { setOpen({ kind: 'approval', id: a.id }); auto.current = null } return }
     if (o.startsWith('ops:')) setOpen({ kind: 'ops', id: o.slice(4) }), setSelected(o.slice(4))
     else if (o === 'brief') { const b = Object.keys(state.briefs)[0]; if (!b) return; setOpen({ kind: 'brief', id: b }) }
-    else setOpen({ kind: o } as Open)
+    else if (o === 'board' || o === 'dispatch') setOpen({ kind: o })
+    else return
     auto.current = null
-  }, [state, reveal])
+  }, [state, reveal, q])
   // 离线预览：?play 直接开始演示脚本
-  useEffect(() => { if (q.has('play') && src.kind === 'demo' && !activeTask(store.get())) void src.createTask({ goal: q.get('goal') || '' }) }, [src, store])
+  useEffect(() => { if (q.has('play') && src.kind === 'demo' && !activeTask(store.get())) void src.createTask({ goal: q.get('goal') || '' }) }, [src, store, q])
 
   // 演示模式下给无头截图脚本留个口子（宿主模式不暴露）
   useEffect(() => {

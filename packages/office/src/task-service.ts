@@ -177,8 +177,8 @@ export class TaskService {
     this.team = [...list]
     this.emit({ type: 'employees.changed', at: this.now(), employees: clone(this.team) })
   }
-  async listTasks() { return [...this.tasks.values()].sort((a, b) => b.createdAt - a.createdAt).map(clone) }
-  getTask(id: string) { const t = this.tasks.get(id); return t ? clone(t) : undefined }
+  async listTasks() { return [...this.tasks.values()].sort((a, b) => b.createdAt - a.createdAt).map((t) => this.snapshot(t)) }
+  getTask(id: string) { const t = this.tasks.get(id); return t ? this.snapshot(t) : undefined }
 
   onEvent(cb: (ev: OfficeEvent) => void) {
     this.listeners.add(cb)
@@ -204,7 +204,14 @@ export class TaskService {
   /** 启动恢复：加载任务，未完成的标 failed「应用重启」，然后发 task.snapshot */
   async init() {
     const list = await this.store.list()
+    const outputIds = new Set(this.outputs.map((o) => o.id))
     for (const t of list) {
+      for (const o of Array.isArray(t.outputRecords) ? t.outputRecords : []) {
+        if (o && o.taskId === t.id && typeof o.id === 'string' && !outputIds.has(o.id)) {
+          this.outputs.push(clone(o))
+          outputIds.add(o.id)
+        }
+      }
       if (UNFINISHED.includes(t.status)) {
         t.status = 'failed'
         t.reason = '应用重启'
@@ -214,7 +221,7 @@ export class TaskService {
         await this.save(t)
       } else this.tasks.set(t.id, t)
     }
-    for (const t of this.tasks.values()) this.emit({ type: 'task.snapshot', at: this.now(), task: clone(t) })
+    for (const t of this.tasks.values()) this.emit({ type: 'task.snapshot', at: this.now(), task: this.snapshot(t) })
   }
 
   async createTask(req: CreateTaskRequest): Promise<Task> {
@@ -957,9 +964,13 @@ export class TaskService {
     this.emit({ type: 'task.status', at: t.updatedAt, taskId: t.id, status, reason })
   }
 
+  private snapshot(t: Task): Task {
+    return { ...clone(t), outputRecords: clone(this.outputs.filter((o) => o.taskId === t.id)) }
+  }
+
   /** 同一任务的保存串行执行，避免 rename 乱序 */
   private save(t: Task): Promise<void> {
-    const snap = clone(t)
+    const snap = this.snapshot(t)
     const prev = this.saves.get(t.id) ?? Promise.resolve()
     const next = prev.then(() => this.store.save(snap)).catch(() => {})
     this.saves.set(t.id, next)

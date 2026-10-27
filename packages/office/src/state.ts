@@ -74,7 +74,13 @@ export function reduce(state: OfficeState, ev: OfficeEvent, employees?: Employee
       break
     }
     case 'task.snapshot': {
-      s = { ...s, tasks: { ...s.tasks, [ev.task.id]: ev.task }, activeTaskId: s.activeTaskId ?? ev.task.id }
+      const seen = new Set(s.outputs.map((o) => o.id))
+      const restored = (Array.isArray(ev.task.outputRecords) ? ev.task.outputRecords : []).filter((o) => {
+        if (!o || typeof o.id !== 'string' || seen.has(o.id)) return false
+        seen.add(o.id)
+        return true
+      })
+      s = { ...s, tasks: { ...s.tasks, [ev.task.id]: ev.task }, activeTaskId: s.activeTaskId ?? ev.task.id, outputs: [...s.outputs, ...restored] }
       break
     }
     case 'task.planned': {

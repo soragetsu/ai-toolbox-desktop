@@ -147,6 +147,8 @@ export interface Task {
   spent: Spend
   /** OutputRef.id 列表 */
   outputs: string[]
+  /** 随任务存档的完整产出记录；旧存档可能只有 outputs id */
+  outputRecords?: OutputRef[]
   /** failed / canceled 的原因，如「应用重启」「老板取消」 */
   reason?: string
   /** 管家续拆已追加的轮数（上限见 TaskService maxContinuations） */

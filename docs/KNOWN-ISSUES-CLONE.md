@@ -49,6 +49,8 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **模板硬闸门** `clone.build` 没有模板就拒绝，读片 0 事件时智能体无法直接排动效 | `template` 改为可选；无模板时从 `script.json` 构造槽位骨架，直接 `events` 与模板事件共用 `validateTemplate` / `resolveTemplate`；有模板时追加事件并检查重复 id；构建记录新增 `eventsOrigin` | `plugins/clone/src/build.ts`、`guard.ts`、`index.ts`；回归 `plugins/clone/test/build-freeform.test.ts` |
 | **P1-7** 本任务产物只读检查被「不是 write / edit 写的」拒绝 | `BuiltinPolicy` 汇总工作区、登记的 step outputs 与相邻 `data/` 现存产物；`ffprobe`、只读 `ffmpeg -i`、`Get-Item` / `Get-ChildItem` / `Test-Path` / 限量 `Get-Content` 白名单放行；产物执行仍只认 write / edit | `packages/agent/src/dsh/builtin-policy.ts`、`shell-rules.ts`；回归 `packages/agent/test/dsh-builtins.test.ts` |
 | **P1-8** 安全拒绝后智能体反复猜写法 | shell 规则与版面拒绝统一附「✅ 正确写法」的只读检查 / 单条脚本最小示例；iex、EncodedCommand、后台进程、双语句与空白上限保持拒绝 | `packages/agent/src/dsh/shell-rules.ts`、`builtin-policy.ts` |
+| 侧栏「最近」点办公室任务不聚焦 | 入口改用 `task=<id>`；旧 `open=<taskId>` 在任务存在时兼容聚焦，其余 `open` 行为不变 | `apps/desktop/src/renderer/src/components/Sidebar.tsx`、`office/OfficePage.tsx`；回归 `main/office-navigation.test.ts` |
+| 已完成任务重启后产出栏为空 | 任务 JSON 追加完整 `outputRecords: OutputRef[]`，启动快照与 `listTasks()` 归约时按 id 去重灌回 `state.outputs`；旧存档只有 id 时显示「产出记录已过期」，不伪造卡片 | `packages/office/src/types.ts`、`task-service.ts`、`state.ts`、`OfficeRail.tsx`；回归 `packages/office/test/output-persistence.test.ts` |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
 

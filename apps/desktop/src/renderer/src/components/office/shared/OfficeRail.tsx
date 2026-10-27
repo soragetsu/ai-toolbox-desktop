@@ -140,6 +140,7 @@ function Overview({ state, employees, flash, setFocus, act }: { state: OfficeSta
 function Focus({ task, state, employees, onBack, act }: { task: Task; state: OfficeState; employees: Employee[]; onBack(): void; act: RailActions }) {
   const pend = pendingApprovals(state).filter((a) => a.taskId === task.id)
   const outs = state.outputs.filter((o) => o.taskId === task.id)
+  const expired = task.outputs.length > outs.length
   const name = (id: string) => employees.find((e) => e.id === id)?.name ?? id
   const quoteTotal = task.quote?.totalCredits ?? 0
   const live = task.status === 'running' || task.status === 'waiting_approval'
@@ -189,7 +190,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
         </ol>
       </Section>
       <Section id="stats" title="产出" extra={outs.length || undefined}>
-        {!outs.length ? <p className="text-[12px] text-[var(--ink-4)]">还没有产出，做完的会挂上成果墙。</p> : (
+        {!outs.length ? <p className="text-[12px] text-[var(--ink-4)]">{expired ? '产出记录已过期，旧版本未保存完整产出信息。' : '还没有产出，做完的会挂上成果墙。'}</p> : (
           <div className="grid grid-cols-2 gap-1.5" data-testid="rail-outputs">
             {outs.map((o) => (
               <button key={o.id} onClick={() => act.openOutput(o.id)} title={o.name} className="rounded-[12px] bg-[var(--bg-card)] p-1.5 text-left shadow-[var(--shadow-item)] hover:shadow-[var(--shadow-card)]">
@@ -199,6 +200,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
             ))}
           </div>
         )}
+        {expired && !!outs.length && <p className="mt-2 text-[12px] text-[var(--ink-4)]">部分产出记录已过期，旧版本未保存完整产出信息。</p>}
       </Section>
       <div className="flex flex-wrap gap-1.5">
         {state.briefs[task.id] && <Btn onClick={() => act.openBrief(task.id)}>看简报</Btn>}

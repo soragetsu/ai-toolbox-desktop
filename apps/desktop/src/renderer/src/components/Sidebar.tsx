@@ -11,6 +11,7 @@ import { AccountBadge } from './AccountBadge'
 import { BRAND } from '../../../shared/brand'
 import { useAccount } from '../lib/account'
 import { useOffice } from './office/shared/useOffice'
+import { officeTaskQuery } from '../lib/office-navigation'
 import type { Asset } from '../../../preload'
 
 export type PageId = 'home' | 'chat' | 'image' | 'video' | 'editor' | 'service' | 'leads' | 'settings' | 'office'
@@ -103,7 +104,7 @@ export function Sidebar({ current, onChange, onChat, busy, recentChats, activeCh
         <div className="flex flex-col gap-0.5">
           {recentChats.slice(0, 4).map((chat) => <RecentItem key={chat.id} title={chat.title} active={chat.id === activeChat} testId="recent-chat"
             dot={dotOf(chat.taskId ? state.tasks[chat.taskId]?.status : undefined)} onClick={() => onChat(chat.id)} />)}
-          {officeOnly.slice(0, Math.max(1, 5 - recentChats.length)).map((task) => <RecentItem key={task.id} title={task.title} dot={dotOf(task.status)} onClick={() => onChange('office', `open=${encodeURIComponent(task.id)}`)} />)}
+          {officeOnly.slice(0, Math.max(1, 5 - recentChats.length)).map((task) => <RecentItem key={task.id} title={task.title} dot={dotOf(task.status)} onClick={() => onChange('office', officeTaskQuery(task.id))} />)}
           {!recentChats.length && !tasks.length && <div className="px-3 py-2 text-[12px] text-[var(--ink-3)]">暂无最近任务</div>}
         </div>
       </div>
