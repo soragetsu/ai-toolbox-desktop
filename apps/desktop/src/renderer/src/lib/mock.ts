@@ -6,6 +6,7 @@ import type { ToolboxApi, Settings, Asset, LlmProviderInput, LlmProviderView } f
 // 纯数据模块（无 node 依赖），与插件保持一致
 import { VIDEO_MODELS } from '@toolbox/plugin-image/src/video-workflows'
 import { DEFAULT_GRSAI_IMAGE_MODEL, DEFAULT_GRSAI_VIDEO_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, GRSAI_VIDEO_MODELS } from '@toolbox/plugin-image/src/grsai-models'
+import { IMAGE_TEMPLATES, applyTemplate } from '@toolbox/plugin-image/src/templates'
 import { SUBTITLE_STYLES } from '@toolbox/plugin-editor/src/styles'
 import { RATIO_SIZES } from './mock-data'
 import { maskKey, normalizeProviderConfig, normalizeSelection, LLM_PRESETS, type LlmProviderConfig, migrateLlmSettings, normalizeFeatureSelections, resolveLlmSelection } from '@toolbox/agent/src/llm/presets'
@@ -209,6 +210,8 @@ export function installMock() {
       invoke: async (name: string, input: any) => {
         if (name === 'image.generate') return generate(input)
         if (name === 'image.models') return { models: GRSAI_IMAGE_MODELS, ratios: GRSAI_RATIOS }
+        if (name === 'image.templates') return { templates: IMAGE_TEMPLATES.filter((t) => !input?.category || t.category === input.category) }
+        if (name === 'image.applyTemplate') return applyTemplate(input?.template, input?.vars, { count: input?.count })
         if (name === 'image.history') return { images: assets.map((a) => ({ path: a.path, prompt: a.meta?.prompt, time: a.mtime })) }
         if (name in extraTools) return extraTools[name](input ?? {})
         throw new Error(`浏览器预览模式不支持 ${name}`)

@@ -72,6 +72,7 @@
 | `feat/clone-guard` | 爆款复刻防跑偏 + 防重复扣费：`plugins/clone`（`clone.template` 强制完整读解、0 事件报错、内联模板标记与校验提示透出、`at.text` 锚点、同帧 / 1 帧告警、文案与原片近似拒绝、素材回执落盘续取、配音按槽位缓存并按内容隔离、构建快照音频）、`plugins/image/src/video.ts` 回执落盘续取、`packages/office` 付费步骤不自动重试与 director 说明追加（基于 feat/template-fix） | 已合并（#85），待实测 |
 | `fix/paid-stop-persona` | 付费失败停步后重开会话不注入人设：`packages/office/src/task-service.ts` 按 sessionId 清除 `introduced`、`task-service.test.ts` 回归断言 | 已合并（#86） |
 | `feat/render-kit-motion` | render-kit 动效模板移植：`plugins/render-kit` 的 `easing.ts`、steps / breakdown / balance 等整场图解组件、`TEMPLATES.md`、`THIRD-PARTY-NOTICES.md`、`page.ts` 图片解码等待 | 进行中，已推送、未开 PR，待真机 / Electron 端到端联调 |
+| `feat/image-workflow-templates` | 生图工作流模板库：`plugins/image/src/templates.ts`（内置模板 + 变量填充）、`image.templates` / `image.applyTemplate` 工具、`pages/Image.tsx` 模板库面板、`lib/mock.ts` 与 `ToolCard.tsx` 追加、`packages/office` 设计师工具追加 | 已完成，待开 PR |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

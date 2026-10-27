@@ -229,7 +229,7 @@ pnpm --filter @toolbox/agent test           # 模型适配器：本地 mock 服�
 - [x] AI 助手：流式输出、Markdown、工具调用卡片
 - [x] 生图：本地/云端切换、设置页、素材库、风格预设、种子
 - [x] 生图 / 生视频：默认 grsai（nano-banana / gpt-image / agnes-video / minimax-h3），ComfyUI 降为高级选项
-- [ ] 生图：工作流模板库（多模型 / ControlNet / 图生图）
+- [x] 生图：工作流模板库（电商 / 海报 / 插画 / 图生图 / 多模型对比；ControlNet 待办，依赖本地 ComfyUI 节点）
 - [ ] 生视频：已完成 Wan2.1/2.2 文生/图生工作流、首帧上传、mp4 转码、云端 ComfyUI；商用 API 已接 grsai（server/src/video.ts）；待办：HunyuanVideo
 - [x] 剪辑：拖拽导入、片段裁剪排序、片头片尾、BGM、字幕模板、多比例批量混剪、封面、ASR 字幕、TTS 配音
 - [x] 自带模型：OpenAI 兼容 / Anthropic / Gemini 三种协议，助手与客服可分别选择

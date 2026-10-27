@@ -12,6 +12,7 @@ import type { Settings } from '../../../preload'
 import { GrsaiHint, useGrsaiSettings } from '../components/GrsaiSettings'
 // 纯数据模块（无 node 依赖），与插件 / server 的 grsai 映射保持一致
 import { DEFAULT_GRSAI_IMAGE_MODEL, GRSAI_IMAGE_MODELS, GRSAI_RATIOS, type GrsaiImageSize } from '@toolbox/plugin-image/src/grsai-models'
+import { IMAGE_TEMPLATES, TEMPLATE_CATEGORIES, applyTemplate, type ImageTemplate } from '@toolbox/plugin-image/src/templates'
 
 /** ComfyUI（高级）工作流的比例 / 尺寸 */
 const COMFY_RATIOS = [
@@ -62,6 +63,11 @@ export function ImagePage() {
   const [batch, setBatch] = useState<{ n: number; paths: string[] } | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [elapsed, setElapsed] = useState(0)
+  const [tplOpen, setTplOpen] = useState(false)
+  const [tplCat, setTplCat] = useState<string>(TEMPLATE_CATEGORIES[0])
+  const [tpl, setTpl] = useState<ImageTemplate | null>(null)
+  const [tplVars, setTplVars] = useState<Record<string, string>>({})
+  const [tplErr, setTplErr] = useState('')
   const startAt = useRef(0)
   const grsaiSettings = useGrsaiSettings()
   const { go } = useNav()
@@ -84,6 +90,20 @@ export function ImagePage() {
       if (p.includes(s.text)) return p.replace(s.text, '').replace(/，{2,}/g, '，').replace(/^，|，$/g, '').trim()
       return p.trim() ? `${p.trim().replace(/[，,。]$/, '')}，${s.text}` : s.text
     })
+  }
+
+  function applyTpl() {
+    if (!tpl) return
+    try {
+      const run = applyTemplate(tpl.id, tplVars).runs[0]
+      setPrompt(run.prompt)
+      if (run.negative) { setNegative(run.negative); setNegOpen(true) }
+      if (grsai) {
+        setModel(run.model); setRatio(run.ratio); setCount(run.count)
+        if (run.size) setSize(run.size)
+      }
+      setTplErr(''); setTpl(null); setTplVars({})
+    } catch (e: any) { setTplErr(String(e?.message ?? e)) }
   }
 
   // 生成计时（本次生成 · 已用 N 秒）
@@ -147,6 +167,46 @@ export function ImagePage() {
             <p className="mt-1 text-xs text-sub">
               {grsai ? 'Nano Banana / GPT Image 云端出图，无需显卡' : 'ComfyUI 工作流（高级模式，可在设置中切回 grsai）'}，Ctrl / ⌘ + Enter 快速生成
             </p>
+          </div>
+
+          <div>
+            <button type="button" onClick={() => setTplOpen((v) => !v)} className="flex w-full items-center justify-between text-left">
+              <Label hint={tplOpen ? '' : `${IMAGE_TEMPLATES.length} 个`}>模板库</Label>
+              <ChevronDown size={14} className={clsx('text-sub transition-transform', tplOpen && 'rotate-180')} />
+            </button>
+            {tplOpen && (
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {TEMPLATE_CATEGORIES.map((c) => (
+                    <button key={c} onClick={() => { setTplCat(c); setTpl(null); setTplErr('') }} className={clsx('tag', tplCat === c && 'tag-on')}>{c}</button>
+                  ))}
+                </div>
+                <div className="grid gap-1.5">
+                  {IMAGE_TEMPLATES.filter((t) => t.category === tplCat).map((t) => (
+                    <button key={t.id} onClick={() => { setTpl(t); setTplVars({}); setTplErr('') }}
+                      className={clsx('rounded-2xl bg-fill p-2.5 text-left text-xs transition', tpl?.id === t.id && 'ring-1 ring-accent')}>
+                      <div className="font-medium text-ink-2">{t.emoji} {t.name}</div>
+                      <div className="mt-0.5 text-sub">{t.desc}</div>
+                    </button>
+                  ))}
+                </div>
+                {tpl && (
+                  <div className="space-y-2 rounded-2xl bg-fill p-3">
+                    {tpl.vars.map((v) => (
+                      <div key={v.key}>
+                        <Label hint={v.required ? '必填' : '可选'}>{v.label}</Label>
+                        <input className={inputCls} value={tplVars[v.key] ?? ''} placeholder={v.placeholder ?? v.default}
+                          onChange={(e) => setTplVars((m) => ({ ...m, [v.key]: e.target.value }))} />
+                      </div>
+                    ))}
+                    {tpl.needsRef && <p className="text-[11px] leading-4 text-sub">此模板需要参考图，套用后请在下方添加。</p>}
+                    {tpl.compareModels && <p className="text-[11px] leading-4 text-sub">此处套用推荐模型；要对比多个模型，可让 AI 助手套用本模板分别出图。</p>}
+                    {tplErr && <p className="text-[11px] leading-4 text-danger">{tplErr}</p>}
+                    <Button onClick={applyTpl}>套用到表单</Button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div>
