@@ -383,6 +383,23 @@ export type OfficeEvent =
   /** 员工对老板说话（原型：say） */
   | (Ev<'say'> & { taskId?: string; from: string; text: string })
   | (Ev<'brief.ready'> & { taskId: string; brief: Brief })
+  /** 员工需要命令行能力但没开（每个任务最多一张提示卡，见 shell-access.ts） */
+  | (Ev<'shell.request'> & ShellPrompt)
+  /** 提示卡收起：老板做了选择，或任务结束（expired） */
+  | (Ev<'shell.resolved'> & { taskId: string; choice: ShellChoice | 'expired' })
+
+/** 命令行能力提示卡上的三个选择：仅本任务开启 / 一直开启（可在设置关闭）/ 不开启 */
+export type ShellChoice = 'task' | 'always' | 'deny'
+
+export interface ShellPrompt {
+  taskId: string
+  employeeId: string
+  /** 员工说明的用途（request_shell）或被拦下的命令开头 */
+  purpose: string
+  /** 被拦下的命令（截断） */
+  command?: string
+  at: number
+}
 
 export type OfficeEventType = OfficeEvent['type']
 /** 按类型取事件 */
@@ -406,6 +423,8 @@ export interface OfficeState {
   lastActive: string | null
   /** 每归约一次 +1 */
   ver: number
+  /** taskId → 待老板处理的「需要开启命令行能力」提示卡 */
+  shellPrompts?: Record<string, ShellPrompt>
 }
 
 /** 场景的一次性动作（OFFICE-PLAN §4）；状态来自 OfficeState，Cue 只决定动作和道具 */
@@ -469,6 +488,8 @@ export interface OfficeApi {
   resumeTask(taskId: string): Promise<void>
   /** 可选：拖拽派活，把 pending 的步骤改派给另一位员工（发 step.assigned）；宿主没实现时界面提示暂不支持 */
   assignStep?(req: { taskId: string; stepId: string; employeeId: string }): Promise<void>
+  /** 可选：老板在「需要开启命令行能力」提示卡上的选择（主进程专用 IPC office:shellAccess） */
+  shellAccess?(taskId: string, choice: ShellChoice): Promise<void>
   /** 订阅 office:event，返回取消订阅 */
   onEvent(cb: (ev: OfficeEvent) => void): () => void
 }
