@@ -296,8 +296,16 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const R1: R1Out = r1.ok ? r1.value : fallbackR1(s)
   if (!r1.ok) r.downgrade(`粗读未得出结构化结果，已按镜头 / 口播机械分段：${r1.error}`)
 
-  const fmtId = str(R1.format?.id, 40)
-  const fmtDef = str(R1.format?.def, 200)
+  const rawFmtId = typeof R1.format?.id === 'string' ? R1.format.id.trim() : ''
+  const fmtId = rawFmtId.slice(0, 40).replace(/[^A-Za-z0-9一-鿿_-]/g, '')
+  const fmtDef = str(R1.format?.def, 300)
+  const fmtWhy = str(R1.format?.why, 300)
+  for (const [name, raw, kept] of [['id', rawFmtId, fmtId], ['def', typeof R1.format?.def === 'string' ? R1.format.def.trim() : '', fmtDef], ['why', typeof R1.format?.why === 'string' ? R1.format.why.trim() : '', fmtWhy]] as const) {
+    if (raw !== kept) {
+      const note = `读片格式的 ${name} 超长或含特殊字符，已截断 / 清理；原值：${raw.slice(0, 200)}`
+      r.warnings.push(note); r.openQuestions.push({ q: note })
+    }
+  }
   if (r1.ok && fmtId && !(FORMAT_IDS as readonly string[]).includes(fmtId)) {
     // 格式库外的值：保留原值，提示（custom 是合法的「自定义」，缺 def 也提示）
     const note = fmtId === FORMAT_CUSTOM
@@ -464,7 +472,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
 
   // R5 迁移（不带图）
   r.progress(0.85, '整理可迁移 / 必须重做的部分')
-  const draft = { format: R1.format, thesis: R1.thesis, hook, systems: keptSystems.map(({ evidence: _e, ...x }) => x), arc: sections.map((x) => ({ phase: x.phase, words: x.words, start: x.startMs / 1000, end: x.endMs / 1000 })), events: keptEvents.slice(0, 60).map((e) => ({ system: e.system, kind: e.kind, at: e.atMs / 1000, word: 'word' in e.anchor ? e.anchor.word : null, serves: e.serves, text: e.detail.text })), texts: keptTexts.slice(0, 30).map((o) => ({ text: o.text, role: o.role, at: o.startMs / 1000 })) }
+  const draft = { format: { id: fmtId, def: fmtDef, why: fmtWhy, confidence: R1.format?.confidence }, thesis: R1.thesis, hook, systems: keptSystems.map(({ evidence: _e, ...x }) => x), arc: sections.map((x) => ({ phase: x.phase, words: x.words, start: x.startMs / 1000, end: x.endMs / 1000 })), events: keptEvents.slice(0, 60).map((e) => ({ system: e.system, kind: e.kind, at: e.atMs / 1000, word: 'word' in e.anchor ? e.anchor.word : null, serves: e.serves, text: e.detail.text })), texts: keptTexts.slice(0, 30).map((o) => ({ text: o.text, role: o.role, at: o.startMs / 1000 })) }
   const r5 = await r.ask<any>('迁移', [{ type: 'text', text: [R5_PROMPT, '', '前面的分析：', JSON.stringify(draft), '', '逐字转写：', r.transcript(), '', shapeHint(R5_SHAPE)].join('\n') }], R5_SCHEMA)
   if (!r5.ok) r.downgrade(`迁移建议没生成：${r5.error}`)
   const R5 = r5.ok ? r5.value : { transferable: [], notTransferable: [], payoff: null, cta: null }
@@ -472,7 +480,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const analysis: Analysis = {
     schemaVersion: 1,
     structure: relative(loc.dir, loc.structurePath).split('\\').join('/') || 'structure.json',
-    format: { id: R1.format.id, confidence: Math.max(0, Math.min(1, Number(R1.format.confidence) || 0)), why: str(R1.format.why), ...(fmtDef ? { def: fmtDef } : {}) },
+    format: { id: fmtId, confidence: Math.max(0, Math.min(1, Number(R1.format?.confidence) || 0)), why: fmtWhy, ...(fmtDef ? { def: fmtDef } : {}) },
     thesis: str(R1.thesis),
     hook,
     systems: keptSystems,
