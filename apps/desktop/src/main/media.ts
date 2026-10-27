@@ -3,6 +3,7 @@ import { open, stat } from 'node:fs/promises'
 import { basename, dirname, extname } from 'node:path'
 import type { TaskFile, TaskFileKind } from '@toolbox/office'
 import { Readable } from 'node:stream'
+import { assertReadable } from './read-guard'
 import { BrowserWindow, dialog, ipcMain, protocol, shell, type CustomScheme } from 'electron'
 
 /**
@@ -74,7 +75,7 @@ export function taskFileKind(path: string): TaskFileKind {
 }
 
 /** 在 app ready 之后调用：注册协议处理与文件相关 IPC */
-export function registerMediaHandlers() {
+export function registerMediaHandlers(readRoots: () => string[] = () => []) {
   protocol.handle(MEDIA_SCHEME, handleMedia)
   ipcMain.handle('files:open', async (e, o: OpenFilesOptions = {}) => {
     const win = BrowserWindow.fromWebContents(e.sender)
@@ -113,10 +114,11 @@ export function registerMediaHandlers() {
   ipcMain.handle('files:readText', async (_e, p: string) => {
     const file = String(p ?? '')
     if (!TEXT_PREVIEW.test(file)) throw new Error('只支持预览文本类文件（.json / .md / .txt / .csv 等）')
-    const info = await stat(file)
+    const real = await assertReadable(readRoots(), file)
+    const info = await stat(real)
     if (!info.isFile()) throw new Error('不是文件')
     const max = 512 * 1024
-    const fh = await open(file, 'r')
+    const fh = await open(real, 'r')
     try {
       const buf = Buffer.alloc(Math.min(info.size, max))
       const { bytesRead } = await fh.read(buf, 0, buf.length, 0)

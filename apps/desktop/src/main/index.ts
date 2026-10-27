@@ -326,7 +326,7 @@ app.whenReady().then(async () => {
   initCreativeCustomLayer(userSettings)
   initCreativeFullAccess(userSettings)
   handleAssetProtocol({ dataDir, extraReadRoots: [assetReadRoot()] })
-  registerMediaHandlers()
+  registerMediaHandlers(() => [dataDir, assetReadRoot()])
   createWindow()
   registerDouyinBrowser(win)
   // 跟随系统主题时，系统深浅色切换后同步窗口底色
