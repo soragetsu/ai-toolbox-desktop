@@ -292,9 +292,12 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 - **`buildPatch`**：没有会话需要时 `tool-fs` 整行禁用；sdk-minimal 自带的常驻 shell（`persistent-pwsh` / `persistent-bash`，函数 / 别名 / 变量 / `Start-Job` 会跨命令、跨任务留存）**永远禁用**，需要 shell 时改插一次性的 `dsh-pwsh-sandbox`（非 Windows：`dsh-bash-sandbox`）+ `dsh-shell-env` + `dsh-tool-pwsh`（`dsh-tool-bash`），配置 `enableRunInBackground: false`、`promoteOnTimeout: false`：每条命令一个新 pwsh 进程，不开后台任务，超时直接结束（模型看到的工具名仍是 `pwsh` / `bash`，需要 `description` 参数；冒烟实测上一条定义的函数 / 别名 / 全局变量 / `Start-Job` 下一条都看不到）；`tool-working-directory` 永远禁用；开了读写时换 `dsh-fs-sandbox` + `workspace-write`，根是 `<userData>/workspaces`（dsh 的 `initialize` cwd，不再是 `dataDir`）。
 - **修 E2（员工白名单滤掉内置工具名）与反向泄漏**：`toolbox-bridge` 插件对**每个**会话 restrict：桥接工具按员工子集（非办公室会话 = 全部桥接工具），内置工具只给 `builtin.allow[sid]` 里的会话；restrict 失败退回「只给桥接工具」。AI 助手 / 专家团会话现在一个内置工具都拿不到（冒烟实测）。
 - **pre-execute 兜底 + 本地桥 `/tools/precheck`**：桥接工具以外的任何调用都先问宿主 `BuiltinPolicy`，宿主不可达 / 出错一律拒绝：会话没授予 → 拒绝；带 `sandbox_permissions` → 拒绝；读 / 写 / 编辑 / 读图的路径必须在**本任务工作区** `<userData>/workspaces/<taskId>`（相对路径按工作区解析；realpath 解开软链接 / junction / 8.3；拒绝 UNC、`\\?\`、备用数据流、设备名）——这一层把「读不受限」和「沙箱根是所有任务的上级」都收紧到单个任务；shell 每条命令都经同一个 `ApprovalGate` 请老板审批（审批卡工具名 `dsh.shell`「执行命令」，归类为对外发送，因为能联网）。另外工作区或工作区根是 junction / 软链接、或真实路径≠字面路径时一律拒绝。
-- **命令审批（对抗评审后收口）**：审批单的 `shell` 字段带**完整命令**、执行目录，以及本任务里员工用 `write` / `edit` 写过的脚本类文件（`.ps1` / `.bat` / `.cmd` / `.sh` / `.js` / `.py` …）或文件名出现在命令里的文件的**当前全文**；办公室审批浮层和对话合并审批卡都原样全文展示（等宽、可滚动，不截断、不放悬停提示）。命令超过 4000 字符、含不可见 / 双向控制字符（零宽、RLO、NUL、单独的 CR 等）、`workdir` 越界、相关脚本单个超过 2 万字符或合计超过 6 万字符时**直接拒绝、不送审**。审批期间同一工作区禁止 `write` / `edit`；批准后重新读脚本，内容变了就拒绝执行。`dsh.shell` 审批一律 `batch: false`（`ApprovalGate.request()` 也强制），界面不出现「同类都批准 / 本任务都批准」，只能逐条批准。
+- **命令审批（对抗评审后收口）**：审批单的 `shell` 字段带**完整命令**、执行目录，以及本任务里员工用 `write` / `edit` 写过的脚本类文件（`.ps1` / `.bat` / `.cmd` / `.sh` / `.js` / `.py` …）或文件名出现在命令里的文件的**当前全文**；办公室审批浮层和对话合并审批卡都原样全文铺开（等宽、带行号、标出「共 N 行 · M 字符」，不放进固定高度的滚动框、不截断、不放悬停提示）。命令超过 4000 字符或 40 行、相关脚本单个超过 2 万字符 / 400 行或合计超过 6 万字符、超过 2 个连续空行、行尾空白超过 4 个、一行里连续空白超过 40 格、含不可见 / 换行类字符（C0 / C1 控制符含垂直制表 / 换页 / U+0085、单独的 CR、U+2028 / U+2029、NBSP / 全角空格等特殊空格、零宽、双向控制、变体选择符、标签字符、U+FFFD）、`workdir` 越界时**直接拒绝、不送审**（`builtin-policy.ts` 的 `layoutProblem`）。
+- **命令规则：失败即拒绝**（`src/dsh/shell-rules.ts`，保守的词法检查，宁可误拒；拒绝原因都告诉模型「先用 write 写成脚本再执行」之类的下一步）：`-EncodedCommand` / `-enc` / `-ec` / pwsh 的 `-e`、`FromBase64String`、`certutil`；`Invoke-Expression` / `iex` / `Invoke-Command` / `[scriptblock]::Create` / `.Invoke(` / `$ExecutionContext` / `Set-Alias` / `Add-Type -Path` / bash `eval`（先去掉反引号和引号再查，防 ``i`ex`` 拆写；pwsh 的弯引号 / 长短破折号按 PowerShell 的规则归一）；`Start-Process` / `start` / `Start-Job` / 结尾或中间的单个 `&` / `Invoke-Item` / `-AsJob` / 计划任务 / WMI / COM / `nohup` 等另起进程；`cmd` / `mshta` / `wscript` / `rundll32` 等外部执行器。执行脚本（`& <路径>`、点源 `.` / `source`、`.\x.ps1`、`pwsh -File`、解释器 + 文件、`Import-Module <路径>`）的目标必须是写死的路径、指向**本任务用 write / edit 写过、在本任务工作区里、现在存在**的文件；变量 / 括号表达式 / 通配符目标、管道或 `<` 喂给解释器、`-c` / `-Command` 内联代码含变量或子表达式一律拒绝；命令里出现的其它脚本 / 可执行文件名（下载来的、别的任务的、绝对路径）也拒绝。执行脚本的命令只能单独一条（不能和下载 / 改写文件的语句写在一起，防止「先换脚本再执行」）。被执行的 `.ps1` / `.sh` 脚本内容也过同一套规则，且脚本里不许再执行别的脚本或起解释器。
+- **脚本编码（E 项核实）**：`dsh-pwsh-local` 按「`%ProgramFiles%\PowerShell\7\pwsh.exe` → PATH 里的 `pwsh.exe` → `System32\WindowsPowerShell\v1.0\powershell.exe`」解析执行器，没装 PowerShell 7 的机器（本机就是）用的是 **Windows PowerShell 5.1**。5.1 按系统代码页解码无 BOM 的 `.ps1`：实测 CP950 下 `[int][char]'中'` 的无 BOM 脚本中文吞掉了后面的引号、解析失败，加 BOM 后输出 20013。因此宿主在执行前给含非 ASCII 字符、没有 BOM 的 `.ps1` / `.psm1` / `.psd1` 补 UTF-8 BOM（审批卡展示时去掉 BOM，内容与执行一致；冒烟实测通过）；`.bat` / `.cmd` 含非 ASCII 字符直接拒绝（cmd 按 OEM 代码页解码）。命令本身经 `-Command` 参数传入，是 Unicode，不受影响。另：5.1 默认执行策略（客户端 Restricted）不允许 `& .\x.ps1`，需要 `powershell -ExecutionPolicy Bypass -File x.ps1`（规则放行）。审批期间同一工作区禁止 `write` / `edit`；批准后重新读脚本，内容变了就拒绝执行。`dsh.shell` 审批一律 `batch: false`（`ApprovalGate.request()` 也强制），界面不出现「同类都批准 / 本任务都批准」，只能逐条批准。
 - **dsh 生命周期单飞**：`DshAdapter.acquire()` 把「检查是否要重启 → teardown + start → 占回合」串在一条 lifecycle 链上，员工变更后同时到达的多个 prompt 只重启一次，不会留下孤儿 dsh 进程 / 本地桥（`dsh-adapter-lifecycle.test.ts`）。
 - **按任务的 cwd**：`DshOfficeEngine` 对有能力的员工在每步前 `session/working-directory/set` 到任务工作区（同一目录不重复设），并在提示前加一段「任务工作区在哪、能做什么、不能越界」。
+- **同一员工跨任务排队**：会话上下文（审批归属、任务工作区 cwd）按会话只有一份，所以 `TaskService.runStep` 对有内置能力的员工按会话加锁：同一员工的步骤（不论属于哪个任务）一个做完才开始下一个，排队时在任务里说一句「手上还有别的任务」；排队中取消任务直接退出。没有内置能力的员工不受影响。测试 `dsh-builtins.test.ts`「同一员工同时接两个任务」证明两张命令审批卡各自带本任务的 cwd 和脚本（去掉锁时该测试失败）。
 - **环境变量白名单**：`dshChildEnv()` 只传 `DSH_ENV_ALLOW` 里的系统变量 + `DSH_HOME` / `DSH_SYSTEM_PROMPT` / `TOOLBOX_BRIDGE_KEY`。
 - 直连模式（DirectAdapter，默认）不变：没有这些内置工具。
 
@@ -306,17 +309,16 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 4. **审批等待的超时没有实测**：shell 审批挂在 `tools/pre-execute` 钩子里等待；dsh 对 pre-execute 是否有超时、老板很久不批会怎样，没有测。
 5. **只在 Windows 实测**：macOS（Seatbelt）/ Linux（bwrap / Landlock）的读与网络行为没有实测；按源码 Seatbelt / bwrap 也只围写。
 6. 任务工作区目前不自动清理（每个任务一个目录，留着方便老板找产出）。
-7. **命令审批只覆盖「命令文本 + 员工用 write / edit 写过的文件」**：命令执行到工作区里其他来源的文件（之前批准过的命令生成的、附件拷进来的）时只显示路径不显示内容；脚本内容在「批准之后、真正执行之前」的极短窗口里若被并行的 write 改掉，宿主拦不住（审批期间禁写、批准后复核内容已收窄这个窗口）。
-8. **一次性 shell 不等于没有残留**：命令里 `Start-Process` 起的独立进程、计划任务、注册表 / 用户目录里的改动仍会留下（Windows 沙箱只限制写到工作区根 + 临时目录，所以多数持久化手段会失败，但没有逐项实测）。
-9. **同一员工同时跑两个任务**（已知限制，未修）：TaskService 只在**同一任务内**让同一员工串行；两个任务同时用到同一员工时，`contextOf(office-<员工>)`、dsh 会话的 cwd 和对话都按会话（员工）共享，后一个任务会覆盖前一个的任务 / 工作区映射，审批与路径校验可能落到另一个任务的工作区。彻底修复需要 dsh 会话按任务区分（`office-<员工>-<任务>`）或跨任务的员工锁（要处理交接造成的循环等待），改动面较大，留给后续。
+7. **命令规则是词法检查，不是完整解析器**：直接执行本任务没写过的脚本、`iex` / `-EncodedCommand` / `Start-Process` 等已改为直接拒绝，但解释器自己加载的、卡上看不到的代码仍可能执行：`python` 从工作区导入同名模块（cwd 在 `sys.path` 里）、`node` 解析 `node_modules`、`npm run` / `pip install` 跑包里的脚本、被执行的 `.py` / `.js` 里再起子进程（只有 `.ps1` / `.sh` 的内容会过规则）、反射等极端拆写。脚本内容在「批准之后、真正执行之前」的极短窗口里若被并行的 write 改掉，宿主拦不住（审批期间禁写、批准后复核内容、执行脚本的命令只能单独一条已收窄这个窗口）。
+8. **一次性 shell 不等于没有残留（D）**：`Start-Process` / `Start-Job` / 计划任务 / COM 等写法已在命令和被执行的脚本里直接拒绝，但被批准的命令仍可能经规则没覆盖的途径（解释器脚本里起子进程、注册表 / 用户目录改动等）留下独立进程或持久化改动，且「检查 → 执行」之间有 TOCTOU 窗口（Windows 沙箱只限制写到工作区根 + 临时目录，所以多数持久化手段会失败，但没有逐项实测）。
 
 ### 测试结果（本分支）
 
 | 命令 | 结果 |
 | --- | --- |
 | `pnpm -r --no-bail typecheck` / `pnpm build` | 通过 |
-| `pnpm --filter @toolbox/agent test` | 74 / 74 通过（PowerShell 下；含 `dsh-adapter-lifecycle.test.ts`、命令审批 / junction 新增用例）。最初一轮 65 项里 64 通过：`dsh-install.test.ts` 在 Git Bash 下失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下 4/4 通过 |
+| `pnpm --filter @toolbox/agent test` | 87 / 87 通过（PowerShell 下；含 `dsh-adapter-lifecycle.test.ts`、命令审批版面 / 规则逐条用例、中文脚本补 BOM、同一员工并发两任务的审批卡归属）。`dsh-install.test.ts` 在 Git Bash 下会失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下通过 |
 | `pnpm --filter @toolbox/office test` | 59 / 59 通过（含 `dsh.shell` 不可批量 / 完整命令用例） |
 | `pnpm test:dsh` | 通过 |
-| `pnpm --filter @toolbox/agent test:dsh:builtins` | 14 / 14 通过，含一次性 shell 状态不泄漏（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
+| `pnpm --filter @toolbox/agent test:dsh:builtins` | 17 / 17 通过，含一次性 shell 状态不泄漏、后台进程 / iex 直接拒绝不送审、含中文的 `.ps1` 在 Windows PowerShell 5.1 下按 UTF-8 执行（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
 | `pnpm --filter @toolbox/agent dsh:probe:sandbox` | 结论见上表 |
