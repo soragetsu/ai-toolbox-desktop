@@ -1,6 +1,6 @@
 # 任务书 · P2-11：读图（clone.read）输出预算自适应
 
-> 状态：**已完成** ｜ 接手人：Kimi ｜ 完成：2026-10-28（`d8c0b56`）
+> 状态：**已完成** ｜ 执行者：Kimi ｜ 建议模型：K3.1 Pro ｜ 接手人：Kimi ｜ 完成：2026-10-28（`d8c0b56`）
 
 > 交接用**工单**。接手人不需要前面几轮对话，照这里做即可。
 > 分支：`fix/dsh-upstream-free-billing`。相关背景见 [KNOWN-ISSUES-CLONE.md](./KNOWN-ISSUES-CLONE.md)。

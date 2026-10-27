@@ -1,6 +1,6 @@
 # 任务书 · 复刻自由化：`clone.build` 不强制模板，允许智能体直接排动效
 
-> 状态：**正在做** ｜ 接手人：Kimi ｜ 开始：2026-10-28 04:55 ｜ 完成：—
+> 状态：**已完成** ｜ 执行者：Kimi ｜ 建议模型：K3.1 Pro ｜ 接手人：Kimi ｜ 开始：2026-10-28 04:55 ｜ 完成：2026-10-28（`d42341b`）
 
 > 交接用**工单**。接手人不需要前面的对话。
 > 分支：`fix/dsh-upstream-free-billing`。背景见 [KNOWN-ISSUES-CLONE.md](./KNOWN-ISSUES-CLONE.md)。
