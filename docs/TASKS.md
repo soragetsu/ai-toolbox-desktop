@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 正在做 | Kimi | — |
+| [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 已完成 | Kimi | `7aa6f08` |
 | [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机手动验收待做） | Claude Sonnet 5.5（本会话，2026-10-28 05:02 开始） | 81e5685 |
 | [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 已完成（待真机复核） | Claude Sonnet 5.5（本会话，2026-10-28 05:06 开始） | `ace4112` |
 | [TASK-CLONE-BUILD-FREEFORM](./TASK-CLONE-BUILD-FREEFORM.md) | 复刻自由化：`clone.build` 收 `events`、模板改为可选 | Kimi | K3.1 Pro | 已完成 | Kimi | `d42341b` |
