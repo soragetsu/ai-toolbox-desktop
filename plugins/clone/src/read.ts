@@ -13,6 +13,7 @@ import {
 import { REPORT_FILE, renderReport } from './report'
 import { R4_SCHEMA, R5_SCHEMA, extractJson, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
 import { VisionQuota, VisionQuotaError, dailyLimitOf } from './quota'
+import { isLengthLimitError } from './script'
 import type { Analysis, Confidence, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
 
 export const VISION_FEATURE = 'clone.vision'
@@ -21,6 +22,15 @@ export const CACHE_FILE = 'clone-read.json'
 export const MAX_IMAGES_PER_CALL = 6
 export const MAX_SECTIONS = 6
 export const MAX_WORDS_IN_PROMPT = 1500
+export const READ_MIN_TOKENS = 4096
+export const READ_MAX_TOKENS = 16384
+
+/** 读图一轮的输出预算：固定思考余量随长度重试翻倍，每图另留 120 token，最多到 READ_MAX_TOKENS */
+export function readBudget(o: { images?: number; attempt?: number } = {}): number {
+  const images = Math.max(0, Math.floor(Number(o.images) || 0))
+  const headroom = READ_MIN_TOKENS * (Number(o.attempt) >= 1 ? 2 : 1)
+  return Math.min(READ_MAX_TOKENS, headroom + images * 120)
+}
 
 export interface ReadInput {
   /** analyze.video 返回的 taskId（推荐：细读 / 读字时能现场出新拼图） */
@@ -94,6 +104,7 @@ class Reader {
   ev: EvidenceIndex
   quota: VisionQuota
   durationMs: number
+  lastLengthRetryBudget = 0
 
   constructor(readonly ctx: PluginContext, readonly loc: Locate, readonly s: Structure, readonly progressId: string) {
     this.ev = new EvidenceIndex(loc.dir, s)
@@ -131,24 +142,36 @@ class Reader {
     return { content: String(r?.choices?.[0]?.message?.content ?? ''), provider: '官方云端', model: 'deepseek-flash' }
   }
 
-  /** 一轮结构化问答：校验不过带错误重试一次；配额用尽向上抛，其他失败返回 ok: false */
+  /** 一轮结构化问答：长度或格式失败自动重试一次；配额用尽向上抛，其他失败返回 ok: false */
   async ask<T>(round: string, user: LlmContentPart[], schema: Schema, check?: (v: any) => string[]): Promise<Ask<T>> {
     const nImg = user.filter((p) => p.type === 'image').length
     const messages: LlmCallRequest['messages'] = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user }]
+    let budget = readBudget({ images: nImg })
     let lastErr = ''
+    this.lastLengthRetryBudget = 0
     for (let attempt = 0; attempt < 2; attempt++) {
       if (nImg) this.quota.take()
       this.calls++
       this.images += nImg
       let text: string
       try {
-        const r = await this.llm({ messages, temperature: 0.2, maxTokens: 4096 })
+        const r = await this.llm({ messages, temperature: 0.2, maxTokens: budget })
         this.provider = r.provider
         this.model = r.model
         text = r.content
       } catch (e: any) {
         if (e instanceof VisionQuotaError) throw e
         const msg = String(e?.message ?? e)
+        if (isLengthLimitError(msg)) {
+          if (attempt === 0) {
+            budget = readBudget({ images: nImg, attempt: 1 })
+            this.lastLengthRetryBudget = budget
+            messages.push({ role: 'user', content: `上一次在正文前就撞到输出长度上限。这次不要写任何思考过程，直接输出完整的 JSON 本体。` })
+            this.warnings.push(`${round}轮撞长度上限，已放大输出预算到 ${budget}（maxTokens=${budget}）重试一次`)
+            continue
+          }
+          return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
+        }
         if (/429|上限/.test(msg)) throw new VisionQuotaError(msg)
         return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
       }
@@ -291,6 +314,9 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   ]
   const r1 = await r.ask<R1Out>('粗读', r1User, r1Schema(FORMAT_IDS, SYSTEM_KINDS))
   if (!r1.ok && r.calls <= 2 && /调用失败/.test(r1.error)) {
+    if (r.lastLengthRetryBudget) {
+      throw new Error(`${r1.error}。已自动放大输出预算重试过一次（最近一次 maxTokens=${r.lastLengthRetryBudget}）。下一步：在 设置 → 模型 →「拆片 · 读图」换一个非推理模型（或用自选提供方里支持图片的模型），或调大该提供方的「最大输出长度」；提供方已填写最大输出长度时会覆盖工具预算，需在提供方设置里调整`)
+    }
     throw new Error(`${r1.error}。请确认 设置 → 模型 →「拆片 · 读图」选的模型支持图片输入（如 deepseek-flash、qwen-vl 系列、GPT-4o 系列）`)
   }
   const R1: R1Out = r1.ok ? r1.value : fallbackR1(s)

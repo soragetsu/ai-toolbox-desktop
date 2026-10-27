@@ -44,6 +44,7 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **P0-3** `at 缺锚点` / `有不认识的字段 wordIndex、frame、ms` 五轮试错 | 接受 `wordIndex`→`word`、`frame`（按 template fps 换算）→`offsetMs`、`ms`→`offsetMs`，并给 notes；报错附**完整可用的 `events[0]` 示例** | `plugins/clone/src/template.ts` |
 | **P0-4** `槽位 s1 字数 47，要求 0–0` | 缺 `chars` 时单独报「请先补 chars: [最少, 最多]」，与「格式写错」分开 | `plugins/clone/src/template.ts` |
 | **P1-13** 办公室固定会话跨任务累积历史 | 改用 `office-<employeeId>@<taskId>`；同任务继续 / 重试 / 续拆复用，新任务隔离；工具权限按基础员工会话匹配，无需逐任务重启 dsh | `packages/office/src/employees.ts`、`task-service.ts`、`packages/agent/src/dsh-adapter.ts`、`dsh/bridge.ts` |
+| **P2-11** 读图在正文前撞输出长度上限直接失败 | 按图量计算输出预算；长度错误放大思考余量后真实重试一次并记 warning，两次都撞才失败；配额 / 429 / 非长度错误不重试 | `plugins/clone/src/read.ts` 的 `readBudget()`、`Reader.ask()` 与 R1 失败文案；`plugins/clone/test/clone.test.ts` |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
 
@@ -54,6 +55,13 @@ P1-13 按以下设计完成：
 3. 任务结束后不再引用该会话；dsh 协议没有 delete，持久化文件保留但不加载就不占上下文。
 4. 同一 `taskId` 重跑沿用同一会话，`session/resume` 继续负责重启后的持久化恢复。
 5. 每个员工在任务内各自一个会话，交接行为不变；回归测试覆盖连续任务隔离、同任务历史复用和权限边界。
+
+P2-11 按以下设计完成：
+
+1. `readBudget()` 从 4096 token 起步，每图增加 120 token；长度重试把固定思考余量翻倍，封顶 16384。
+2. 长度错误先于旧 `/429|上限/` 配额分支判断；每轮最多重试一次，重试提示直接输出完整 JSON，不放宽 schema。
+3. 重试真实发送，`quota.take()` / `calls` / `images` 按实际次数再计；成功写 warnings，两次长度错误的 R1 报错附最近 `maxTokens`、已重试说明与设置下一步。
+4. 自选提供方填写的最大输出长度仍可能覆盖工具预算；`VisionQuotaError`、429 和非长度错误保持原行为。
 
 ## 3. 待修（按优先级）
 
@@ -72,7 +80,6 @@ P1-13 按以下设计完成：
 | --- | --- | --- |
 | P2-9 | 直连模式下的工具失败没有结构化记录 | 只有 dsh 回合写 `session.v4.jsonl`；建议 direct 也落一份事件流水，否则报错复盘只能靠 agent 的 summary |
 | P2-10 | 工作区围栏与产物位置矛盾 | 智能体想读 `data/assets`、`data/clone`、`data/render` 下的产物，全被「路径不在工作区里」挡住（4 条）。要么工具回传工作区相对路径，要么在提示词里说清「这些目录只能通过工具回传的 URL 读」 |
-| P2-11 | 模型输出长度上限 | `「官方云端」还没输出正文就到了长度上限` 4 次（读图 / 长输出）。`clone.script` / `editor.copywrite` 已有「换更大预算重试一次」的自适应，**读图这条没有**；补的时候要配合回执避免重复扣费 |
 | P2-12 | 取消后的连锁报错 | `任务已取消，不再执行工具` ×5，属噪音，可在取消后直接停掉工具入口 |
 
 ## 4. 已知取舍（别当成 bug 再报）

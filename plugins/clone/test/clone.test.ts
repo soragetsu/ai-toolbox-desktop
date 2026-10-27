@@ -7,7 +7,7 @@ import test from 'node:test'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
 import { needsApproval } from '@toolbox/plugin-sdk'
 import { analyzeVideo, type Structure } from '@toolbox/plugin-analyze'
-import clonePlugin, { VisionQuota, VisionQuotaError, dailyLimitOf, expectedCalls, extractJson, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
+import clonePlugin, { VisionQuota, VisionQuotaError, dailyLimitOf, expectedCalls, extractJson, READ_MAX_TOKENS, READ_MIN_TOKENS, readBudget, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
 import { makeSample } from '../../analyze/test/sample'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
@@ -226,4 +226,80 @@ test('clone.read：格式 id / def / why 超长或含特殊字符 → 清理截�
   assert.ok(a.format.def.length <= 300 && a.format.why.length <= 300)
   assert.ok(r.warnings.some((w) => /格式的 id.*原值/.test(w)))
   assert.ok(r.warnings.some((w) => /格式的 def/.test(w)))
+})
+
+test('clone.read：第一次撞长度上限，第二次放大预算成功并按实际发送计数', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-read-length-'))
+  const task = await makeTask(root)
+  const f = fakeLlm()
+  const requests: LlmCallRequest[] = []
+  let failed = false
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    requests.push(req)
+    if (roundOf(textOf(req)) === 'r1' && !failed) {
+      failed = true
+      throw new Error('正文 0 字，finish_reason=length')
+    }
+    return f.llm(feature, req)
+  }
+  const r = await readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm))
+  const r1 = requests.filter((req) => roundOf(textOf(req)) === 'r1')
+  assert.equal(r1.length, 2)
+  assert.ok(r1[1].maxTokens! > r1[0].maxTokens!)
+  assert.match(JSON.stringify(r1[1].messages), /不要写任何思考过程，直接输出完整的 JSON 本体/)
+  assert.ok(r.warnings.some((w) => /粗读轮撞长度上限.*放大输出预算.*重试一次/.test(w)))
+  assert.equal(r.calls, requests.length)
+  assert.equal(r.images, requests.reduce((n, req) => n + req.messages.flatMap((m) => typeof m.content === 'string' ? [] : m.content).filter((p) => p.type === 'image').length, 0))
+  const used = JSON.parse(readFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), 'utf8')).count
+  assert.equal(used, requests.filter((req) => req.messages.some((m) => typeof m.content !== 'string' && m.content.some((p) => p.type === 'image'))).length)
+})
+
+test('clone.read：两次都撞长度上限才失败，文案含最近预算、重试记录和下一步', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-read-length-twice-'))
+  const task = await makeTask(root)
+  const requests: LlmCallRequest[] = []
+  const llm: PluginContext['llm'] = async (_feature, req) => {
+    requests.push(req)
+    throw new Error('正文 0 字，finish_reason=length')
+  }
+  await assert.rejects(readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm)), (e: Error) => {
+    assert.match(e.message, /已自动放大输出预算重试过一次/)
+    assert.match(e.message, new RegExp(`最近一次 maxTokens=${requests[1].maxTokens}`))
+    assert.match(e.message, /设置 → 模型/)
+    assert.match(e.message, /提供方已填写最大输出长度时会覆盖工具预算/)
+    return true
+  })
+  assert.equal(requests.length, 2)
+  assert.ok(requests[1].maxTokens! > requests[0].maxTokens!)
+})
+
+test('clone.read：VisionQuotaError 直接上抛，不做长度重试', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-read-quota-error-'))
+  const task = await makeTask(root)
+  const quota = new VisionQuotaError('读图配额已用尽')
+  let calls = 0
+  const llm: PluginContext['llm'] = async () => { calls++; throw quota }
+  await assert.rejects(readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm)), (e: Error) => e === quota)
+  assert.equal(calls, 1)
+})
+
+test('clone.read：非长度 500 不重试，保留原始错误且不谎称重试', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-read-500-'))
+  const task = await makeTask(root)
+  let calls = 0
+  const llm: PluginContext['llm'] = async () => { calls++; throw new Error('upstream 500: vision backend unavailable') }
+  await assert.rejects(readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm)), (e: Error) => {
+    assert.match(e.message, /upstream 500: vision backend unavailable/)
+    assert.doesNotMatch(e.message, /已自动放大输出预算|maxTokens=/)
+    return true
+  })
+  assert.equal(calls, 1)
+})
+
+test('readBudget：预算随图量与重试增长并封顶', () => {
+  assert.equal(readBudget(), READ_MIN_TOKENS)
+  assert.equal(readBudget({ images: 2 }), READ_MIN_TOKENS + 240)
+  assert.ok(readBudget({ images: 4 }) > readBudget({ images: 1 }))
+  assert.ok(readBudget({ images: 2, attempt: 1 }) > readBudget({ images: 2 }))
+  assert.equal(readBudget({ images: 999, attempt: 3 }), READ_MAX_TOKENS)
 })
