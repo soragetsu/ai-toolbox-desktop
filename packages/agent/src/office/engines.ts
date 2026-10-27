@@ -133,9 +133,10 @@ export function workspaceNote(employee: Pick<Employee, 'capabilities'>, cwd: str
   return [
     `【任务工作区】${cwd}`,
     caps.includes('writeFiles') ? '可以用 read / write / edit 读写这个目录里的文件（用相对路径），写好的代码 / 文案 / 配置放这里；' : '',
+    caps.includes('writeFiles') ? '业务工具回传的产物（数据目录下 assets / clone / render 里的文件）可以用 read / read_image 按回传的绝对路径只读查看，不能写、也不必先复制；' : '',
     caps.includes('shell') && shellOn ? `可以用 ${shell} 在这个目录里执行命令，每条命令都会先等老板审批，能用业务工具完成的事不要用命令；` : '',
     caps.includes('shell') && !shellOn ? `命令行能力（${shell}）当前没有开启（为了安全默认关闭）：确实需要执行命令、业务工具和文件读写都做不到时，先调用 ${REQUEST_SHELL_TOOL} 说明用途，由老板决定是否开启；不要尝试用别的办法绕过；` : '',
-    '不要读写工作区以外的文件，越界会被拒绝。',
+    '除此之外不要读写工作区以外的文件，越界会被拒绝。',
   ].filter(Boolean).join('')
 }
 
