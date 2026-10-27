@@ -43,15 +43,15 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 
 ## 3. 禁止（调用即报错，静态检查也会先拦）
 
-`Math.random`、`Date.now` / `new Date()`、`performance.now`、`setTimeout` / `setInterval` / `requestAnimationFrame`、`fetch` / `XMLHttpRequest` / `WebSocket` / `Worker`、`eval` / `new Function`、`import`、外部地址（http / file / `//`）、`@import`、`@font-face`。页面没有网络、没有 Node，只能读本层目录和内置字体。
+`Math.random` / `crypto.getRandomValues`、`Date.now` / `new Date()`（含 `new (d.constructor)()`）/ 无参 `Intl.DateTimeFormat().format()`、`performance.*`、`setTimeout` / `setInterval` / `requestAnimationFrame`、`fetch` / `XMLHttpRequest` / `WebSocket` / `RTCPeerConnection` / `Worker`、`eval` / `new Function`、`import`、创建 `iframe` / `object` / `embed` / `script` / `link` / `meta`、`document.write`、本层 `assets/` 之外的地址（http / file / `//` / `../` / 盘符）、`@import`、`@font-face`。页面没有网络、没有 Node、不能嵌套页面，只能读本层 `assets/` 和内置字体；`document.timeline.currentTime` 返回当前帧时间。
 
 ## 4. 上限
 
-源码合计 200 KB；图片单张 4 MB、合计 20 MB、最多 64 张；层 ≤ 900 帧；一次出片最多 6 个自定义层；DOM 节点 ≤ 5000（粒子多就用 canvas）；单帧 ≤ 2 秒；整层 ≤ max(60 秒, 帧数 × 0.5 秒)。
+源码合计 200 KB；图片单张 4 MB、合计 20 MB、最多 64 张；层 ≤ 900 帧；一次出片最多 6 个自定义层；DOM 节点 ≤ 5000（粒子多就用 canvas）；canvas 单边 ≤ 8192、面积 ≤ 4096²（按 `ctx.width` / `ctx.height` 设）；渲染进程内存 ≤ 1.5 GB（超了直接结束）；单帧 ≤ 2 秒；整层 ≤ max(60 秒, 帧数 × 0.5 秒)。
 
 ## 5. 预览与报错
 
-`render.preview { dir: "motion/price-burst", frames?: [0, 20, 44], params? }`：渲几帧 PNG，并做**确定性自检**（0 / 中间 / 最后一帧换窗口倒序再渲一遍，必须逐字节一致）和**全透明检查**。失败时返回 `{ ok: false, report }`，不算工具失败：
+`render.preview { dir: "motion/price-burst", frames?: [0, 20, 44], params? }`：渲几帧 PNG，并做**确定性自检**（首 / 中 / 尾 + 约 12 个抽样帧换窗口倒序再渲一遍，必须逐字节一致）和**全透明检查**。失败时返回 `{ ok: false, report }`，不算工具失败：
 
 | stage | 含义 | 常见改法 |
 | --- | --- | --- |
@@ -61,7 +61,8 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 | dom-limit | 元素太多 | 改用 canvas |
 | blank | 抽样帧全透明 | 元素是否在 #stage 里、尺寸 / 颜色 / 位置 |
 | nondeterministic | 同一帧两次不一样 | 去掉跨帧状态，随机数用 `__rk.random` |
-| blocked | 请求被拦（附 URL） | 不能联网；图片放 assets/ |
+| blocked | 请求被拦（附 URL）/ 建了 iframe 等 | 不能联网、不能嵌套页面；图片放 assets/ |
+| memory / crashed | 内存超限 / 渲染进程退出 | canvas 别超画布、别每帧建大数组 |
 
 ## 6. 出片
 
