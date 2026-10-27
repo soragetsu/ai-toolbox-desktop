@@ -17,6 +17,7 @@
 - `src/components/chat.ts`：改写自 doubao-console-performance「三步对话」的演出思路（用户气泡弹出、AI 先出输入中再整泡出现并逐字打出、头部状态随之变化）；未使用其人物窗口、素材与字体，折行与版式为自写。
 - `src/components/stat.ts`：改写自 anim3「编辑卡片连续叙事」里 counter 数字滚动 + 卡片逐张进场的演出思路（数字从 0 滚到目标、停稳后收尾）；未使用其人物、素材与字体，数字位宽恒定与版式为自写。
 - `src/components/quote.ts`：改写自 editorial-performance「杂志分栏交接与遮罩」的演出思路（行框遮罩内自下揭开、settle 落定）；未使用其人物窗口、素材与字体，折行与版式为自写。
+- `src/components/deck.ts`：改写自 dark-3d-showcase「深色 3D 多屏展陈」的演出思路（透视翻入、层叠退后、落位高光）；未使用其人物窗口、素材与字体，卡堆版式与折行为自写。
 - `src/page.ts` 的图片解码等待与重试一次：参考其 `scripts/render_project.mjs` 的图片解码防护。
 
 以下为该项目的许可全文：
