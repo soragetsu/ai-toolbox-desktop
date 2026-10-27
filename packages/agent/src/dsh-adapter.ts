@@ -136,6 +136,10 @@ export class DshAdapter implements AgentAdapter {
   get builtinGate() {
     return this.bridge.builtinGate
   }
+  /** 会话 → 任务工作区：桥执行工具时注入 ctx.workspace */
+  set toolWorkspaceOf(f: ((sessionId: string) => string | undefined) | undefined) {
+    this.bridge.workspaceOf = f
+  }
 
   /** dsh 进程（workspace-write 沙箱）的根目录 */
   get workspaceRoot() {
