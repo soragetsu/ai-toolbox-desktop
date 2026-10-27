@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from 'node:fs'
+import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve, sep, win32 } from 'node:path'
 import type { ToolDefinition } from '@toolbox/plugin-sdk'
 import type { ToolGate } from '../core'
@@ -78,6 +78,8 @@ export class BuiltinPolicy implements BuiltinGate {
     if (args.sandbox_permissions !== undefined) return deny('不允许申请提升沙箱权限：只能在本任务工作区里操作')
     const ws = this.opts.workspaceOf(sid)
     if (!ws) return deny('当前没有在跑的任务工作区，不能使用内置文件 / 命令工具')
+    const tampered = workspaceTampered(ws)
+    if (tampered) return deny(tampered)
     if (DSH_FS_TOOLS.includes(req.name)) {
       const p = args.file_path ?? args.path
       if (typeof p !== 'string' || !p.trim()) return deny(`${req.name} 缺少 file_path`)
@@ -212,6 +214,35 @@ function isUnder(target: string, root: string, isWin: boolean) {
 }
 
 /** 任务工作区目录 = <工作区根>/<taskId>（taskId 只留安全字符，防止拼出上级目录） */
+/**
+ * 任务工作区和它的上级（工作区根）不能是软链接 / junction，解析后的真实路径也必须就是字面路径：
+ * 否则「在工作区里」的判断会被整体挪到别处（例如被一条批准过的命令把任务目录换成指向用户目录的 junction）。
+ */
+export function workspaceTampered(ws: string, isWin = WIN): string | undefined {
+  const lit = isWin ? win32.resolve(ws) : resolve(ws)
+  for (const p of [lit, dirname(lit)]) {
+    let st
+    try {
+      st = lstatSync(p)
+    } catch {
+      continue // 还没创建
+    }
+    if (st.isSymbolicLink()) return `任务工作区（或工作区根）是链接 / junction，已拒绝：${p}`
+    let real: string
+    try {
+      real = realpathSync.native(p)
+    } catch {
+      return `任务工作区无法解析，已拒绝：${p}`
+    }
+    const norm = (s: string) => {
+      const x = s.replace(/[\\/]+$/, '')
+      return isWin ? x.replace(/\//g, '\\').toLowerCase() : x
+    }
+    if (norm(real) !== norm(p)) return `任务工作区的真实路径和字面路径不一致（${real}），已拒绝`
+  }
+  return undefined
+}
+
 export function taskWorkspaceDir(root: string, taskId: string) {
   if (!isAbsolute(root)) throw new Error('工作区根目录必须是绝对路径')
   const safe = taskId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'task'

@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { defineTool, type PluginContext } from '@toolbox/plugin-sdk'
 import { approvalKindOf, type Employee } from '@toolbox/office'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, type BridgeTool } from '../src/dsh/bridge'
-import { BuiltinPolicy, builtinToolsFor, outsideWorkspace, SHELL_APPROVAL_TOOL, SHELL_COMMAND_MAX, SHELL_SCRIPT_MAX, taskWorkspaceDir } from '../src/dsh/builtin-policy'
+import { BuiltinPolicy, builtinToolsFor, outsideWorkspace, SHELL_APPROVAL_TOOL, SHELL_COMMAND_MAX, SHELL_SCRIPT_MAX, taskWorkspaceDir, workspaceTampered } from '../src/dsh/builtin-policy'
 import { dshChildEnv } from '../src/dsh-adapter'
 import { DshOfficeEngine, workspaceNote } from '../src/office/engines'
 import type { ToolGate } from '../src/core'
@@ -293,4 +293,24 @@ test('DshOfficeEngine：有内置能力的员工切到任务工作区并带上�
   assert.equal(calls[1].text, '派活')
   assert.doesNotMatch(workspaceNote({ capabilities: ['writeFiles'] }, '/w', 'linux'), /bash/)
   assert.match(workspaceNote({ capabilities: ['shell'] }, '/w', 'win32'), /pwsh/)
+})
+
+test('BuiltinPolicy：任务工作区 / 工作区根是 junction（或真实路径≠字面路径）时一律拒绝', async () => {
+  const root = join(tmp, 'ws-tamper')
+  mkdirSync(join(root, 'real'), { recursive: true })
+  const linked = join(root, 'task-link')
+  try {
+    symlinkSync(join(root, 'real'), linked, WIN ? 'junction' : 'dir')
+  } catch (e: any) {
+    if (e?.code === 'EPERM') return
+    throw e
+  }
+  const p = new BuiltinPolicy({ allowed: () => ['write'], workspaceOf: () => linked })
+  const v = await p.check({ name: 'write', args: { file_path: 'a.txt' }, sessionId: 's' })
+  assert.equal(v.ok, false)
+  assert.match((v as any).error, /junction/)
+  // 根是 junction：其下的任务目录也拒绝
+  const p2 = new BuiltinPolicy({ allowed: () => ['write'], workspaceOf: () => join(linked, 'task-1') })
+  assert.equal((await p2.check({ name: 'write', args: { file_path: 'a.txt' }, sessionId: 's' })).ok, false)
+  assert.equal(workspaceTampered(join(root, 'real', 'task-1')), undefined, '正常目录（含尚未创建的任务目录）放行')
 })
