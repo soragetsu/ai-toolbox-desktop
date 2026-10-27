@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 正在做 | Kimi | — |
+| [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 已完成 | Kimi | `7aa6f08` |
