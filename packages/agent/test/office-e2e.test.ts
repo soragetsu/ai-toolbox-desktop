@@ -4,7 +4,7 @@
  * 本地假模型（OpenAI 兼容，同 dsh:probe 的做法）+ 假工具 + 真 TaskService / ApprovalGate / CostRouter，跑完
  * 「下任务 → 报价 → 审批 → 两员工并行 → 一步失败重试 → 简报」：
  *   1. Direct：DirectOfficeEngine（DirectAdapter + 员工工具子集）
- *   2. dsh：同一 dsh 进程、员工 = 固定会话 office-<id>，toolbox-bridge 按员工 restrict；本机没有 dsh 运行时则跳过
+ *   2. dsh：同一 dsh 进程、员工任务会话 office-<id>@<taskId>，toolbox-bridge 按员工 restrict；本机没有 dsh 运行时则跳过
  *   3. dsh 不可用（入口不存在）→ FallbackOfficeEngine 走 Direct
  */
 import { test } from 'node:test'
@@ -245,7 +245,7 @@ const dshAvailable = (() => {
   }
 })()
 
-test('办公室 · dsh：员工 = 同一进程里的固定会话，按员工 restrict 工具', { skip: !dshAvailable && '本机没有 dsh 运行时', timeout: 180_000 }, async () => {
+test('办公室 · dsh：员工任务会话按 taskId 隔离，按员工 restrict 工具', { skip: !dshAvailable && '本机没有 dsh 运行时', timeout: 180_000 }, async () => {
   const m = fakeModel()
   const url = await m.start()
   try {

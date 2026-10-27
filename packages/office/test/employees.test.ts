@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CUSTOM_EMPLOYEE_PREFIX, EMPLOYEE_CAPABILITIES, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, hasCapability, isCustomEmployee, sanitizeCapabilities, mergeEmployees, newCustomEmployeeId, sanitizeEmployee, visibleEmployees } from '../src/employees'
+import { CUSTOM_EMPLOYEE_PREFIX, EMPLOYEE_CAPABILITIES, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, baseSessionIdOf, employeeBySession, hasCapability, isCustomEmployee, sanitizeCapabilities, mergeEmployees, newCustomEmployeeId, sanitizeEmployee, taskSessionIdOf, visibleEmployees } from '../src/employees'
 
 const custom = (id = 'cust-copy01') => ({
   id, name: '复核员', role: '事实核查', duty: '检查事实与引用，不编造数据。', color: EMPLOYEE_COLORS[2], prop: 'glasses', tools: ['web.search', 'not.registered'], pro: true,
@@ -69,4 +69,21 @@ test('自建员工的内置能力默认没有，只认识 writeFiles / shell，�
   assert.deepEqual(EMPLOYEE_CAPABILITIES, ['writeFiles', 'shell'])
   const merged = mergeEmployees([{ ...custom(), capabilities: ['writeFiles'] }])
   assert.deepEqual(merged.at(-1)!.capabilities, ['writeFiles'])
+})
+
+test('任务会话按员工与 taskId 隔离，旧会话兼容且不安全的动态 id 不回退授权', () => {
+  const list = mergeEmployees([])
+  const sid = taskSessionIdOf('editor', 'task_abc-1')
+  assert.equal(sid, 'office-editor@task_abc-1')
+  assert.equal(baseSessionIdOf(sid), 'office-editor')
+  assert.equal(employeeBySession(list, sid)?.id, 'editor')
+  assert.equal(employeeBySession(list, 'office-editor')?.id, 'editor')
+  assert.equal(employeeBySession(list, 'office-unknown@task_abc-1'), undefined)
+  assert.equal(baseSessionIdOf('toolbox-chat@task_abc-1'), 'toolbox-chat@task_abc-1')
+  for (const taskId of ['', '../escape', 'task@other', 'task/1', 'x'.repeat(81)]) {
+    assert.throws(() => taskSessionIdOf('editor', taskId), /任务 id/)
+    const unsafe = `office-editor@${taskId}`
+    assert.equal(baseSessionIdOf(unsafe), unsafe)
+    assert.equal(employeeBySession(list, unsafe), undefined)
+  }
 })

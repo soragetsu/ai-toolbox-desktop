@@ -154,7 +154,7 @@ async function initCore() {
   dshBlockReason = dshLlm.ok ? undefined : dshLlm.reason
   const forced = process.env.TOOLBOX_AGENT === 'dsh' ? true : process.env.TOOLBOX_AGENT === 'direct' ? false : undefined
   const useDsh = dshLlm.ok && (forced ?? (Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)))
-  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）；
+  // 办公室员工在同一 dsh 进程里按 office-<id>@<taskId> 分会话，按基础员工注册表限制工具（见 main/office.ts）；
   // dsh 的 cwd / workspace-write 沙箱根是 <userData>/workspaces（不是 dataDir），每个任务一个子目录；
   // 内置读写 / 命令工具只给有对应能力的员工会话（sessionBuiltins），AI 助手 / 专家团会话一个都拿不到
   const dsh = useDsh

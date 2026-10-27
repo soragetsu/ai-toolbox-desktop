@@ -18,7 +18,7 @@ test('DshAdapter：DeepSeek 默认宣告 1M 上下文，显式配置仍可覆盖
 function fakeAdapter() {
   const ctx: PluginContext = { dataDir: mkdtempSync(join(tmpdir(), 'dsh-life-')), settings: {}, log: () => {}, progress: () => {}, cloud: async () => ({}) }
   const a = new DshAdapter(ctx, { sessionBuiltins: { 'office-editor': ['write'] } }) as any
-  const stats = { starts: 0, teardowns: 0, alive: 0, maxAlive: 0, turns: 0 }
+  const stats = { starts: 0, teardowns: 0, alive: 0, maxAlive: 0, turns: 0, sessionIds: [] as string[] }
   a.start = async function (this: any, tools?: unknown) {
     stats.starts++
     this.tools = tools ?? this.tools
@@ -34,7 +34,7 @@ function fakeAdapter() {
     this.rpc = undefined
     await sleep(5)
   }
-  a.turn = async () => { stats.turns++; await sleep(10); return { text: 'ok' } }
+  a.turn = async (sessionId: string) => { stats.turns++; stats.sessionIds.push(sessionId); await sleep(10); return { text: 'ok' } }
   return { a, stats }
 }
 
@@ -50,6 +50,17 @@ test('DshAdapter：员工变更后并发 prompt 只重启一次，不留孤儿�
   assert.equal(stats.maxAlive, 1, '任何时刻最多一个 dsh 进程')
   assert.equal(stats.alive, 1)
   assert.equal(a.active, 0, '回合计数归零')
+})
+
+test('DshAdapter：新任务会话不需要 updateSessions，也不会重启 dsh', async () => {
+  const { a, stats } = fakeAdapter()
+  await a.promptSession('office-editor@task_a', '第一次')
+  await a.promptSession('office-editor@task_a', '同任务继续')
+  await a.promptSession('office-editor@task_b', '新任务')
+  assert.equal(stats.starts, 1)
+  assert.equal(stats.teardowns, 1, '只有冷启动前的清理，没有新任务导致的重启')
+  assert.equal(a.dirty, false)
+  assert.deepEqual(stats.sessionIds, ['office-editor@task_a', 'office-editor@task_a', 'office-editor@task_b'])
 })
 
 test('DshAdapter：有进行中的回合时配置变化不重启，空闲后下一次 prompt 再重启', async () => {

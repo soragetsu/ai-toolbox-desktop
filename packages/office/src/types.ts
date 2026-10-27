@@ -179,7 +179,7 @@ export interface Employee {
   duty?: string
   /** 复用的专家团专家 id（packages/agent experts.ts，如 butler → guan）；新员工没有 */
   expertId?: string
-  /** 固定会话 id：office-<id> */
+  /** 基础员工会话 id：office-<id>；任务提示使用 office-<id>@<taskId> */
   sessionId: string
   /** 允许的工具名（宿主 restrict 前要再过滤成已注册的工具） */
   tools: string[]

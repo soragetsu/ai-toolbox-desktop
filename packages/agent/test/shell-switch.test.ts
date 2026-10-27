@@ -54,8 +54,13 @@ test('DshAdapter：shellEnabled 默认关；切换会标记 dirty（空闲时带
   a.updateSessions({ shellEnabled: true })
   assert.equal(a.dirty, true)
   assert.equal(a.shellEnabled, true)
-  // builtinsOf 仍按员工能力给（precheck 的 allowed），开关由 BuiltinPolicy.shellSwitch 单独把关
-  assert.deepEqual(a.builtinsOf('office-editor'), builtinToolsFor(['writeFiles', 'shell']))
+  // builtinsOf 仍按员工能力给（precheck 的 allowed），任务会话复用基础员工规则，开关单独把关
+  for (const sid of ['office-editor', 'office-editor@task_1', 'office-editor@task_2']) {
+    assert.deepEqual(a.builtinsOf(sid), builtinToolsFor(['writeFiles', 'shell']), sid)
+  }
+  assert.deepEqual(a.builtinsOf('office-unknown@task_1'), [])
+  assert.deepEqual(a.builtinsOf('office-editor@../task_1'), [])
+  assert.deepEqual(a.builtinsOf('toolbox-chat@task_1'), [])
 })
 
 const ws = join(tmp, 'workspaces', 'task-1')

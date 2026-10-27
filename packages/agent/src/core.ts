@@ -35,7 +35,7 @@ export type AgentEvent =
 export interface AdapterChatOptions {
   /** 中止后适配器在当前工具批次执行完后结束本轮（不再请求模型） */
   signal?: AbortSignal
-  /** 会话 id（办公室员工会话 office-<id>），传给 ToolGate 找到员工和任务 */
+  /** 会话 id（办公室任务会话 office-<id>@<taskId>），传给 ToolGate 找到员工和任务 */
   sessionId?: string
 }
 

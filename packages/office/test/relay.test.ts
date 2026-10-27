@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  ApprovalGate, EMPLOYEES, TaskService, bindHandoffCaller, createHandoffTool,
+  ApprovalGate, EMPLOYEES, TaskService, bindHandoffCaller, createHandoffTool, taskSessionIdOf,
   type Employee, type OfficeEngine, type OfficeEvent, type Task, type TaskStore,
 } from '../src/index'
 
@@ -66,7 +66,7 @@ test('点名任务：第一棒完成后管家续拆，付费步骤先报价，�
   assert.equal(mid.status, 'waiting_approval')
   assert.equal(mid.steps.length, 1, '报价确认前不追加步骤')
   assert.match(mid.steps[0].summary ?? '', /拆片 \+ 模板完成/)
-  assert.equal(prompts.some((p) => p.sessionId === 'office-writer'), false, '没确认前文案不开工')
+  assert.equal(prompts.some((p) => p.sessionId === taskSessionIdOf('writer', t.id)), false, '没确认前文案不开工')
   assert.ok(events.some((e) => e.type === 'step.done' && e.stepId === 's1' && /拆片/.test(e.summary ?? '')))
 
   await svc.confirmQuote(t.id, true)
@@ -80,13 +80,14 @@ test('点名任务：第一棒完成后管家续拆，付费步骤先报价，�
   assert.equal(done.steps[1].summary, '文案完成')
 
   // 续拆提示带上了第一棒的汇报；后续步骤的提示带上一棒的汇报
-  const cont = prompts.find((p) => p.sessionId === 'office-butler')!
+  const cont = prompts.find((p) => p.sessionId === taskSessionIdOf('butler', t.id))!
   assert.match(cont.text, /接着往下拆/)
   assert.match(cont.text, /拆片 \+ 模板完成/)
-  const writer = prompts.find((p) => p.sessionId === 'office-writer')!
+  const writer = prompts.find((p) => p.sessionId === taskSessionIdOf('writer', t.id))!
   assert.match(writer.text, /汇报：拆片 \+ 模板完成/)
-  const editor = prompts.find((p) => p.sessionId === 'office-editor')!
+  const editor = prompts.find((p) => p.sessionId === taskSessionIdOf('editor', t.id))!
   assert.match(editor.text, /汇报：文案完成/)
+  assert.equal(new Set(prompts.map((p) => p.sessionId)).size, 4, '四位员工各自一个任务会话，续拆不新增会话')
 })
 
 test('续拆上限：管家还想排活时任务以「需老板确认」结束，点继续才再来一轮', async () => {
@@ -152,7 +153,7 @@ test('员工 handoff_to：不能交给自己；交给剪辑师后按指示追加
   assert.equal(fin.relays, 1)
   assert.ok(events.some((e) => e.type === 'handoff' && e.from === 'writer' && e.to === 'editor' && /配音出片/.test(e.what)))
   assert.ok(events.some((e) => e.type === 'task.continued' && e.steps.length === 2))
-  assert.ok(prompts.some((p) => p.sessionId === 'office-editor'))
+  assert.ok(prompts.some((p) => p.sessionId === taskSessionIdOf('editor', t.id)))
 })
 
 test('取消：续拆报价等确认时取消，任务不再追加步骤、员工也不再开工', async () => {
@@ -174,7 +175,7 @@ test('取消：续拆报价等确认时取消，任务不再追加步骤、员�
   assert.equal(fin.status, 'canceled')
   assert.equal(fin.steps.length, 1, '取消后不再追加步骤')
   assert.equal(rounds, 1, '取消后不再续拆')
-  assert.equal(prompts.some((p) => p.sessionId === 'office-writer'), false)
+  assert.equal(prompts.some((p) => p.sessionId === taskSessionIdOf('writer', t.id)), false)
   assert.equal(svc.gate.pending(t.id).length, 0)
 })
 
@@ -211,7 +212,7 @@ test('任务结束（没在跑步骤）的会话不能再交接', async () => {
   const t = await svc.createTask({ goal: 'x', assignTo: 'writer' })
   await until(() => svc.gate.pending(t.id).length === 1)
   // 报价阶段还没开工：这个会话不在任何正在做的步骤上
-  const r = await svc.handoff('office-writer', 'editor', '接着配音')
+  const r = await svc.handoff(taskSessionIdOf('writer', t.id), 'editor', '接着配音')
   assert.equal(r.ok, false)
   assert.match(r.error ?? '', /交接只在办公室任务里可用/)
   await svc.confirmQuote(t.id, false)

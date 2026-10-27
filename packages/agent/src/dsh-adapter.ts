@@ -3,6 +3,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
+import { baseSessionIdOf } from '@toolbox/office'
 import type { AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
 import { DshRpcProcess } from './dsh/rpc'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, type LlmUpstream } from './dsh/bridge'
@@ -47,7 +48,7 @@ export interface DshOptions {
   /** 系统提示词（dsh persona） */
   systemPrompt?: string
   /**
-   * 按会话开放 dsh 内置工具：sessionId → 内置工具名（见 builtin-policy 的 DSH_BUILTIN_TOOLS）。
+   * 按基础员工会话开放 dsh 内置工具：office-<employeeId> → 内置工具名；任务会话动态回退到这份规则。
    * 不在这里的会话（AI 助手 / 专家团 / 没勾能力的员工）一个内置工具都拿不到；全空时内置插件整行禁用。
    */
   sessionBuiltins?: Record<string, string[]>
@@ -60,7 +61,7 @@ export interface DshOptions {
   toolTimeoutMs?: number
   /** 首次启动 + initialize 握手超时，默认 90s */
   startTimeoutMs?: number
-  /** 办公室：固定会话 id → 允许的工具名（ToolPlugin 原名），在 toolbox-bridge 的 agent/created 里 restrict */
+  /** 办公室：基础员工会话 id → 允许的工具名（ToolPlugin 原名），任务会话在 agent/created 里按同一规则 restrict */
   sessionTools?: Record<string, string[]>
   /** 以此前缀开头但不在 sessionTools 里的会话不给任何工具（默认 office-） */
   sessionToolsPrefix?: string
@@ -124,9 +125,9 @@ export class DshAdapter implements AgentAdapter {
     return this.opts.shellEnabled === true
   }
 
-  /** 会话 → 已授予的内置工具名（BuiltinPolicy 用） */
+  /** 会话 → 已授予的内置工具名（任务会话回退到基础员工规则；BuiltinPolicy 用） */
   builtinsOf(sessionId: string): string[] {
-    return this.opts.sessionBuiltins?.[sessionId] ?? []
+    return this.opts.sessionBuiltins?.[baseSessionIdOf(sessionId)] ?? []
   }
 
   /** dsh 内置工具管控：本地桥 /tools/precheck 调它（未设置时内置工具一律拒绝） */
@@ -348,8 +349,8 @@ export class DshAdapter implements AgentAdapter {
   }
 
   /**
-   * 办公室：对固定会话（office-<员工>）发一条提示，等会话空闲后返回本轮最后一条助手文本。
-   * 工具子集由 sessionTools 决定；dsh 没有 cancel，signal 中止只是不再等待（工具调用由 ToolGate 拒绝）。
+   * 办公室：对任务会话（office-<员工>@<taskId>）发一条提示，等会话空闲后返回本轮最后一条助手文本。
+   * 工具子集由 sessionTools 的基础员工规则决定；dsh 没有 cancel，signal 中止只是不再等待（工具调用由 ToolGate 拒绝）。
    */
   async promptSession(sessionId: string, text: string, onEvent: (e: AgentEvent) => void = () => {}, signal?: AbortSignal, opts: { cwd?: string; intro?: string } = {}) {
     await this.acquire()
@@ -370,7 +371,7 @@ export class DshAdapter implements AgentAdapter {
       try {
         return await run()
       } catch (e: any) {
-        // dsh 把会话持久化在 home 里：dsh 进程重启（崩溃 / patch 变化 / 应用重启）后内存里没有 office-<员工> 这个 id，
+        // dsh 把会话持久化在 home 里：dsh 进程重启（崩溃 / patch 变化 / 应用重启）后内存里没有这个任务会话 id，
         // 但盘上还在 → 懒创建撞 `session "..." already exists`。恢复这条已存在的会话再重试一次，历史不丢。
         if (!/already exists/i.test(String(e?.message ?? e))) throw e
         this.ctx.log?.('[dsh] 会话已存在于持久化存储，恢复后重试：' + sessionId)

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
+import { baseSessionIdOf } from '@toolbox/office'
 import type { ToolGate } from '../core'
 import { DSH_BUILTIN_NAMES, DSH_FS_TOOLS, DSH_SHELL_TOOLS, type BuiltinGate } from './builtin-policy'
 
@@ -225,6 +226,7 @@ export const name = 'toolbox-bridge'
 export const inject = ['tools']
 const MAX_TEXT = 20000
 const sessionOf = (agent) => (agent ? String((agent.session && agent.session.id) || agent.id) : undefined)
+const baseSessionIdOf = ${baseSessionIdOf.toString()}
 export function apply(ctx, config) {
   const bridgeNames = config.tools.map((t) => t.name)
   const known = new Set(bridgeNames)
@@ -233,15 +235,16 @@ export function apply(ctx, config) {
   const registeredBuiltins = () => builtin.names.filter((n) => {
     try { return ctx.tools.get(n) !== undefined } catch (e) { return true }
   })
-  // 每个会话都按白名单 restrict：桥接工具按员工子集（非办公室会话 = 全部桥接工具），内置工具只给被授予的会话。
+  // 每个会话都按白名单 restrict：任务会话先还原基础员工会话，非办公室会话仍有全部桥接工具但没有内置工具。
   // restrict 的名字必须是已注册的全局工具（未知名字会抛错），先过滤。
   ctx.on('agent/created', ({ agent }) => {
     const sid = sessionOf(agent)
-    let bridgeAllow = config.restrict ? config.restrict[sid] : undefined
+    const rulesId = baseSessionIdOf(sid)
+    let bridgeAllow = config.restrict ? config.restrict[rulesId] : undefined
     if (!bridgeAllow && config.restrictPrefix && sid.startsWith(config.restrictPrefix)) bridgeAllow = []
     const builtins = registeredBuiltins()
     if (!bridgeAllow && !builtins.length) return
-    const grant = new Set(builtin.allow[sid] || [])
+    const grant = new Set(builtin.allow[rulesId] || [])
     const bridgePart = (bridgeAllow || bridgeNames).filter((n) => known.has(n))
     try {
       agent.ctx.tools.restrict({ allow: [...bridgePart, ...builtins.filter((n) => grant.has(n))] })
@@ -319,7 +322,7 @@ export interface PatchOptions {
   shellEnabled?: boolean
   /** 默认 process.platform（测试用） */
   platform?: NodeJS.Platform
-  /** 按会话限制工具：sessionId → 允许的线上名（办公室员工） */
+  /** 按基础员工会话限制工具：office-<employeeId> → 允许的线上名；任务会话回退到同一规则 */
   restrict?: Record<string, string[]>
   /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
   restrictPrefix?: string

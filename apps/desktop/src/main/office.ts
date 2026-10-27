@@ -43,7 +43,7 @@ export const officeBusinessTools = (tools: ToolDefinition[]): OfficeTool[] => to
   .filter((t) => BUSINESS_TOOL_PREFIXES.some((prefix) => t.name.startsWith(prefix)))
   .map((t) => ({ name: t.name, description: t.description || t.name }))
 
-/** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
+/** 基础员工会话 → 允许的工具（任务会话复用规则；启动 dsh 前写进 patch，restrict 前再过滤成已注册的工具） */
 export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown) {
   // request_shell：有 shell 能力的员工在命令行能力没开时用它请老板决定（工具本身改不了开关）
   return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, [...e.tools, HANDOFF_TOOL, ...(hasCapability(e, 'shell') ? [REQUEST_SHELL_TOOL] : [])]]))
@@ -53,7 +53,7 @@ export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown)
 export const officeShellExposed = () => shellAccess()?.exposed() ?? shellGlobal()
 
 /**
- * dsh 会话 → 开放的内置工具（read / write / edit / read_image / pwsh|bash），按员工能力（创作类内置员工默认有，自建员工要老板勾选）。
+ * 基础员工会话 → 开放的内置工具（read / write / edit / read_image / pwsh|bash），任务会话按员工能力复用规则。
  * 没有能力的员工、经理、获客、客服、AI 助手 / 专家团会话都不在这里，拿不到任何内置工具。
  */
 export function officeSessionBuiltins(experts: ExpertLike[] = [], custom?: unknown) {

@@ -7,7 +7,7 @@
  */
 import { ApprovalGate, type GateContext } from './approval-gate'
 import { CostRouter, addSpend, emptySpend, mergeQuote, toolLabel } from './cost-router'
-import { EMPLOYEES, MANAGER_ID } from './employees'
+import { EMPLOYEES, MANAGER_ID, taskSessionIdOf } from './employees'
 import type { HandoffResult } from './handoff'
 import { MAX_STEPS, continuePrompt, parsePlan, planPrompt, toSteps } from './plan'
 import { makeBrief } from './state'
@@ -145,10 +145,7 @@ export class TaskService {
   private toolBrakes = new Map<string, ToolFailure>()
   /** 付费 / 需审批工具失败的步骤：立即结束会话，不重试 */
   private paidStops = new Map<string, ToolFailure>()
-  /**
-   * 有 dsh 内置能力（读写文件 / 命令）的员工：会话上下文（审批归属、任务工作区 cwd）按会话只有一份，
-   * 同一员工的步骤必须排队，不能两个任务同时用同一个会话（否则审批卡挂错任务、送审的是别的任务的脚本）
-   */
+  /** 有 dsh 内置能力（读写文件 / 命令）的员工仍按员工串行，保留原有的文件 / 命令调度约束 */
   private sessionLocks = new Map<string, Promise<void>>()
   private seq = 0
   private nowFn: () => number
@@ -458,8 +455,9 @@ export class TaskService {
       await this.askQuote(t)
       return
     }
-    this.ctx.set(mgr.sessionId, { taskId: t.id, employeeId: mgr.id })
-    run.sessions.add(mgr.sessionId)
+    const sid = taskSessionIdOf(mgr.id, t.id)
+    this.ctx.set(sid, { taskId: t.id, employeeId: mgr.id })
+    run.sessions.add(sid)
     this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'working', activity: '拆解任务', taskId: t.id, stepId: null, place: 'meeting' })
     let lastErr = ''
     let calls: Map<string, number | undefined> | undefined
@@ -467,7 +465,7 @@ export class TaskService {
       if (run.canceled) return
       try {
         const prompt = (attempt ? `上一次的拆解有问题：${lastErr}。请按格式重新输出。\n\n` : '') + planPrompt(t.goal, this.team)
-        const { text } = await this.engine.prompt({ sessionId: mgr.sessionId, employee: mgr, text: this.withPersona(mgr, prompt), taskId: t.id, signal: run.abort.signal })
+        const { text } = await this.engine.prompt({ sessionId: sid, employee: mgr, text: this.withPersona(mgr, sid, prompt), taskId: t.id, signal: run.abort.signal })
         if (run.canceled) return
         const plan = parsePlan(text, this.team)
         t.steps = toSteps(plan, (tools) => this.router.stepRoute(tools))
@@ -479,7 +477,7 @@ export class TaskService {
       }
     }
     if (!calls) {
-      this.ctx.delete(mgr.sessionId)
+      this.ctx.delete(sid)
       this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'idle', activity: '', stepId: null })
       this.setStatus(t, 'failed', `拆解失败：${lastErr}`)
       await this.save(t)
@@ -494,7 +492,8 @@ export class TaskService {
   private async askQuote(t: Task, callsOf: (stepId: string) => number | undefined = (id) => t.steps.find((s) => s.id === id)?.estimate?.calls) {
     const run = this.runs.get(t.id)!
     const mgr = this.employee(t.owner)
-    this.ctx.set(mgr.sessionId, { taskId: t.id, employeeId: mgr.id })
+    const sid = taskSessionIdOf(mgr.id, t.id)
+    this.ctx.set(sid, { taskId: t.id, employeeId: mgr.id })
     const quote = this.router.quote(t.steps.map((s) => ({ id: s.id, tools: s.tools, calls: callsOf(s.id) })))
     t.quote = quote
     for (const s of t.steps) s.estimate = quote.items.find((i) => i.stepId === s.id)
@@ -510,7 +509,7 @@ export class TaskService {
       items: t.steps.map((s) => ({ name: s.title, credits: 0 })),
     }, run.abort.signal)
     this.quoteIds.delete(t.id)
-    this.ctx.delete(mgr.sessionId)
+    this.ctx.delete(sid)
     if (run.canceled) return
     if (decision === 'reject') {
       this.emit({ type: 'say', at: this.now(), taskId: t.id, from: mgr.id, text: '好的，任务已取消，没有执行任何步骤。' })
@@ -655,8 +654,9 @@ export class TaskService {
   /** 管家基于当前进度续拆（final = 预算用完后的最后一次确认） */
   private async planContinuation(t: Task, run: Run, final: boolean): Promise<{ steps: Step[]; error?: string }> {
     const mgr = this.employee(t.owner)
-    this.ctx.set(mgr.sessionId, { taskId: t.id, employeeId: mgr.id })
-    run.sessions.add(mgr.sessionId)
+    const sid = taskSessionIdOf(mgr.id, t.id)
+    this.ctx.set(sid, { taskId: t.id, employeeId: mgr.id })
+    run.sessions.add(sid)
     this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'working', activity: final ? '确认还有没有活' : '接着拆后续步骤', taskId: t.id, stepId: null, place: 'meeting' })
     try {
       const lead = t.assignTo ? this.team.find((e) => e.id === t.assignTo) ?? this.retired.get(t.assignTo) : undefined
@@ -678,7 +678,7 @@ export class TaskService {
         reason: reason || undefined,
         budget: Math.max(0, this.maxContinuations - (t.continuations ?? 0)),
       })
-      const { text } = await this.engine.prompt({ sessionId: mgr.sessionId, employee: mgr, text: this.withPersona(mgr, prompt), taskId: t.id, signal: run.abort.signal })
+      const { text } = await this.engine.prompt({ sessionId: sid, employee: mgr, text: this.withPersona(mgr, sid, prompt), taskId: t.id, signal: run.abort.signal })
       if (run.canceled) return { steps: [] }
       const plan = parsePlan(text, this.team, { existing: t.steps.map((s) => s.id), allowEmpty: true })
       return { steps: this.stepsFromPlan(t, plan.steps) }
@@ -688,8 +688,8 @@ export class TaskService {
       this.emit({ type: 'log', at: this.now(), employeeId: mgr.id, entry: { at: this.now(), kind: 'error', text: `续拆失败：${error}`, taskId: t.id } })
       return { steps: [], error: `续拆后续步骤失败：${error}` }
     } finally {
-      const c = this.ctx.get(mgr.sessionId)
-      if (c?.taskId === t.id && !c.stepId) this.ctx.delete(mgr.sessionId)
+      const c = this.ctx.get(sid)
+      if (c?.taskId === t.id && !c.stepId) this.ctx.delete(sid)
       this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'idle', activity: '', stepId: null })
     }
   }
@@ -774,7 +774,7 @@ export class TaskService {
     }
   }
 
-  /** 等同一会话上一个步骤结束；任务在排队时被取消返回 undefined */
+  /** 同一员工的文件 / 命令步骤仍串行；任务在排队时被取消返回 undefined */
   private async lockSession(emp: Employee, t: Task, run: Run): Promise<(() => void) | undefined> {
     const sid = emp.sessionId
     const prev = this.sessionLocks.get(sid) ?? Promise.resolve()
@@ -786,8 +786,8 @@ export class TaskService {
       release()
       void tail.then(() => { if (this.sessionLocks.get(sid) === tail) this.sessionLocks.delete(sid) })
     }
-    const busy = this.ctx.get(sid)
-    if (busy && busy.taskId !== t.id) this.emit({ type: 'say', at: this.now(), taskId: t.id, from: emp.id, text: `${emp.name}手上还有别的任务在做，做完那一步马上接这里（同一位员工的文件 / 命令操作不并行，避免审批挂错任务）。` })
+    const busy = [...this.ctx.values()].find((c) => c.employeeId === emp.id && c.taskId !== t.id)
+    if (busy) this.emit({ type: 'say', at: this.now(), taskId: t.id, from: emp.id, text: `${emp.name}手上还有别的任务在做，做完那一步马上接这里（同一位员工的文件 / 命令操作不并行，避免审批挂错任务）。` })
     if (run.abort.signal.aborted) { done(); return undefined }
     let onAbort: (() => void) | undefined
     const aborted = new Promise<'aborted'>((r) => { onAbort = () => r('aborted'); run.abort.signal.addEventListener('abort', onAbort, { once: true }) })
@@ -798,8 +798,9 @@ export class TaskService {
   }
 
   private async runStepNow(t: Task, s: Step, run: Run, emp: Employee): Promise<boolean> {
-    this.ctx.set(emp.sessionId, { taskId: t.id, stepId: s.id, employeeId: emp.id })
-    run.sessions.add(emp.sessionId)
+    const sid = taskSessionIdOf(emp.id, t.id)
+    this.ctx.set(sid, { taskId: t.id, stepId: s.id, employeeId: emp.id })
+    run.sessions.add(sid)
     for (const n of s.needs) {
       const from = t.steps.find((x) => x.id === n)
       if (!from || from.expert === emp.id) continue
@@ -823,7 +824,7 @@ export class TaskService {
           this.toolCalls.delete(key)
           this.toolBrakes.delete(key)
           this.paidStops.delete(key)
-          const { text } = await this.engine.prompt({ sessionId: emp.sessionId, employee: emp, text: this.withPersona(emp, this.stepPrompt(t, s)), taskId: t.id, stepId: s.id, signal: run.abort.signal })
+          const { text } = await this.engine.prompt({ sessionId: sid, employee: emp, text: this.withPersona(emp, sid, this.stepPrompt(t, s)), taskId: t.id, stepId: s.id, signal: run.abort.signal })
           if (run.canceled) return false
           const paid = this.paidStops.get(key)
           if (paid) throw new Error(paidError(paid))
@@ -875,8 +876,8 @@ export class TaskService {
       this.toolCalls.delete(stepKey(t.id, s.id))
       this.toolBrakes.delete(stepKey(t.id, s.id))
       this.paidStops.delete(stepKey(t.id, s.id))
-      const c = this.ctx.get(emp.sessionId)
-      if (c?.taskId === t.id && c.stepId === s.id) this.ctx.delete(emp.sessionId)
+      const c = this.ctx.get(sid)
+      if (c?.taskId === t.id && c.stepId === s.id) this.ctx.delete(sid)
     }
   }
 
@@ -906,10 +907,10 @@ export class TaskService {
     ].filter(Boolean).join('\n')
   }
 
-  /** 每个会话第一次收到提示时带上人设（员工 = 会话，人设放第一条提示） */
-  private withPersona(e: Employee, text: string) {
-    if (this.introduced.has(e.sessionId)) return text
-    this.introduced.add(e.sessionId)
+  /** 每个任务会话第一次收到提示时带上人设 */
+  private withPersona(e: Employee, sessionId: string, text: string) {
+    if (this.introduced.has(sessionId)) return text
+    this.introduced.add(sessionId)
     return `${e.persona}\n\n${text}`
   }
 

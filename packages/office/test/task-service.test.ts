@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, sanitizeEmployee, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
+import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, sanitizeEmployee, taskSessionIdOf, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
 import { FileTaskStore } from '../src/node'
 
 class MemStore implements TaskStore {
@@ -80,7 +80,7 @@ test('完整流程：拆解 → 报价确认 → 两员工并行 → 一步失�
   assert.ok(events.some((e) => e.type === 'handoff' && e.from === 'writer' && e.to === 'editor'))
   assert.ok(events.some((e) => e.type === 'brief.ready'))
   // 人设只在每个会话的第一条提示里
-  const editorPrompts = prompts.filter((p) => p.sessionId === 'office-editor')
+  const editorPrompts = prompts.filter((p) => p.sessionId === taskSessionIdOf('editor', t.id))
   assert.equal(editorPrompts.length, 2)
   assert.ok(editorPrompts[0].text.startsWith('你是「剪辑师」'))
   assert.ok(!editorPrompts[1].text.startsWith('你是'))
@@ -148,7 +148,7 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
   await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
   assert.equal(statusOf(svc, t.id), 'done')
-  assert.deepEqual(prompts.map((p) => p.sessionId), ['office-director', 'office-butler'])
+  assert.deepEqual(prompts.map((p) => p.sessionId), [taskSessionIdOf('director', t.id), taskSessionIdOf('butler', t.id)])
   assert.match(prompts[0].text, /老板附带的本机文件/)
   assert.match(prompts[0].text, /reference\.mp4/)
   assert.match(prompts[0].text, /D:\\素材\\reference\.mp4/)
@@ -157,7 +157,27 @@ test('assignTo 直达：跳过管家拆解，报价审批仍保留，指定员�
   assert.match(prompts[0].text, /素材、成片等产出优先保存到这里/)
   assert.match(prompts[0].text, /outDir 且你未明确指定时，默认传入此路径/)
   assert.match(prompts[1].text, /接着往下拆/)
-  assert.equal(prompts.filter((p) => p.sessionId === 'office-butler').length, 1)
+  assert.equal(prompts.filter((p) => p.sessionId === taskSessionIdOf('butler', t.id)).length, 1)
+})
+
+test('连续任务轮换员工会话，同一任务内的员工与管家各自使用稳定会话', async () => {
+  const { svc, prompts } = setup(async (req) => ({ text: req.employee.id === 'butler' ? '```json\n{"steps":[]}\n```' : 'ok' }))
+  const run = async (goal: string) => {
+    const t = await svc.createTask({ goal, assignTo: 'writer' })
+    await until(() => svc.gate.pending(t.id).length === 1)
+    await svc.confirmQuote(t.id, true)
+    await svc.settled(t.id)
+    assert.equal(statusOf(svc, t.id), 'done')
+    return t
+  }
+  const a = await run('任务 A')
+  const b = await run('任务 B')
+  const workerSessions = prompts.filter((p) => p.sessionId.startsWith('office-writer@')).map((p) => p.sessionId)
+  assert.deepEqual(workerSessions, [taskSessionIdOf('writer', a.id), taskSessionIdOf('writer', b.id)])
+  assert.notEqual(a.id, b.id)
+  assert.notEqual(workerSessions[0], workerSessions[1])
+  assert.ok(prompts.some((p) => p.sessionId === taskSessionIdOf('butler', a.id)))
+  assert.ok(prompts.some((p) => p.sessionId === taskSessionIdOf('butler', b.id)))
 })
 
 test('files 进入普通拆解任务的每个执行步骤提示', async () => {
@@ -166,7 +186,7 @@ test('files 进入普通拆解任务的每个执行步骤提示', async () => {
   await until(() => svc.gate.pending(t.id).length === 1)
   await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
-  const workers = prompts.filter((p) => p.sessionId !== 'office-butler')
+  const workers = prompts.filter((p) => p.sessionId !== taskSessionIdOf('butler', t.id))
   assert.equal(workers.length, 3)
   for (const prompt of workers) {
     assert.match(prompt.text, /老板附带的本机文件/)
@@ -195,7 +215,7 @@ test('删除自建员工不影响已创建任务的报价与执行', async () =>
   await svc.settled(t.id)
   assert.equal(statusOf(svc, t.id), 'done')
   assert.ok(events.some((e) => e.type === 'employees.changed'))
-  assert.ok(prompts.some((p) => p.sessionId === custom.sessionId))
+  assert.ok(prompts.some((p) => p.sessionId === taskSessionIdOf(custom.id, t.id)))
 })
 
 test('报价拒绝 = 任务取消，没有员工开工', async () => {
@@ -212,7 +232,7 @@ test('报价拒绝 = 任务取消，没有员工开工', async () => {
 test('重试 2 次仍失败 → failed；继续 → 从失败步骤重跑，已完成的步骤不重跑', async () => {
   let painterOk = false
   const calls: Record<string, number> = {}
-  const { svc } = setup(async (req) => {
+  const { svc, prompts } = setup(async (req) => {
     calls[req.employee.id] = (calls[req.employee.id] ?? 0) + 1
     if (req.employee.id === 'butler') return { text: PLAN }
     if (req.employee.id === 'painter' && !painterOk) throw new Error('grsai 超时')
@@ -235,6 +255,8 @@ test('重试 2 次仍失败 → failed；继续 → 从失败步骤重跑，已�
   assert.equal(statusOf(svc, t.id), 'done')
   assert.equal(calls.writer, 1)
   assert.equal(calls.painter, 4)
+  const painterSessions = prompts.filter((p) => p.sessionId.includes('@') && p.sessionId.startsWith('office-painter@')).map((p) => p.sessionId)
+  assert.deepEqual(painterSessions, Array(4).fill(taskSessionIdOf('painter', t.id)), '自动重试与同 taskId 继续复用同一会话')
   await assert.rejects(svc.resumeTask(t.id), /只有失败的任务/)
 })
 
@@ -259,7 +281,7 @@ test('取消：结束在跑的员工会话，拒绝待批项，任务 canceled',
   assert.equal(c.status, 'canceled')
   assert.ok(c.steps.every((s) => s.status === 'canceled' || s.status === 'done'))
   assert.equal(svc.gate.pending(t.id).length, 0)
-  assert.ok(ended.includes('office-writer') && ended.includes('office-painter'))
+  assert.ok(ended.includes(taskSessionIdOf('writer', t.id)) && ended.includes(taskSessionIdOf('painter', t.id)))
 })
 
 test('改派：pending 的步骤可以改派，已开始的不行', async () => {
@@ -315,7 +337,7 @@ test('重启恢复：未完成任务标 failed「应用重启」，在跑的步�
     await b.svc.resumeTask(t.id)
     await b.svc.settled(t.id)
     assert.equal(b.svc.getTask(t.id)!.status, 'done')
-    assert.deepEqual(b.prompts.map((p) => p.sessionId), ['office-painter', 'office-editor'])
+    assert.deepEqual(b.prompts.map((p) => p.sessionId), [taskSessionIdOf('painter', t.id), taskSessionIdOf('editor', t.id)])
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
@@ -413,14 +435,14 @@ test('同一工具连续 3 次失败且输入没变 → 立即结束该步、不
   assert.match(f.steps[0].error!, /标记 m1 的槽位「」不存在/, '错误里带最后一次可行动提示')
   assert.match(f.reason!, /第 1 步失败/)
   assert.equal(events.filter((e) => e.type === 'step.retry' && e.stepId === 's1').length, 0, '刹车后不再重试')
-  assert.equal(prompts.filter((p) => p.sessionId === 'office-writer').length, 1, '不再让 agent 空转第二回合')
-  assert.ok(ended.includes('office-writer'), '触发刹车时立即结束会话')
+  assert.equal(prompts.filter((p) => p.sessionId === taskSessionIdOf('writer', t.id)).length, 1, '不再让 agent 空转第二回合')
+  assert.ok(ended.includes(taskSessionIdOf('writer', t.id)), '触发刹车时立即结束会话')
   assert.equal(f.steps[0].summary, undefined, '不能当完成')
 
   // 刹车结束了会话：继续后新会话的第一条提示要重新带上人设
   await svc.resumeTask(t.id)
-  await until(() => prompts.filter((p) => p.sessionId === 'office-writer').length === 2)
-  const again = prompts.filter((p) => p.sessionId === 'office-writer')[1]
+  await until(() => prompts.filter((p) => p.sessionId === taskSessionIdOf('writer', t.id)).length === 2)
+  const again = prompts.filter((p) => p.sessionId === taskSessionIdOf('writer', t.id))[1]
   assert.ok(again.text.startsWith('你是'), '刹车后重开的会话要重新注入人设')
 })
 
@@ -453,7 +475,7 @@ test('同一工具失败但输入有变化 → 不触发刹车，按原策略重
   assert.equal(done.status, 'done')
   assert.equal(done.steps[0].status, 'done')
   assert.equal(done.steps[0].summary, '这次成了')
-  assert.equal(prompts.filter((p) => p.sessionId === 'office-writer').length, 2, '失败一次后按原策略重试')
+  assert.equal(prompts.filter((p) => p.sessionId === taskSessionIdOf('writer', t.id)).length, 2, '失败一次后按原策略重试')
   assert.ok(!done.steps[0].error)
 })
 
@@ -509,8 +531,8 @@ test('付费工具失败（没有未扣费标记）→ 立即停止该步、不�
   assert.equal(painterCalls, 1, '整步不自动重试')
   assert.equal(events.filter((e) => e.type === 'step.retry' && e.stepId === 's2').length, 0)
   assert.ok(events.some((e) => e.type === 'step.failed' && e.stepId === 's2' && e.willRetry === false))
-  assert.ok(ended.includes('office-painter'), '第一次付费失败就结束会话')
-  assert.equal(prompts.filter((p) => p.sessionId === 'office-painter').length, 1)
+  assert.ok(ended.includes(taskSessionIdOf('painter', t.id)), '第一次付费失败就结束会话')
+  assert.equal(prompts.filter((p) => p.sessionId === taskSessionIdOf('painter', t.id)).length, 1)
   assert.equal(svc.isPaidTool('clone.assets'), true)
   assert.equal(svc.isPaidTool('clone.build'), false)
 })
@@ -548,7 +570,7 @@ test('付费工具失败后「同类都批准」失效：继续时重新提交�
   await svc.settled(t.id)
   assert.equal(svc.getTask(t.id)!.status, 'done')
   // 付费失败时结束了会话：继续后新会话的第一条提示要重新带上人设
-  const painter = prompts.filter((p) => p.sessionId === 'office-painter')
+  const painter = prompts.filter((p) => p.sessionId === taskSessionIdOf('painter', t.id))
   assert.equal(painter.length, 2)
   assert.ok(painter[1].text.startsWith('你是'), '付费失败后重开的会话要重新注入人设')
 })

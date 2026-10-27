@@ -43,8 +43,17 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **P0-2** `读不了复刻模板（template.json）：ENOENT …\apps\desktop\template.json` | 相对路径按 `ctx.workspace` 解析并用 `outsideWorkspace` 防逃逸；无工作区时给明确中文错误 | `plugins/clone/src/guard.ts` 的 `inputPath()` |
 | **P0-3** `at 缺锚点` / `有不认识的字段 wordIndex、frame、ms` 五轮试错 | 接受 `wordIndex`→`word`、`frame`（按 template fps 换算）→`offsetMs`、`ms`→`offsetMs`，并给 notes；报错附**完整可用的 `events[0]` 示例** | `plugins/clone/src/template.ts` |
 | **P0-4** `槽位 s1 字数 47，要求 0–0` | 缺 `chars` 时单独报「请先补 chars: [最少, 最多]」，与「格式写错」分开 | `plugins/clone/src/template.ts` |
+| **P1-13** 办公室固定会话跨任务累积历史 | 改用 `office-<employeeId>@<taskId>`；同任务继续 / 重试 / 续拆复用，新任务隔离；工具权限按基础员工会话匹配，无需逐任务重启 dsh | `packages/office/src/employees.ts`、`task-service.ts`、`packages/agent/src/dsh-adapter.ts`、`dsh/bridge.ts` |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
+
+P1-13 按以下设计完成：
+
+1. 一个任务一个会话，任务之间不共享历史；同一任务的继续、重试、自动续拆仍用同一会话。
+2. `sessionTools` / `sessionBuiltins` 从任务会话解析基础员工会话后查规则，新任务不触发 `DshAdapter.updateSessions` 或 dsh 重启。
+3. 任务结束后不再引用该会话；dsh 协议没有 delete，持久化文件保留但不加载就不占上下文。
+4. 同一 `taskId` 重跑沿用同一会话，`session/resume` 继续负责重启后的持久化恢复。
+5. 每个员工在任务内各自一个会话，交接行为不变；回归测试覆盖连续任务隔离、同任务历史复用和权限边界。
 
 ## 3. 待修（按优先级）
 
@@ -56,7 +65,6 @@ P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全
 | P1-6 | `cannot read image: model "deepseek-flash" does not declare image input`（01:13:39 ×2） | dsh patch 里声明模型时没带 vision 能力（`models: [{ id, contextWindow, maxTokens, reasoningEfforts:false }]`）→ 自选提供方下 `read_image` 一律被拒，只有官方云端能读图 |
 | P1-7 | `脚本 / 可执行文件 .\_check_s1_060.png, …, .\bbox.ps1 不是本任务用 write / edit 写的…已拒绝`（01:22–01:23） | 命令审批只认「本次任务用 write/edit 写的文件」，而**渲染 / 工具产出的 PNG 天然不是** → 想对产物做只读检查永远过不了 |
 | P1-8 | `脚本里又执行了别的脚本`、`执行脚本的命令只能单独一条`、`第 15 行有一大段连续空白`（01:03–01:13） | 安全规则本身合理，但智能体还没摸清写法；建议在审批拒绝文案里给一个「正确的最小脚本」示例 |
-| P1-13 | **办公室会话不按任务轮换**：`office-<员工>` 固定 id 跨任务复用，历史无限累积（本机那条 editor 会话已 1.28 MB / 80+ 次调用，压到 compaction 也爆） | 见下方「P1-13 设计要点」。这条与 P0-1 互补：窗口调大只是把爆点往后推，按任务换会话才是根治 |
 
 ### P2 · 体验 / 可观测性
 
@@ -67,20 +75,9 @@ P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全
 | P2-11 | 模型输出长度上限 | `「官方云端」还没输出正文就到了长度上限` 4 次（读图 / 长输出）。`clone.script` / `editor.copywrite` 已有「换更大预算重试一次」的自适应，**读图这条没有**；补的时候要配合回执避免重复扣费 |
 | P2-12 | 取消后的连锁报错 | `任务已取消，不再执行工具` ×5，属噪音，可在取消后直接停掉工具入口 |
 
-### P1-13 设计要点（结论：按 **taskId** 轮换，不是按「点新建任务」这个 UI 动作）
-
-需求：一个任务一个会话，任务之间不共享历史；同一任务的「继续 / 重试 / 自动续拆」仍用同一会话，否则会丢上下文。
-
-1. **会话 id 带任务维度**：`office-<employeeId>@<taskId>`（前缀仍是 `office-`，`restrictPrefix` 靠它区分办公室会话）
-2. **patch 的 restrict / builtin.allow 不能再按固定 key**：现在 `sessionTools` / `sessionBuiltins` 是 `{'office-director': [...]}` 的 map；改成「从 sessionId 解析员工 id → 查该员工的工具集」的规则式匹配，这样 `DshAdapter.updateSessions` 不必每任务重启 dsh
-3. **任务结束**（`done` / `failed` / `canceled`）：该会话不再被任何后续提示引用即可。dsh 协议只有 `session/prompt | resume | wait | working-directory/*`，**没有 delete** → 持久化文件会留在 `%APPDATA%\AI 工具箱\dsh\sessions\...`（不加载就不占上下文）；要省磁盘得按目录清理，属可选
-4. **同一任务重跑**：沿用同一 `taskId` → 同一会话 id，天然复用；`session "..." already exists` 已由 `session/resume` 兜底
-5. **员工交接**：每个员工各自一个 `<taskId>` 会话，与现行设计一致
-6. **验收**：连续跑两个任务，第二个任务的 `session.v4.jsonl` 只含本次内容；同一任务点「继续」后历史仍在（看 `user/message` 条数没归零）
-
 ## 4. 已知取舍（别当成 bug 再报）
 
 - 免费模式（`BILLING_MODE=free` / `billingFree`）只免「积分」，**上游 Key 额度照烧**；自动重试可能重复消耗。见 `CLAUDE.md` 顶部。
-- 恢复后的 `office-<员工>` 会话会带着上一轮对话历史（dsh 持久化）。**待修，见 P1-13**（按 taskId 轮换会话）；在那之前，长任务仍可能把会话撑到 compaction 也压不动。
+- 办公室已按 P1-13 使用 `office-<员工>@<taskId>` 会话；同任务继续 / 重试会恢复持久化历史，新任务不再载入上一轮对话。dsh 持久化文件仍按协议保留。
 - 自定义动效层的真机阻塞项仍未清：`plugins/render-kit/test/custom-e2e.test.ts` 在本机跑到 `g-memory` 用例时，V8 先抛 `Array buffer allocation failed`（stage 记成 `frame`），而断言要 `memory / crashed / timeout`。要么放宽断言，要么把这类分配失败归到 `memory`。
 - `apps/desktop/resources/bin/dsh`（内嵌运行时，约 790 MB）已在 `.gitignore`，用 `pnpm --filter @toolbox/agent dsh:prepare:win` 生成。

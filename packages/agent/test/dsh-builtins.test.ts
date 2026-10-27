@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { defineTool, type PluginContext } from '@toolbox/plugin-sdk'
-import { ApprovalGate, approvalKindOf, buildEmployees, TaskService, type Employee, type OfficeEngine, type OfficeEvent } from '@toolbox/office'
+import { ApprovalGate, approvalKindOf, buildEmployees, taskSessionIdOf, TaskService, type Employee, type OfficeEngine, type OfficeEvent } from '@toolbox/office'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, type BridgeTool } from '../src/dsh/bridge'
 import { BuiltinPolicy, builtinToolsFor, layoutProblem, outsideWorkspace, SHELL_APPROVAL_TOOL, SHELL_COMMAND_MAX, SHELL_COMMAND_MAX_LINES, SHELL_SCRIPT_MAX, SHELL_SCRIPT_MAX_LINES, taskWorkspaceDir, workspaceTampered } from '../src/dsh/builtin-policy'
 import { checkShellRules, RULE_MSG } from '../src/dsh/shell-rules'
 import { dshChildEnv } from '../src/dsh-adapter'
-import { DshOfficeEngine, workspaceNote } from '../src/office/engines'
+import { DirectOfficeEngine, DshOfficeEngine, workspaceNote } from '../src/office/engines'
 import type { ToolGate } from '../src/core'
 
 const tmp = mkdtempSync(join(tmpdir(), 'dsh-builtins-'))
@@ -81,13 +81,19 @@ async function loadPlugin(config: any, registeredBuiltins: string[]) {
   return { restrictOf, preExecute: handlers.get('tools/pre-execute')! }
 }
 
-test('插件 restrict：员工白名单不再滤掉内置工具名，非办公室会话拿不到任何内置工具（反向泄漏）', async () => {
+test('插件 restrict：任务会话按基础员工规则授权，旧会话兼容，其他 / 未知 / 不安全会话不能越权', async () => {
   const p = patchOf({ workspaceRoot: '/ws', allow: { 'office-editor': ['write', 'pwsh'] } })
   const config = { ...inserted(p).find((r) => r.id === 'toolbox-bridge').config, restrict: { 'office-editor': ['image__generate'], 'office-leads': [] }, restrictPrefix: 'office-' }
   const { restrictOf } = await loadPlugin(config, ['read', 'write', 'edit', 'read_image', 'pwsh'])
-  assert.deepEqual(restrictOf('office-editor'), ['image__generate', 'write', 'pwsh'])
-  assert.deepEqual(restrictOf('office-leads'), [])
-  assert.deepEqual(restrictOf('office-cust-new01'), [])
+  for (const sid of ['office-editor', 'office-editor@task_1', 'office-editor@task_2']) {
+    assert.deepEqual(restrictOf(sid), ['image__generate', 'write', 'pwsh'], sid)
+  }
+  assert.deepEqual(restrictOf('office-leads@task_1'), [])
+  assert.deepEqual(restrictOf('office-writer@task_1'), [])
+  assert.deepEqual(restrictOf('office-cust-new01@task_1'), [])
+  for (const sid of ['office-editor@../task_1', 'office-editor@task_1@other', 'office-editor@']) {
+    assert.deepEqual(restrictOf(sid), [], sid)
+  }
   // AI 助手 / 专家团会话：全部桥接工具，但没有内置工具
   assert.deepEqual(restrictOf('toolbox-abc'), ['image__generate'])
 })
@@ -303,6 +309,45 @@ test('DshOfficeEngine：有内置能力的员工切到任务工作区并带上�
   assert.match(off, /request_shell/)
   assert.match(off, /不要尝试用别的办法绕过/)
   assert.match(calls[0].text, /没有开启/, '引擎没给 shellEnabled = 没开')
+})
+
+test('DirectOfficeEngine：同一任务保留历史，连续任务与员工之间不共享历史', async () => {
+  const histories: any[][] = []
+  const adapter = {
+    chat: async (messages: any[], _tools: any, onEvent: (ev: any) => void) => {
+      histories.push(structuredClone(messages))
+      onEvent({ type: 'text', delta: `回答 ${histories.length}` })
+      onEvent({ type: 'done' })
+    },
+  }
+  const engine = new DirectOfficeEngine(adapter as any, () => [])
+  const employees = buildEmployees()
+  const writer = employees.find((e) => e.id === 'writer')!
+  const editor = employees.find((e) => e.id === 'editor')!
+  const a = taskSessionIdOf(writer.id, 'task-a')
+  const b = taskSessionIdOf(writer.id, 'task-b')
+  await engine.prompt({ sessionId: a, employee: writer, text: '任务 A 第一条', taskId: 'task-a' })
+  await engine.prompt({ sessionId: a, employee: writer, text: '任务 A 重试', taskId: 'task-a' })
+  await engine.prompt({ sessionId: b, employee: writer, text: '任务 B 第一条', taskId: 'task-b' })
+  await engine.prompt({ sessionId: taskSessionIdOf(editor.id, 'task-b'), employee: editor, text: '员工交接', taskId: 'task-b' })
+  assert.equal(histories[0].length, 1)
+  assert.deepEqual(histories[1].map((m) => m.content), ['任务 A 第一条', '回答 1', '任务 A 重试'])
+  assert.deepEqual(histories[2].map((m) => m.content), ['任务 B 第一条'])
+  assert.doesNotMatch(JSON.stringify(histories[2]), /任务 A|回答 1/)
+  assert.deepEqual(histories[3].map((m) => m.content), ['员工交接'])
+})
+
+test('DshOfficeEngine：同一任务连续提示复用会话，新任务使用新的 promptSession id', async () => {
+  const calls: string[] = []
+  const dsh = { promptSession: async (sid: string) => { calls.push(sid); return { text: 'ok' } } }
+  const engine = new DshOfficeEngine(dsh)
+  const employee = buildEmployees().find((e) => e.id === 'writer')!
+  const a = taskSessionIdOf(employee.id, 'task-a')
+  const b = taskSessionIdOf(employee.id, 'task-b')
+  await engine.prompt({ sessionId: a, employee, text: '第一次', taskId: 'task-a' })
+  await engine.prompt({ sessionId: a, employee, text: '重试 / 续做', taskId: 'task-a' })
+  await engine.prompt({ sessionId: b, employee, text: '新任务', taskId: 'task-b' })
+  assert.deepEqual(calls, [a, a, b])
 })
 
 test('BuiltinPolicy：任务工作区 / 工作区根是 junction（或真实路径≠字面路径）时一律拒绝', async () => {

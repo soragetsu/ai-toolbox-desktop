@@ -8,6 +8,19 @@ import type { Employee, EmployeeCapability, EmployeeProp } from './types'
 export const MANAGER_ID = 'butler'
 export const SESSION_PREFIX = 'office-'
 export const sessionIdOf = (employeeId: string) => SESSION_PREFIX + employeeId
+const TASK_ID = /^[a-zA-Z0-9_-]{1,80}$/
+
+export function taskSessionIdOf(employeeId: string, taskId: string) {
+  if (!TASK_ID.test(taskId)) throw new Error('任务 id 只能包含字母、数字、下划线和连字符，且不能超过 80 个字符')
+  return `${sessionIdOf(employeeId)}@${taskId}`
+}
+
+export function baseSessionIdOf(sessionId: string) {
+  const prefix = 'office-'
+  const at = sessionId.indexOf('@', prefix.length)
+  if (!sessionId.startsWith(prefix) || at <= prefix.length) return sessionId
+  return /^[a-zA-Z0-9_-]{1,80}$/.test(sessionId.slice(at + 1)) ? sessionId.slice(0, at) : sessionId
+}
 
 /** 专家团专家的最小形状（Expert 的子集） */
 export interface ExpertLike {
@@ -111,7 +124,7 @@ export const EMPLOYEES: Employee[] = buildEmployees()
 export const visibleEmployees = (list: Employee[], kidMode: boolean) => (kidMode ? list.filter((e) => !e.pro) : list)
 
 export const employeeBySession = (list: Employee[], sessionId: string | undefined) =>
-  sessionId ? list.find((e) => e.sessionId === sessionId) : undefined
+  sessionId ? list.find((e) => e.sessionId === baseSessionIdOf(sessionId)) : undefined
 
 /** restrict({ allow }) 前过滤成已注册的工具（未知名字会让 dsh 的 restrict 抛错）；dsh 侧名字里的 . 换成 __ 由宿主处理 */
 export const allowedTools = (e: Employee, registered: Iterable<string>) => {

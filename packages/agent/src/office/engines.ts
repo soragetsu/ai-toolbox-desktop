@@ -6,7 +6,7 @@ import type { DshAdapter } from '../dsh-adapter'
 
 /**
  * 办公室员工会话的引擎（packages/office 的 OfficeEngine）：
- * - DshOfficeEngine：同一个 dsh 进程里每个员工一个固定会话 office-<id>，工具子集由 toolbox-bridge 在 agent/created 里 restrict；
+ * - DshOfficeEngine：同一个 dsh 进程里每个员工的每个任务一个会话 office-<id>@<taskId>，工具子集由 toolbox-bridge 在 agent/created 里 restrict；
  * - DirectOfficeEngine：DirectAdapter + 每个会话自己的历史，工具按员工注册表过滤；
  * - FallbackOfficeEngine：首选 dsh，不可用时 Direct 兜底（dsh 没装 / 下载失败 / mac）。
  * 人设由 TaskService 拼在员工第一次被派活的提示最前面，这里不再加。
