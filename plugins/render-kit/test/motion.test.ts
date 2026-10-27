@@ -1,5 +1,5 @@
 /**
- * 动效数学与三个整场图解组件（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比）：纯函数、离线，含确定性。
+ * 动效数学与三个整场图解组件（steps / breakdown / balance / points）：纯函数、离线，含确定性。
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import {
-  COMPONENTS, back, balanceLayout, balanceSchedule, beamAngle, bezier, bezierPath, breakdownSchedule, cardFontSize, cardSlots, expo, frameHtml, frameTable, labelFontSize, linkPoints, makeStage, out5, pageHtml, planLayer, settle,
+  COMPONENTS, back, balanceLayout, balanceSchedule, beamAngle, bezier, bezierPath, breakdownSchedule, cardFontSize, cardSlots, expo, frameHtml, frameTable, labelFontSize, linkPoints, makeStage, out5, pageHtml, planLayer, pointsLayout, pointsSchedule, settle, splitItem, stampMotion, stampPulse,
   smooth5, spring, stepsSchedule, strokeDash, toHtml, vis, type FrameCtx,
 } from '../src/index'
 import { makeTimeline } from './fixture'
@@ -177,6 +177,52 @@ test('天平：横梁倾角方向 / 过冲 / 落定 / 打平回零；校验；�
     const L = balanceLayout(st)
     assert.ok(L.pivot[0] - L.half - L.panW / 2 >= 0 && L.pivot[0] + L.half + L.panW / 2 <= st.width, `${st.width}`)
     assert.ok(L.verdictY < st.height && L.baseY < L.verdictY)
+  }
+})
+
+// ---------- points ----------
+
+test('要点清单排期：逐条间隔匀开、条数与窗口放不下中文报错', () => {
+  const s = pointsSchedule(3, [0, 200])
+  assert.equal(s.stamps.length, 3)
+  assert.ok(s.gap >= 14 && s.gap <= 44)
+  assert.ok(s.stamps[2] + 16 <= 200)
+  assert.deepEqual(pointsSchedule(3, [100, 300]).stamps.map((x) => x - 100), s.stamps)
+  assert.throws(() => pointsSchedule(1, [0, 200]), /2–6/)
+  assert.throws(() => pointsSchedule(7, [0, 600]), /2–6/)
+  assert.throws(() => pointsSchedule(6, [0, 90]), /至少需要/)
+})
+
+test('要点清单：落字形变端点、拆小注、校验、逐帧状态、横竖屏不越界、确定性', () => {
+  assert.equal(stampPulse(0), 0)
+  assert.equal(stampPulse(1), 0)
+  const m0 = stampMotion(0, 1)
+  assert.ok(m0.dy < 0 && m0.alpha === 0 && m0.reveal === 0)
+  const m1 = stampMotion(1, 1)
+  assert.ok(Math.abs(m1.dy) < 1e-9 && m1.scale === 1 && m1.alpha === 1 && m1.reveal === 1)
+  assert.deepEqual(splitItem('开头抓人| 先给结果 '), { main: '开头抓人', note: '先给结果' })
+  assert.deepEqual(splitItem('只有主词'), { main: '只有主词', note: '' })
+  assert.match(COMPONENTS.points.normalize({ items: ['一条'] }, stage, [0, 200]).errors.join(), /至少要 2 条/)
+  assert.match(COMPONENTS.points.normalize({ items: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] }, stage, [0, 600]).errors.join(), /最多 6 条/)
+  assert.match(COMPONENTS.points.normalize({ items: ['a', 'b', 'c'] }, stage, [0, 50]).errors.join(), /至少需要/)
+  const r = COMPONENTS.points.normalize({ title: '三个理由', items: ['快速上手|五分钟', '稳定可靠', '成本更低|省一半'] }, stage, [0, 200])
+  assert.deepEqual(r.errors, [])
+  const at = (f: number, st = stage) => { const n = COMPONENTS.points.renderFrame(r.params, 0, ctxAt(f, 0, 200, st)); return n ? toHtml(n) : '' }
+  assert.doesNotMatch(at(1), /快速上手/)
+  const s = pointsSchedule(3, [0, 200])
+  assert.match(at(s.stamps[0] + 5), /快速上手/)
+  assert.doesNotMatch(at(s.stamps[0] + 5), /稳定可靠/)
+  assert.match(at(s.stamps[1] + 5), /稳定可靠/)
+  assert.match(at(190), /省一半/)
+  assert.equal(at(199), '')
+  assert.equal(at(120), at(120))
+  for (const st of [stage, makeStage(1920, 1080, 30, 200), makeStage(540, 960, 30, 200)]) {
+    for (const n of [2, 3, 6]) {
+      const L = pointsLayout(st, n, true)
+      const bottom = L.top + n * L.rowH + (n - 1) * L.gap
+      assert.ok(L.top > L.titleY && bottom <= st.height, `${st.width}x${st.height} n=${n}`)
+      assert.ok(L.cardW <= st.width)
+    }
   }
 })
 

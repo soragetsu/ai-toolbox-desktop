@@ -3,6 +3,7 @@ import { balance } from './balance'
 import { breakdown } from './breakdown'
 import { captions } from './captions'
 import { headline } from './headline'
+import { points } from './points'
 import { progressBar } from './progress'
 import { ranking } from './ranking'
 import { steps } from './steps'
@@ -13,12 +14,13 @@ export * from './balance'
 export * from './breakdown'
 export * from './captions'
 export * from './headline'
+export * from './points'
 export * from './progress'
 export * from './ranking'
 export * from './steps'
 export * from './sticker'
 export * from './transition'
 
-/** 第一批 6 个组件（CLONE-PLAN §4.5）+ 3 个整场图解（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比，只由 extra 手加，模板事件不会自动映射到它们） */
-export const COMPONENTS: Record<ComponentId, Component<any>> = { captions, headline, ranking, sticker, progress: progressBar, transition, steps, breakdown, balance }
+/** 第一批 6 个组件（CLONE-PLAN §4.5）+ 4 个整场图解（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比 / points 要点清单，只由 extra 手加，模板事件不会自动映射到它们） */
+export const COMPONENTS: Record<ComponentId, Component<any>> = { captions, headline, ranking, sticker, progress: progressBar, transition, steps, breakdown, balance, points }
 export const COMPONENT_IDS = Object.keys(COMPONENTS) as ComponentId[]

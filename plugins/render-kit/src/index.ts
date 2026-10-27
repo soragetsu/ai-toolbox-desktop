@@ -110,7 +110,7 @@ export default definePlugin({
           captions: { type: 'boolean', description: '是否渲染逐词字幕（默认是）' },
           progressBar: { type: 'boolean', description: '加一条全片看完进度条' },
           params: { type: 'object', description: '按事件 id 覆盖组件参数' },
-          defaults: { type: 'object', description: '按组件覆盖默认参数（captions / headline / ranking / sticker / progress / transition / steps / breakdown / balance）' },
+          defaults: { type: 'object', description: '按组件覆盖默认参数（captions / headline / ranking / sticker / progress / transition / steps / breakdown / balance / points）' },
         },
       },
       estimate: (_i, _route) => quoteCalls('render.layer', 'local', 1, '本机渲染 · 不扣积分'),
