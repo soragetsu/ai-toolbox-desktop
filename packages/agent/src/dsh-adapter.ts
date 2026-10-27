@@ -130,13 +130,25 @@ export class DshAdapter implements AgentAdapter {
     return resolve(this.opts.workspace ?? join(this.ctx.dataDir, 'workspaces'))
   }
 
-  private async ensureRunning() {
-    await this.starting?.catch(() => {})
-    if (!this.rpc?.alive || (this.dirty && this.active === 0)) {
-      await this.teardown()
-      await this.start(this.tools)
+  /**
+   * 确保 dsh 在跑（必要时带新 patch 重启），并占一个进行中的回合（调用方 finally 里 active--）。
+   * 单飞：检查 + 重启 + 占位都在 lifecycle 链上串行执行，员工变更后同时到达的多个 prompt 只重启一次，
+   * 不会并发 teardown / start 留下孤儿 dsh 进程和本地桥。
+   */
+  private acquire(tools: ToolDefinition[] = this.tools): Promise<void> {
+    const run = async () => {
+      await this.starting?.catch(() => {})
+      if (!this.rpc?.alive || toolKeyOf(tools) !== this.toolKey || (this.dirty && this.active === 0)) {
+        await this.teardown()
+        await this.start(tools)
+      }
+      this.active++
     }
+    const p = this.lifecycle.then(run, run)
+    this.lifecycle = p.catch(() => {})
+    return p
   }
+  private lifecycle: Promise<void> = Promise.resolve()
 
   constructor(private ctx: PluginContext, private opts: DshOptions = {}) {
     this.bridge = new DshBridge(ctx, opts.llm ?? { kind: 'cloud' })
@@ -281,13 +293,8 @@ export class DshAdapter implements AgentAdapter {
 
   async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
     try {
-      await this.starting?.catch(() => {})
       // 工具集合变了（运行中又装了插件）或会话配置变了就带着新工具重启 dsh
-      if (!this.rpc?.alive || toolKeyOf(tools) !== this.toolKey || (this.dirty && this.active === 0)) {
-        await this.teardown()
-        await this.start(tools)
-      }
-      this.active++
+      await this.acquire(tools)
       try {
         await this.runTurn(messages, onEvent)
       } finally {
@@ -324,8 +331,7 @@ export class DshAdapter implements AgentAdapter {
    * 工具子集由 sessionTools 决定；dsh 没有 cancel，signal 中止只是不再等待（工具调用由 ToolGate 拒绝）。
    */
   async promptSession(sessionId: string, text: string, onEvent: (e: AgentEvent) => void = () => {}, signal?: AbortSignal, opts: { cwd?: string; intro?: string } = {}) {
-    await this.ensureRunning()
-    this.active++
+    await this.acquire()
     try {
       // dsh 进程重启过（崩溃 / 会话配置变化）：会话状态没了，补上人设（第一次 prompt 时调用方自己带了）
       if (opts.intro && this.everPrompted.has(sessionId) && !this.promptedNow.has(sessionId) && !text.includes(opts.intro)) text = `${opts.intro}\n\n${text}`
