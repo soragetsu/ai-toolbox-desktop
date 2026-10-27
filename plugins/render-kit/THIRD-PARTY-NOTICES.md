@@ -15,6 +15,7 @@
 - `src/components/balance.ts`：改写自 paper-balance「天平先倾斜再回稳」的演出思路（横梁倾斜过冲回摆落定、托盘随端点悬挂）；未使用其插图、人物与字体。
 - `src/components/points.ts`：改写自 kinetic-performance「整词落字 / 实体推动」的演出思路（整块从上落下、压扁回弹脉冲、文字自下而上揭开）；未使用其人物窗口、素材与字体。
 - `src/components/chat.ts`：改写自 doubao-console-performance「三步对话」的演出思路（用户气泡弹出、AI 先出输入中再整泡出现并逐字打出、头部状态随之变化）；未使用其人物窗口、素材与字体，折行与版式为自写。
+- `src/components/stat.ts`：改写自 anim3「编辑卡片连续叙事」里 counter 数字滚动 + 卡片逐张进场的演出思路（数字从 0 滚到目标、停稳后收尾）；未使用其人物、素材与字体，数字位宽恒定与版式为自写。
 - `src/page.ts` 的图片解码等待与重试一次：参考其 `scripts/render_project.mjs` 的图片解码防护。
 
 以下为该项目的许可全文：
