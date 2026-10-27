@@ -157,7 +157,7 @@ const patch: any[] = buildPatch({
   bridgeUrl: bridge.url, pluginPath, tools: bridge.wireTools(), model: 'deepseek-chat',
   contextWindow: 64_000, maxTokens: 8192, toolTimeoutMs: 60_000,
   // 只给 probe-bash 会话保留内置 bash，验证钩子能拦截（toolbox-bridge 的 precheck 也会拒绝：探针没设 builtinGate）
-  builtin: { workspaceRoot: ctx.dataDir, allow: { 'probe-bash': ['bash', 'pwsh'] } },
+  builtin: { workspaceRoot: ctx.dataDir, allow: { 'probe-bash': ['bash', 'pwsh'] }, dshHome: home },
 })
 patch.push({
   insert: [

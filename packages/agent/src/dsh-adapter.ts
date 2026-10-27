@@ -199,7 +199,7 @@ export class DshAdapter implements AgentAdapter {
       maxTokens: this.opts.maxTokens ?? 8192,
       toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
       ...(this.opts.sessionBuiltins && Object.values(this.opts.sessionBuiltins).some((l) => l.length)
-        ? { builtin: { workspaceRoot: workspace, allow: this.opts.sessionBuiltins } }
+        ? { builtin: { workspaceRoot: workspace, allow: this.opts.sessionBuiltins, dshHome: home } }
         : {}),
       ...(this.opts.sessionTools
         ? {

@@ -17,8 +17,8 @@ const WIN = process.platform === 'win32'
 
 const tool = (name: string) => defineTool({ name, description: name, parameters: { type: 'object', properties: {} }, run: async () => ({ ok: name }) })
 const wire = (names: string[]): BridgeTool[] => names.map((n) => ({ wireName: n.replace(/\./g, '__'), def: tool(n) }))
-const patchOf = (builtin?: { workspaceRoot: string; allow: Record<string, string[]> }) =>
-  buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: wire(['image.generate']), model: 'm', contextWindow: 1, maxTokens: 1, toolTimeoutMs: 1, builtin })
+const patchOf = (builtin?: { workspaceRoot: string; allow: Record<string, string[]> }, platform: NodeJS.Platform = 'win32') =>
+  buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: wire(['image.generate']), model: 'm', contextWindow: 1, maxTokens: 1, toolTimeoutMs: 1, builtin: builtin && { ...builtin, dshHome: '/home' }, platform })
 const row = (p: any[], id: string) => p.find((r) => r.id === id)
 const inserted = (p: any[]) => p.find((r) => r.insert).insert as any[]
 
@@ -30,12 +30,19 @@ test('buildPatch：没有会话需要内置工具时 fs / shell / 切目录全�
   assert.deepEqual(inserted(p).find((r) => r.id === 'toolbox-bridge').config.builtin, { names: [], allow: {} })
 })
 
-test('buildPatch：按会话开放，fs 换成 dsh-fs-sandbox + workspace-write，shell 行保留', () => {
+test('buildPatch：按会话开放，fs 换成 dsh-fs-sandbox + workspace-write，shell 换成一次性 pwsh / bash（常驻 shell 永远禁用）', () => {
   const allow = { 'office-editor': builtinToolsFor(['writeFiles', 'shell']), 'office-writer': builtinToolsFor(['writeFiles']) }
   const p = patchOf({ workspaceRoot: '/ws', allow })
   assert.equal(row(p, 'tool-working-directory').disabled, true)
-  assert.equal(row(p, 'persistent-pwsh'), undefined)
-  assert.equal(row(p, 'persistent-bash'), undefined)
+  assert.equal(row(p, 'persistent-pwsh').disabled, true)
+  assert.equal(row(p, 'persistent-bash').disabled, true)
+  const shellRows = inserted(p).filter((r) => r.id.startsWith('toolbox-shell-'))
+  assert.deepEqual(shellRows.map((r) => r.name), ['@deepseek-ai/dsh-pwsh-sandbox', '@deepseek-ai/dsh-shell-env', '@deepseek-ai/dsh-tool-pwsh'])
+  assert.deepEqual(shellRows[1].config, { dshHome: '/home' })
+  assert.deepEqual(shellRows[2].config, { enableRunInBackground: false, promoteOnTimeout: false })
+  assert.ok(!JSON.stringify(inserted(p)).includes('-persistent'), '不插任何常驻 shell 包')
+  const posix = inserted(patchOf({ workspaceRoot: '/ws', allow }, 'linux')).filter((r) => r.id.startsWith('toolbox-shell-')).map((r) => r.name)
+  assert.deepEqual(posix, ['@deepseek-ai/dsh-bash-sandbox', '@deepseek-ai/dsh-shell-env', '@deepseek-ai/dsh-tool-bash'])
   assert.equal(row(p, 'filesystem').disabled, true)
   assert.deepEqual(row(p, 'tool-fs').config, { read: true, readImage: true, write: true, edit: true })
   assert.deepEqual(row(p, 'sandbox-policy').config, { mode: 'workspace-write', workspaceRoot: '/ws' })
@@ -46,6 +53,7 @@ test('buildPatch：按会话开放，fs 换成 dsh-fs-sandbox + workspace-write�
   // 只开 fs：shell 两行仍禁用，插件只认 fs 工具名
   const fsOnly = patchOf({ workspaceRoot: '/ws', allow: { 'office-writer': builtinToolsFor(['writeFiles']) } })
   assert.equal(row(fsOnly, 'persistent-pwsh').disabled, true)
+  assert.equal(inserted(fsOnly).some((r) => r.id.startsWith('toolbox-shell-')), false)
   assert.deepEqual(inserted(fsOnly).find((r) => r.id === 'toolbox-bridge').config.builtin.names, ['read', 'write', 'edit', 'read_image'])
 })
 

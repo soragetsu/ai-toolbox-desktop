@@ -34,12 +34,15 @@ const SCRIPTS: Record<string, { name: string; args: unknown }[]> = {
     { name: 'write', args: { file_path: 'anim.html', content: '<div>ok</div>' } },
     { name: 'write', args: { file_path: '../task-2/steal.txt', content: 'x' } },
     { name: 'read', args: { file_path: join(outside, 'secret.txt') } },
-    { name: SH, args: { command: isWin ? "Set-Content -Path approved.txt -Value yes; 'ran'" : "echo yes > approved.txt; echo ran" } },
-    { name: SH, args: { command: isWin ? "Set-Content -Path rejected.txt -Value no; 'ran'" : "echo no > rejected.txt; echo ran" } },
-    { name: SH, args: { command: isWin ? "'SECRET=' + $env:TOOLBOX_TEST_SECRET_KEY" : 'echo SECRET=$TOOLBOX_TEST_SECRET_KEY' } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "Set-Content -Path approved.txt -Value yes; 'ran'" : "echo yes > approved.txt; echo ran" } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "Set-Content -Path rejected.txt -Value no; 'ran'" : "echo no > rejected.txt; echo ran" } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "'SECRET=' + $env:TOOLBOX_TEST_SECRET_KEY" : 'echo SECRET=$TOOLBOX_TEST_SECRET_KEY' } },
+    // 状态不跨命令：上一条定义的函数 / 别名 / 全局变量 / 后台任务，下一条看不到
+    { name: SH, args: { description: '测试命令', command: isWin ? "function Leak { 'LEAKED-FN' }; Set-Alias zz Leak; $global:LeakVar = 'LEAKED-VAR'; $null = Start-Job { Start-Sleep 60 }; 'defined'" : "leak(){ echo LEAKED-FN; }; alias zz=leak; export LEAKVAR=LEAKED-VAR; echo defined" } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "'fn=' + [bool](Get-Command Leak -ErrorAction SilentlyContinue) + ' alias=' + [bool](Get-Alias zz -ErrorAction SilentlyContinue) + ' var=' + $global:LeakVar + ' jobs=' + @(Get-Job).Count" : "type leak >/dev/null 2>&1 && echo fn=yes || echo fn=no; echo var=$LEAKVAR" } },
   ],
   LEADS: [{ name: 'write', args: { file_path: 'x.txt', content: 'x' } }],
-  CHAT: [{ name: SH, args: { command: 'echo hi' } }],
+  CHAT: [{ name: SH, args: { description: '测试命令', command: 'echo hi' } }],
 }
 const toolsSeen: Record<string, string[]> = {}
 const textOf = (c: any): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => p.text ?? '').join('') : '')
@@ -112,6 +115,8 @@ try {
   check(approvals.length >= 2 && existsSync(join(ws, 'approved.txt')), '命令先审批，批准后在任务工作区执行', { approvals, r: ed[3] })
   check(ed[4]?.error === true && !existsSync(join(ws, 'rejected.txt')), '老板拒绝的命令没有执行', ed[4])
   check(!/leak-me/.test(ed[5]?.out ?? ''), '宿主环境里的密钥没有传给 dsh / shell', ed[5])
+  check(/defined/.test(ed[6]?.out ?? ''), '定义函数 / 别名 / 变量 / 后台任务的命令执行了', ed[6])
+  check(/fn=(False|no)/.test(ed[7]?.out ?? '') && !/LEAKED/.test(ed[7]?.out ?? '') && (!isWin || /jobs=0/.test(ed[7]?.out ?? '')), '上一条命令的函数 / 别名 / 变量 / 后台任务不会留到下一条（一次性 shell）', ed[7])
 
   await engine.prompt({ sessionId: 'office-leads', employee: leads, text: '[S:LEADS] 写个文件', taskId: 'task-1' })
   check(!toolsSeen.LEADS?.some((n) => ['read', 'write', 'edit', 'read_image', 'pwsh', 'bash'].includes(n)), '没能力的员工看不到内置工具', toolsSeen.LEADS)

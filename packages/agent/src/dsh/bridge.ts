@@ -308,7 +308,9 @@ export interface PatchOptions {
    * 按会话开放的 dsh 内置工具（不再是全局开关）：sessionId → 内置工具名（read / write / edit / read_image / pwsh / bash）。
    * 没有任何会话需要时对应的 dsh 插件整行禁用；workspaceRoot 是 workspace-write 沙箱的根（= initialize 的 cwd）。
    */
-  builtin?: { workspaceRoot: string; allow: Record<string, string[]> }
+  builtin?: { workspaceRoot: string; allow: Record<string, string[]>; dshHome: string }
+  /** 默认 process.platform（测试用） */
+  platform?: NodeJS.Platform
   /** 按会话限制工具：sessionId → 允许的线上名（办公室员工） */
   restrict?: Record<string, string[]>
   /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
@@ -316,6 +318,20 @@ export interface PatchOptions {
 }
 
 export const DSH_PROVIDER = 'toolbox'
+
+/** 一次性 shell：沙箱执行器（ctx.shell）+ DSH_* 环境注册表 + 每次新进程的 pwsh / bash 工具（模型看到的名字仍是 pwsh / bash） */
+export function oneShotShellRows(dshHome: string, platform: NodeJS.Platform) {
+  const win = platform === 'win32'
+  return [
+    { id: 'toolbox-shell-exec', name: win ? '@deepseek-ai/dsh-pwsh-sandbox' : '@deepseek-ai/dsh-bash-sandbox' },
+    { id: 'toolbox-shell-env', name: '@deepseek-ai/dsh-shell-env', config: { dshHome } },
+    {
+      id: 'toolbox-shell-tool',
+      name: win ? '@deepseek-ai/dsh-tool-pwsh' : '@deepseek-ai/dsh-tool-bash',
+      config: { enableRunInBackground: false, promoteOnTimeout: false },
+    },
+  ]
+}
 
 /** 生成叠加在 `sdk-minimal` profile 上的 patch（JSON 是合法 YAML） */
 export function buildPatch(o: PatchOptions) {
@@ -326,8 +342,10 @@ export function buildPatch(o: PatchOptions) {
     // 切换工作目录的工具永远不开：防止模型把 cwd 切出任务工作区
     { id: 'tool-working-directory', disabled: true },
   ]
-  // shell：sdk-minimal 按平台只启用 pwsh（Windows）或 bash；不需要时两行都禁用
-  if (!shell) rows.push({ id: 'persistent-bash', disabled: true }, { id: 'persistent-pwsh', disabled: true })
+  // shell：sdk-minimal 自带的是常驻 shell（persistent-pwsh / persistent-bash：函数 / 别名 / 变量 / Start-Job 会跨命令、跨任务留存，
+  // 老板批准过的一条命令能给之后的命令埋东西）。两行永远禁用，需要 shell 时改插一次性的 dsh-tool-pwsh / dsh-tool-bash：
+  // 每条命令一个新进程（同一个 workspace-write 沙箱执行器），不开后台任务、超时直接结束而不是转后台。
+  rows.push({ id: 'persistent-bash', disabled: true }, { id: 'persistent-pwsh', disabled: true })
   if (fs) {
     // dsh-fs-local 不做任何围栏，换成 dsh-fs-sandbox（workspace-write：写只能落在工作区根 + 系统临时目录）
     rows.push({ id: 'filesystem', disabled: true }, { id: 'tool-fs', config: { read: true, readImage: true, write: true, edit: true } })
@@ -340,6 +358,7 @@ export function buildPatch(o: PatchOptions) {
     {
       insert: [
         ...(fs ? [{ id: 'toolbox-fs-sandbox', name: '@deepseek-ai/dsh-fs-sandbox' }] : []),
+        ...(shell && o.builtin ? oneShotShellRows(o.builtin.dshHome, o.platform ?? process.platform) : []),
         {
           id: 'toolbox-llm',
           name: '@deepseek-ai/dsh-llm-pi-ai',
