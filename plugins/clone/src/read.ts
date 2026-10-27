@@ -85,8 +85,22 @@ export function visionSelectionKey(settings: Record<string, any>) {
 }
 export const visionRoute = (settings: Record<string, any>) => (visionSelectionKey(settings) === 'cloud' ? 'cloud' : 'own')
 
-/** 预计调用次数：quick = 粗读 + 核对；full = 粗读 + 细读（约 4 段）+ 读字 + 核对；迁移轮不带图不计 */
-export const expectedCalls = (depth: 'quick' | 'full') => (depth === 'quick' ? 2 : 7)
+/** 按结论数与可用页数保守估计 R4 批数；claims / pages 都是非负数量，0 结论或 0 可用页时不核对 */
+export function verifyBatches(claims: number, pages: number): number {
+  const nClaims = Math.max(0, Math.floor(Number(claims) || 0))
+  const nPages = Math.max(0, Math.floor(Number(pages) || 0))
+  if (!nClaims || !nPages) return 0
+  return Math.min(MAX_VERIFY_BATCHES, Math.max(1, Math.ceil(Math.max(nClaims, nPages) / MAX_IMAGES_PER_CALL)))
+}
+
+/** 正常流程的调用区间：R1 / R5 各 1 次，R2 最多 6 段，R3 最多 1 次，R4 按证据分 0–3 批；失败重试另计 */
+export const expectedCalls = (depth: 'quick' | 'full'): { min: number; max: number } => {
+  const base = 2
+  const verifyMax = verifyBatches(CLAIM_LIMIT, MAX_IMAGES_PER_CALL * MAX_VERIFY_BATCHES)
+  return depth === 'quick'
+    ? { min: base, max: base + verifyMax }
+    : { min: base, max: base + MAX_SECTIONS + 1 + verifyMax }
+}
 export const expectedImages = (depth: 'quick' | 'full') => (depth === 'quick' ? 8 : 26)
 
 interface Locate { dir: string; taskId?: string; structurePath: string }

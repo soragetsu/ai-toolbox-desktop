@@ -52,7 +52,7 @@
 ## Consequences
 
 - 下次读片出现大面积降级时，打开 `read-rounds/` 和报告里的 `降级原因` 一行就能区分：`round-failed`（模型 / 格式 / 预算问题）、`no-evidence`（取证不足）、`unverifiable` / `conflict`（核对质量）。
-- 核对多 1–2 次调用（有多页证据时），`expectedCalls()` 的预估偏低；`quick` 约 +0~2，`full` 约 +0~2。图数不变（每批仍 ≤ 6）。
+- **预估偏差已修**：`expectedCalls()` 按 R1/R2/R3/R4/R5 的正常调用流程返回区间（`quick` 2–5 次、`full` 2–12 次），`estimate` 的 `ownCalls` / `cloudCalls` 使用区间上限报价，note 同时展示区间与「最多 N 次」。核对仍可能因分批比单批多 1–2 次调用，图数不变（每批仍 ≤ 6）；失败重试不包含在区间内。
 - `checks.downgraded` 的含义没变（仍含整轮失败），只是现在有 `reasons` 可拆。
 - **未验证**：真实素材重跑。`checks.passed > 0` 这条验收**没有达成证据**——本机没有 `ref_motion` 原素材，也没有 ffmpeg，细读 / 读字路径只有类型检查，没有运行时测试；新增测试（`plugins/clone/test/read-diagnostics.test.ts`）只覆盖粗读 + 核对 + 迁移（quick）与报告。
 - **复核条件（有真机数据后）**：看 `analysis.checks.reasons`。

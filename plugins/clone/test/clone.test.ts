@@ -7,7 +7,7 @@ import test from 'node:test'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
 import { needsApproval } from '@toolbox/plugin-sdk'
 import { analyzeVideo, type Structure } from '@toolbox/plugin-analyze'
-import clonePlugin, { expectedCalls, extractJson, READ_MAX_TOKENS, READ_MIN_TOKENS, readBudget, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
+import clonePlugin, { expectedCalls, extractJson, MAX_VERIFY_BATCHES, READ_MAX_TOKENS, READ_MIN_TOKENS, readBudget, readClone, validate, verifyBatches, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
 import { makeSample } from '../../analyze/test/sample'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
@@ -104,9 +104,42 @@ test('读图选择：不跟随统一模型；云端才审批；报价', () => {
   clonePlugin.setup?.({ settings: own } as any)
   assert.equal(needsApproval(tool, {}), false)
   const q = tool.estimate!({ depth: 'quick' }, 'own')
-  assert.equal(q.ownCalls, expectedCalls('quick'))
-  assert.match(q.items[0].note!, /不扣积分/)
+  assert.equal(q.ownCalls, expectedCalls('quick').max)
+  assert.doesNotMatch(q.items[0].note!, /不扣积分/)
   assert.match(tool.estimate!({}, 'cloud').items[0].note!, /1024 token/)
+})
+
+test('expectedCalls：quick / full 返回真实流程区间，full 覆盖实测 12 次', () => {
+  const quick = expectedCalls('quick')
+  const full = expectedCalls('full')
+  assert.deepEqual(quick, { min: 2, max: 5 })
+  assert.deepEqual(full, { min: 2, max: 12 })
+  assert.ok(quick.min < quick.max)
+  assert.ok(full.min <= 12 && 12 <= full.max)
+})
+
+test('verifyBatches：无结论不核对，结论很多但页少也封顶', () => {
+  assert.equal(verifyBatches(0, 18), 0)
+  assert.equal(verifyBatches(5, 0), 0)
+  assert.equal(verifyBatches(1, 1), 1)
+  assert.equal(verifyBatches(100, 1), MAX_VERIFY_BATCHES)
+  assert.equal(verifyBatches(1, 100), MAX_VERIFY_BATCHES)
+})
+
+test('clone.read estimate：按上限报价，文本展示区间与分批增量', () => {
+  const tool = clonePlugin.tools.find((t) => t.name === 'clone.read')!
+  for (const depth of ['quick', 'full'] as const) {
+    const range = expectedCalls(depth)
+    for (const route of ['own', 'cloud'] as const) {
+      const q = tool.estimate!({ depth }, route)
+      assert.equal(route === 'own' ? q.ownCalls : q.cloudCalls, range.max)
+      const note = q.items[0].note!
+      assert.match(note, new RegExp(`${range.min}–${range.max} 次模型调用`))
+      assert.match(note, new RegExp(`最多 ${range.max} 次`))
+      assert.match(note, /证据不足.*多 1–2 次/)
+      assert.doesNotMatch(note, /不扣积分/)
+    }
+  }
 })
 
 test('读图不再有每日上限：旧计数文件不再拦截（2026-10-28 移除额度）', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {

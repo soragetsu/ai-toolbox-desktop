@@ -29,10 +29,13 @@ let settingsRef: Record<string, any> = {}
 
 const depthOf = (i: Partial<ReadInput> | undefined) => (i?.depth === 'quick' ? 'quick' : 'full')
 
-export const cloneReadNote = (route: 'cloud' | 'own' | 'local', depth: 'quick' | 'full') =>
-  route === 'own'
-    ? '本机直连 · 不扣积分'
-    : `预计约 ${expectedImages(depth)} 张图 × 1024 token + 文本，云端读图按 token 扣积分`
+export const cloneReadNote = (route: 'cloud' | 'own' | 'local', depth: 'quick' | 'full') => {
+  const { min, max } = expectedCalls(depth)
+  const calls = `预计 ${min}–${max} 次模型调用，按最多 ${max} 次报价；证据不足、需分批补核对时，可能比单批核对多 1–2 次`
+  return route === 'own'
+    ? `本机直连 · ${calls}`
+    : `${calls}；预计约 ${expectedImages(depth)} 张图 × 1024 token + 文本，云端读图按 token 扣积分`
+}
 
 export default definePlugin({
   id: 'clone',
@@ -51,16 +54,16 @@ export default definePlugin({
         properties: {
           taskId: { type: 'string', description: 'analyze.video 返回的 taskId' },
           structurePath: { type: 'string', description: '或 structure.json 的本机路径（不传 taskId 时用）' },
-          depth: { type: 'string', enum: ['quick', 'full'], description: 'quick = 粗读 + 核对 + 迁移（约 2 次读图）；full（默认）= 粗读 → 细读 → 读字 → 核对 → 迁移（约 7 次读图）' },
+          depth: { type: 'string', enum: ['quick', 'full'], description: `quick = 粗读 + 核对 + 迁移（预计 ${expectedCalls('quick').min}–${expectedCalls('quick').max} 次模型调用）；full（默认）= 粗读 → 细读 → 读字 → 核对 → 迁移（预计 ${expectedCalls('full').min}–${expectedCalls('full').max} 次模型调用）` },
           force: { type: 'boolean', description: '忽略缓存重新读' },
         },
       },
-      // 歧义决定：只有走官方云端（扣积分）时才审批；自用 Key 直连不扣积分不打断
+      // 歧义决定：只有走官方云端（扣积分）时才审批；自用 Key 直连不打断
       requiresApproval: () => visionRoute(settingsRef) === 'cloud',
       estimate: (i, route) => {
         const depth = depthOf(i)
         const r = route
-        return quoteCalls('clone.read', r, expectedCalls(depth), cloneReadNote(r, depth))
+        return quoteCalls('clone.read', r, expectedCalls(depth).max, cloneReadNote(r, depth))
       },
       run: (i, ctx) => readClone(i, ctx),
     }),
