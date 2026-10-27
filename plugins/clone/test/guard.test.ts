@@ -149,6 +149,27 @@ test('评审包回归：模型内联模板 at:{slot,text} → text 按新文案�
   assert.ok(byId.k1.startFrame < byId.k2.startFrame && byId.k3.startFrame < byId.k4.startFrame)
 })
 
+test('相对 template/script 按本任务工作区解析并防逃逸；绝对路径保持可用', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clone-guard-workspace-'))
+  const dataDir = join(root, 'data')
+  const workspace = join(root, 'workspace')
+  await mkdir(workspace, { recursive: true })
+  const template = twoSlot([ev('e1', { cue: 'a', word: null, edge: 'start' })])
+  const script = { a: '第一段文字', b: '第二段文字' }
+  await writeFile(join(workspace, 'template.json'), JSON.stringify(template), 'utf8')
+  await writeFile(join(workspace, 'script.json'), JSON.stringify(script), 'utf8')
+  const ctx = { ...ctxOf(dataDir), workspace }
+
+  const relative = await synthesizeVoice({ project: 'relative', template: 'template.json', script: 'script.json', userScript: true }, ctx, fakeTts())
+  const relativeRecord = JSON.parse(await readFile(relative.path, 'utf8'))
+  assert.equal(relativeRecord.inputs.templateOrigin, 'file')
+  assert.equal(relativeRecord.inputs.scriptOrigin, 'user')
+
+  const absolute = await synthesizeVoice({ project: 'absolute', template: join(workspace, 'template.json'), script: join(workspace, 'script.json'), userScript: true }, ctx, fakeTts())
+  assert.equal(JSON.parse(await readFile(absolute.path, 'utf8')).inputs.templateOrigin, 'file')
+  await assert.rejects(synthesizeVoice({ project: 'escape', template: '../template.json', script, userScript: true }, ctx, fakeTts()), /复刻模板路径越界.*路径不在工作区里/)
+})
+
 test('锚点字段：未知字段报错、word 与 text 二选一；文字锚找不到时警告并按槽位起点兜底；findTextUnits 忽略标点', () => {
   const bad = validateTemplate(twoSlot([ev('e1', { cue: 'a', word: null, edge: 'start', note: 'x' })]))
   assert.match(bad.errors.join('；'), /事件 e1\.at 有不认识的字段 note.*text/)

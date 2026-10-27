@@ -368,8 +368,45 @@ test('槽位别名归一：cue / slot / slotId / segment 都认；报错带可�
   for (const part of ['事件 e1.at', '「nope」', '可用槽位 id 是 hook、final', '"cue"', '{"cue":"hook","word":null,"edge":"start"}']) assert.ok(ea.includes(part), `${part} 不在错误里：${ea}`)
 
   // 别名值是空的也照实报，不按位置猜
-  const bad3 = validateTemplate({ slots: [{ id: 'hook' }], marks: [{ name: 'm1', slot: '', cue: '' }] })
+  const bad3 = validateTemplate({ slots: [{ id: 'hook', chars: [1, 10] }], marks: [{ name: 'm1', slot: '', cue: '' }] })
   assert.match(bad3.errors[0], /标记 m1 的槽位「」不存在.*可用槽位 id 是 hook/)
+})
+
+test('锚点别名：wordIndex 归一到 word，frame 按 fps 换算、ms 直接归一到 offsetMs，并给 notes', () => {
+  const tpl: any = {
+    schemaVersion: 1, fps: 25,
+    slots: [{ id: 'hook', chars: [1, 10] }], marks: [],
+    events: [
+      { id: 'e1', system: 'sticker', at: { cue: 'hook', wordIndex: 2, edge: 'end', frame: 5 } },
+      { id: 'e2', system: 'sticker', at: { slot: 'hook', wordIndex: null, edge: 'start', ms: -125 } },
+    ],
+  }
+  const r = validateTemplate(tpl)
+  assert.deepEqual(r.errors, [])
+  assert.deepEqual(r.template.events.map((e) => e.at), [
+    { cue: 'hook', word: 2, edge: 'end', offsetMs: 200 },
+    { cue: 'hook', word: null, edge: 'start', offsetMs: -125 },
+  ])
+  assert.ok(r.notes.some((n) => /e1\.at.*wordIndex.*word/.test(n)), r.notes.join('；'))
+  assert.ok(r.notes.some((n) => /e1\.at.*frame.*25 fps.*offsetMs/.test(n)), r.notes.join('；'))
+  assert.ok(r.notes.some((n) => /e2\.at.*ms.*offsetMs/.test(n)), r.notes.join('；'))
+
+  const full = '完整 events[0] 示例：{"id":"e1","system":"sticker","component":"sticker","at":{"cue":"hook","word":null,"edge":"start"},"serves":"说明这个事件服务哪句话"}'
+  const missing = validateTemplate({ ...tpl, events: [{ id: 'bad', system: 'sticker' }] }).errors.join('；')
+  assert.ok(missing.includes(full), missing)
+  const unknown = validateTemplate({ ...tpl, events: [{ id: 'bad', system: 'sticker', at: { cue: 'hook', nope: 1 } }] }).errors.join('；')
+  assert.ok(unknown.includes(full), unknown)
+})
+
+test('槽位缺 chars 在校验阶段明确要求补齐，不再下游误导为 0–0；malformed 保留原报错', () => {
+  const tpl = { schemaVersion: 1, slots: [{ id: 's1' }], marks: [], events: [] }
+  const r = validateTemplate(tpl)
+  assert.ok(r.errors.some((e) => e === '槽位 s1 请先补 chars: [最少, 最多]'), r.errors.join('；'))
+  assert.ok(!r.errors.some((e) => /0–0/.test(e)), r.errors.join('；'))
+  assert.throws(() => loadTemplate(tpl), (e: any) => e instanceof TemplateError && /槽位 s1 请先补 chars: \[最少, 最多\]/.test(e.message) && !/0–0/.test(e.message))
+  const malformed = validateTemplate({ ...tpl, slots: [{ id: 's1', chars: [1] }] })
+  assert.ok(malformed.errors.some((e) => e === '槽位 s1 的 chars 要写成 [最少, 最多]'), malformed.errors.join('；'))
+  assert.ok(!malformed.errors.some((e) => /请先补 chars/.test(e)), malformed.errors.join('；'))
 })
 
 test('格式库 7 类：每类默认模板都能直接跑，按槽位放好标记就没有兜底提示', () => {

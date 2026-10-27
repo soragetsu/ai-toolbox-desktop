@@ -8,8 +8,8 @@
  */
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
-import type { PluginContext } from '@toolbox/plugin-sdk'
+import { isAbsolute, join, resolve } from 'node:path'
+import { outsideWorkspace, type PluginContext } from '@toolbox/plugin-sdk'
 import { TEMPLATE_FILE, TemplateError, validateTemplate, type Template } from './template'
 import { normalizeScript, parseSlotScript, type TargetScript } from './resolve'
 
@@ -27,12 +27,22 @@ export const SCRIPT_SIMILARITY_LIMIT = 0.8
 
 const safeId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : '')
 const isInlineText = (v: string) => v.trim().startsWith('{') || v.trim().startsWith('[')
+type GuardContext = Pick<PluginContext, 'dataDir' | 'workspace'>
 
-async function readJson(value: unknown, what: string) {
+function inputPath(path: string, what: string, ctx: GuardContext) {
+  if (isAbsolute(path)) return path
+  if (!ctx.workspace) throw new PreflightError(`${what}用了相对路径，但本次调用没有任务工作区：请传绝对路径，或在任务工作区里运行`)
+  const outside = outsideWorkspace(path, ctx.workspace)
+  if (outside) throw new PreflightError(`${what}路径越界：${outside}`)
+  return resolve(ctx.workspace, path)
+}
+
+async function readJson(value: unknown, what: string, ctx: GuardContext) {
   if (typeof value !== 'string') return value
   const text = value.trim()
+  const path = isInlineText(text) ? undefined : inputPath(text, what, ctx)
   try {
-    return JSON.parse(isInlineText(text) ? text : await readFile(text, 'utf8'))
+    return JSON.parse(path === undefined ? text : await readFile(path, 'utf8'))
   } catch (e: any) {
     throw new PreflightError(`读不了${what}（${text.slice(0, 120)}）：${String(e?.message ?? e).slice(0, 160)}`)
   }
@@ -56,7 +66,7 @@ export interface LoadedTemplate {
 }
 
 /** 取模板：路径 / taskId 优先；内联模板标出来；校验提示进警告；0 事件拒绝 */
-export async function loadTemplateInput(i: TemplateInputs, ctx: Pick<PluginContext, 'dataDir'>): Promise<LoadedTemplate> {
+export async function loadTemplateInput(i: TemplateInputs, ctx: GuardContext): Promise<LoadedTemplate> {
   const warnings: string[] = []
   let raw: unknown
   let origin: TemplateOrigin
@@ -66,14 +76,14 @@ export async function loadTemplateInput(i: TemplateInputs, ctx: Pick<PluginConte
     if (!taskId) throw new PreflightError('缺模板：请传 clone.template 返回的 template.json 路径（template），或同一个 taskId')
     path = join(ctx.dataDir, 'assets', taskId, TEMPLATE_FILE)
     if (!existsSync(path)) throw new PreflightError(`找不到 ${taskId}/${TEMPLATE_FILE}：请先用 clone.template（同一个 taskId）生成模板`)
-    raw = await readJson(path, '复刻模板')
+    raw = await readJson(path, '复刻模板', ctx)
     origin = 'task'
   } else if (typeof i.template === 'string' && !isInlineText(i.template)) {
-    path = i.template.trim()
-    raw = await readJson(path, '复刻模板')
+    path = inputPath(i.template.trim(), '复刻模板', ctx)
+    raw = await readJson(path, '复刻模板', ctx)
     origin = 'file'
   } else {
-    raw = await readJson(i.template, '复刻模板')
+    raw = await readJson(i.template, '复刻模板', ctx)
     origin = 'inline'
     warnings.push('模板是内联传入的，不是 clone.template 生成的 template.json：动效可能没对上参考片，请优先传 template.json 路径或 taskId')
   }
@@ -148,10 +158,10 @@ export async function referenceTexts(template: Template, ctx: Pick<PluginContext
 }
 
 /** 取文案：要来自 clone.script（或显式 userScript）；要换新文案时不能和参考片原文（近）一样 */
-export async function loadScriptInput(i: ScriptInputs, template: Template, ctx: Pick<PluginContext, 'dataDir'>): Promise<LoadedScript> {
+export async function loadScriptInput(i: ScriptInputs, template: Template, ctx: GuardContext): Promise<LoadedScript> {
   const warnings: string[] = []
-  const path = typeof i.script === 'string' && !isInlineText(i.script) ? i.script.trim() : undefined
-  const value = await readJson(i.script, '改写文案') as TargetScript & { kind?: string }
+  const path = typeof i.script === 'string' && !isInlineText(i.script) ? inputPath(i.script.trim(), '改写文案', ctx) : undefined
+  const value = await readJson(path ?? i.script, '改写文案', ctx) as TargetScript & { kind?: string }
   if (!value || typeof value !== 'object') throw new PreflightError('文案要是 clone.script 的 script.json 路径或对象')
   if (!normalizeScript(value).length) throw new PreflightError('文案里没有任何槽位')
   if (i.userScript) {

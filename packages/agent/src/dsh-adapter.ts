@@ -174,6 +174,10 @@ export class DshAdapter implements AgentAdapter {
     return this.opts.model ?? 'deepseek-chat'
   }
 
+  get contextWindow() {
+    return this.opts.contextWindow ?? 1_000_000
+  }
+
   /** 办公室审批：本地桥 /tools/invoke 在 tool.run 之前调用 */
   set gate(g: ToolGate | undefined) {
     this.bridge.gate = g
@@ -223,7 +227,7 @@ export class DshAdapter implements AgentAdapter {
       pluginPath,
       tools: this.bridge.wireTools(),
       model: this.model,
-      contextWindow: this.opts.contextWindow ?? 64_000,
+      contextWindow: this.contextWindow,
       maxTokens: this.opts.maxTokens ?? 8192,
       toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
       ...(this.opts.sessionBuiltins && Object.values(this.opts.sessionBuiltins).some((l) => l.length)

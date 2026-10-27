@@ -43,22 +43,27 @@
   "ratio": "9:16",
   "slots": [
     {
+      "chars": [4, 100],
       "duration": 8.3,
       "id": "s1"
     },
     {
+      "chars": [4, 100],
       "duration": 6.9,
       "id": "s2"
     },
     {
+      "chars": [4, 100],
       "duration": 13.8,
       "id": "s3"
     },
     {
+      "chars": [4, 100],
       "duration": 4.5,
       "id": "s4"
     },
     {
+      "chars": [4, 100],
       "duration": 4.7,
       "id": "s5"
     }

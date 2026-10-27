@@ -154,10 +154,10 @@ function slotRefError(where: string, got: unknown, slotIds: string[], sample: st
 }
 
 const markSample = (slotId: string, name: string) => `{"name":"${name}","cue":"${slotId}","meaning":"…","ratio":0.5}`
-const anchorSample = (slotId: string) => `{"cue":"${slotId}","word":null,"edge":"start"}`
+const eventSample = (slotId: string) => `{"id":"e1","system":"sticker","component":"sticker","at":{"cue":"${slotId}","word":null,"edge":"start"},"serves":"说明这个事件服务哪句话"}`
 
 /** 锚点认识的字段；其余字段不静默忽略，直接报错 */
-export const ANCHOR_FIELDS = [...CUE_FIELDS, 'word', 'edge', 'offsetMs', 'text'] as const
+export const ANCHOR_FIELDS = [...CUE_FIELDS, 'word', 'wordIndex', 'edge', 'offsetMs', 'frame', 'ms', 'text'] as const
 
 /**
  * 校验并归一化（手改的 JSON 直接能跑）：缺省字段补默认值、数值夹到合法范围；结构性错误（引用不存在的槽位 / 标记、id 重复）报中文错误。
@@ -182,7 +182,8 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
     if (Array.isArray(x.chars) && x.chars.length === 2 && x.chars.every(isNum)) {
       const lo = Math.max(0, Math.round(Math.min(x.chars[0], x.chars[1])))
       chars = [lo, Math.max(lo, Math.round(Math.max(x.chars[0], x.chars[1])))]
-    } else if (x.chars !== undefined) errors.push(`槽位 ${id} 的 chars 要写成 [最少, 最多]`)
+    } else if (x.chars === undefined) errors.push(`槽位 ${id} 请先补 chars: [最少, 最多]`)
+    else errors.push(`槽位 ${id} 的 chars 要写成 [最少, 最多]`)
     slots.push({
       id, name: s(x.name, 40) || id, purpose: s(x.purpose), chars,
       ...(s(x.sourceText, 2000) ? { sourceText: s(x.sourceText, 2000) } : {}),
@@ -214,36 +215,44 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
   const markNames = new Set(marks.map((x) => x.name))
 
   const anchor = (a: any, where: string): TemplateAnchor | undefined => {
-    if (!a || typeof a !== 'object') { errors.push(`${where} 缺锚点`); return undefined }
+    const sample = `完整 events[0] 示例：${eventSample(slotIdList[0] ?? '<槽位 id>')}`
+    if (!a || typeof a !== 'object') { errors.push(`${where} 缺锚点；${sample}`); return undefined }
     const { cue, field } = cueOf(a)
     if (!slotIds.has(cue)) {
-      errors.push(slotRefError(where, a?.[field] ?? a?.cue, slotIdList, anchorSample(slotIdList[0] ?? '<槽位 id>')))
+      errors.push(slotRefError(where, a?.[field] ?? a?.cue, slotIdList, sample))
       return undefined
     }
     if (field !== 'cue') notes.push(`${where} 的槽位写在 ${field}，已按 cue 处理`)
     const unknown = Object.keys(a).filter((k) => !(ANCHOR_FIELDS as readonly string[]).includes(k))
     if (unknown.length) {
-      errors.push(`${where} 有不认识的字段 ${unknown.join('、')}：锚点只认 cue / word / edge / offsetMs / text（text = 落在新文案该槽位里第一次出现这段字的位置），例如 {"cue":"${cue}","text":"关键词","edge":"start"}`)
+      errors.push(`${where} 有不认识的字段 ${unknown.join('、')}：锚点只认 cue / word / wordIndex / edge / offsetMs / frame / ms / text（text = 落在新文案该槽位里第一次出现这段字的位置）；${sample}`)
       return undefined
     }
+    const wordField = a.word !== undefined && a.word !== null && a.word !== '' ? 'word' : a.wordIndex !== undefined && a.wordIndex !== null && a.wordIndex !== '' ? 'wordIndex' : 'word'
+    const wordValue = a[wordField]
+    if (wordField === 'wordIndex') notes.push(`${where} 的词序号写在 wordIndex，已按 word 处理`)
     let text: string | undefined
     if (a.text !== undefined && a.text !== null) {
       text = typeof a.text === 'string' ? a.text.trim().slice(0, 80) : ''
-      if (!text) { errors.push(`${where} 的 text 要是非空字符串（新文案里的一段字）`); return undefined }
-      if (a.word !== undefined && a.word !== null && a.word !== '') { errors.push(`${where} 的 word 和 text 只能二选一`); return undefined }
+      if (!text) { errors.push(`${where} 的 text 要是非空字符串（新文案里的一段字）；${sample}`); return undefined }
+      if (wordValue !== undefined && wordValue !== null && wordValue !== '') { errors.push(`${where} 的 word 和 text 只能二选一；${sample}`); return undefined }
     }
     let word: TemplateAnchor['word'] = null
-    if (typeof a.word === 'string' && a.word.trim()) {
-      word = a.word.trim()
-      if (!markNames.has(word as string)) { errors.push(`${where} 引用的标记「${word}」不存在`); return undefined }
-    } else if (isNum(a.word)) {
-      if (a.word < 0 || !Number.isInteger(a.word)) { errors.push(`${where} 的 word 序号要是 ≥ 0 的整数`); return undefined }
-      word = a.word
-    } else if (a.word !== undefined && a.word !== null && a.word !== '') { errors.push(`${where} 的 word 只能是标记名、单元序号或 null`); return undefined }
+    if (typeof wordValue === 'string' && wordValue.trim()) {
+      word = wordValue.trim()
+      if (!markNames.has(word as string)) { errors.push(`${where} 引用的标记「${word}」不存在；${sample}`); return undefined }
+    } else if (isNum(wordValue)) {
+      if (wordValue < 0 || !Number.isInteger(wordValue)) { errors.push(`${where} 的 word 序号要是 ≥ 0 的整数；${sample}`); return undefined }
+      word = wordValue
+    } else if (wordValue !== undefined && wordValue !== null && wordValue !== '') { errors.push(`${where} 的 word 只能是标记名、单元序号或 null；${sample}`); return undefined }
     const edge: Edge = a.edge === 'end' ? 'end' : 'start'
-    if (a.edge !== undefined && a.edge !== 'start' && a.edge !== 'end') errors.push(`${where} 的 edge 只能是 start / end`)
-    const offsetMs = isNum(a.offsetMs) ? Math.round(a.offsetMs) : 0
-    if (a.offsetMs !== undefined && !isNum(a.offsetMs)) errors.push(`${where} 的 offsetMs 要是数字（毫秒）`)
+    if (a.edge !== undefined && a.edge !== 'start' && a.edge !== 'end') errors.push(`${where} 的 edge 只能是 start / end；${sample}`)
+    const offsetField = ['offsetMs', 'frame', 'ms'].find((f) => a[f] !== undefined && a[f] !== null && a[f] !== '') ?? 'offsetMs'
+    const offsetValue = a[offsetField]
+    if (offsetField === 'frame') notes.push(`${where} 的帧偏移写在 frame，已按 ${fps} fps 换算成 offsetMs`)
+    if (offsetField === 'ms') notes.push(`${where} 的毫秒偏移写在 ms，已按 offsetMs 处理`)
+    const offsetMs = isNum(offsetValue) ? Math.round(offsetField === 'frame' ? offsetValue * 1000 / fps : offsetValue) : 0
+    if (offsetValue !== undefined && !isNum(offsetValue)) errors.push(`${where} 的 ${offsetField} 要是数字（${offsetField === 'frame' ? '帧' : '毫秒'}）；${sample}`)
     return { cue, word, edge, offsetMs, ...(text ? { text } : {}) }
   }
 

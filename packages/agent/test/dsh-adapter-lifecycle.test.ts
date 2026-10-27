@@ -8,6 +8,12 @@ import { DshAdapter } from '../src/dsh-adapter'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+test('DshAdapter：DeepSeek 默认宣告 1M 上下文，显式配置仍可覆盖', () => {
+  const ctx: PluginContext = { dataDir: mkdtempSync(join(tmpdir(), 'dsh-context-')), settings: {}, log: () => {}, progress: () => {}, cloud: async () => ({}) }
+  assert.equal(new DshAdapter(ctx).contextWindow, 1_000_000)
+  assert.equal(new DshAdapter(ctx, { contextWindow: 128_000 }).contextWindow, 128_000)
+})
+
 /** 不起真实 dsh：替换 start / teardown / turn，只数生命周期调用次数 */
 function fakeAdapter() {
   const ctx: PluginContext = { dataDir: mkdtempSync(join(tmpdir(), 'dsh-life-')), settings: {}, log: () => {}, progress: () => {}, cloud: async () => ({}) }
