@@ -121,6 +121,16 @@ export class TemplateError extends Error {
 
 const ID = /^[\w-]{1,40}$/
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const PARAMS_MAX_DEPTH = 4
+const PARAMS_MAX_BYTES = 8000
+/** params 的深度 / 序列化大小是否超限 */
+function paramsTooBig(v: unknown): string {
+  const depth = (x: unknown, d: number): number => (x && typeof x === 'object' ? Math.max(d, ...Object.values(x as object).map((y) => depth(y, d + 1))) : d)
+  if (depth(v, 1) > PARAMS_MAX_DEPTH) return `嵌套超过 ${PARAMS_MAX_DEPTH} 层`
+  let n = 0
+  try { n = JSON.stringify(v).length } catch { return '无法序列化' }
+  return n > PARAMS_MAX_BYTES ? `序列化后 ${n} 字符，超过 ${PARAMS_MAX_BYTES}` : ''
+}
 const s = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 /** 槽位引用的别名（模型常写 slot / slotId / segment）：按顺序取第一个非空值，归一到 cue */
@@ -255,12 +265,15 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
       if (bad.length) notes.push(`事件 ${id} 的 style 里有不认识的字段 ${bad.join('、')}，动画层会忽略；可用：${STYLE_KEYS.join('、')}`)
     }
     if (x.params !== undefined && (!x.params || typeof x.params !== 'object' || Array.isArray(x.params))) notes.push(`事件 ${id} 的 params 要是对象，已忽略`)
+    const okParams = x.params && typeof x.params === 'object' && !Array.isArray(x.params)
+    const big = okParams ? paramsTooBig(x.params) : ''
+    if (big) notes.push(`事件 ${id} 的 params ${big}，已忽略`)
     events.push({
       id, system, track: s(x.track, 40) || system, kind: s(x.kind, 20) || 'enter', component: s(x.component, 40) || 'other',
       at, ...(until ? { until } : {}),
       ...(s(x.text, 400) ? { text: s(x.text, 400) } : {}),
       ...(x.style && typeof x.style === 'object' ? { style: x.style } : {}),
-      ...(x.params && typeof x.params === 'object' && !Array.isArray(x.params) ? { params: x.params } : {}),
+      ...(okParams && !big ? { params: x.params } : {}),
       serves: s(x.serves),
       ...(x.source && typeof x.source === 'object' ? { source: x.source } : {}),
     })

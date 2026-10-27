@@ -492,3 +492,28 @@ test('clone.template 工具：生成 → 手改后沿用 → 改坏报错 → fo
   assert.equal(r4.summary.slots.length, 5)
   await assert.rejects(runTemplate({}, ctx), /taskId/)
 })
+
+test('事件 params 过大 / 过深：忽略并给 notes', () => {
+  const deep: any = {}
+  let cur = deep
+  for (let i = 0; i < 8; i++) { cur.a = {}; cur = cur.a }
+  const base = { id: 't', slots: [], marks: [] }
+  const mk = (params: unknown) => ({ ...templateFromFormat('listicle'), events: [{ id: 'e1', component: 'chat', at: { cue: 'hook', word: null }, params }] })
+  const big = validateTemplate(mk({ text: 'x'.repeat(9000) }))
+  assert.ok(big.notes.some((n) => /e1.*params.*超过/.test(n)))
+  assert.equal(big.template.events.find((e) => e.id === 'e1')?.params, undefined)
+  const dp = validateTemplate(mk(deep))
+  assert.ok(dp.notes.some((n) => /e1.*params.*嵌套/.test(n)))
+  const ok = validateTemplate(mk({ text: 'ok' }))
+  assert.deepEqual(ok.template.events.find((e) => e.id === 'e1')?.params, { text: 'ok' })
+  void base
+})
+
+test('motion / overlay-ui 系统：识别但未渲染，给明确告警', () => {
+  const { structure, analysis, timeline } = fakeL1()
+  analysis.systems.push({ id: 'sys-mo', kind: 'motion' as any, role: '动效', behavior: '抖动', evidence: ['p-overview-01#1'] })
+  timeline.sections[0].events.push({ ...timeline.sections[0].events[0], id: 'em', system: 'sys-mo', kind: 'enter' })
+  const { warnings } = templateFromAnalysis({ structure, analysis, timeline })
+  assert.ok(warnings.some((w) => /「motion」已识别.*暂未支持渲染/.test(w)))
+  assert.ok(!warnings.some((w) => /「motion」不认识/.test(w)))
+})
