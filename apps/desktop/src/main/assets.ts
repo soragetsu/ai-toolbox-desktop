@@ -1,7 +1,9 @@
 import { protocol, net, shell, clipboard, nativeImage, type CustomScheme } from 'electron'
-import { resolve, relative, isAbsolute, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { existsSync } from 'node:fs'
+import { isInside, isInsideAny } from './asset-roots'
+
+export { isInside, isInsideAny }
 
 /**
  * toolbox-asset:// 自定义协议：渲染层用它展示 dataDir 内的素材，不依赖 file://。
@@ -18,17 +20,17 @@ export const assetScheme: CustomScheme = {
   privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
 }
 
-export function isInside(root: string, p: string) {
-  const rel = relative(resolve(root), resolve(p))
-  return rel !== '' && !rel.startsWith('..' + sep) && rel !== '..' && !isAbsolute(rel)
-}
-
-export function handleAssetProtocol(dataDir: string) {
+/**
+ * 只读预览的根：dataDir 之外可加 extraReadRoots（agent 产物目录 <userData>/workspaces）。
+ * 写操作（copyAsset 等）仍只认 dataDir，见下面的 assertInside。
+ */
+export function handleAssetProtocol(roots: { dataDir: string; extraReadRoots?: string[] }) {
+  const readRoots = [roots.dataDir, ...(roots.extraReadRoots ?? [])]
   protocol.handle(ASSET_SCHEME, async (req) => {
     try {
       const u = new URL(req.url)
       const p = decodeURIComponent(u.pathname.replace(/^\/+/, ''))
-      if (!isInside(dataDir, p) || !existsSync(p)) return new Response('Not Found', { status: 404 })
+      if (!isInsideAny(readRoots, p) || !existsSync(p)) return new Response('Not Found', { status: 404 })
       // 透传 Range 等请求头，视频可拖动
       return net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
     } catch {
@@ -41,8 +43,9 @@ export function assertInside(dataDir: string, p: string) {
   if (typeof p !== 'string' || !isInside(dataDir, p)) throw new Error('只能操作素材库内的文件')
 }
 
-export function revealAsset(dataDir: string, p: string) {
-  assertInside(dataDir, p)
+/** 在文件夹中显示：只读，可用于所有读根 */
+export function revealAsset(roots: string[], p: string) {
+  if (typeof p !== 'string' || !isInsideAny(roots, p)) throw new Error('只能操作素材库内的文件')
   shell.showItemInFolder(p)
 }
 

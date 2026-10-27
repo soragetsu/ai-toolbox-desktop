@@ -1,5 +1,8 @@
 import { ipcMain, type BrowserWindow } from 'electron'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
+import { outputsOf } from './office-outputs'
+
+export { outputsOf }
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import {
   BuiltinPolicy, builtinToolsFor, DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, taskWorkspaceDir, ToolActivity,
@@ -244,19 +247,6 @@ export function registerOfficeIpc() {
   ipcMain.handle('office:assignStep', async (_e, req: { taskId: string; stepId: string; employeeId: string }) =>
     (await svc()).assignStep({ taskId: String(req?.taskId), stepId: String(req?.stepId), employeeId: String(req?.employeeId) }))
   ipcMain.handle('office:resumeTask', async (_e, taskId: string) => (await svc()).resumeTask(String(taskId)))
-}
-
-/** 从工具结果里认出素材文件：{ images: [...] } / { path } / { outputs: [...] } */
-export function outputsOf(output: unknown): { kind: 'image' | 'video' | 'audio' | 'file'; name: string; ref: string }[] {
-  const o = output as any
-  const paths: string[] = []
-  for (const v of [o?.images, o?.outputs, o?.videos]) if (Array.isArray(v)) paths.push(...v.map((x: any) => (typeof x === 'string' ? x : x?.path)).filter((x: any) => typeof x === 'string'))
-  if (typeof o?.path === 'string') paths.push(o.path)
-  return paths.slice(0, 20).map((ref) => {
-    const ext = /\.(\w+)$/.exec(ref)?.[1]?.toLowerCase() ?? ''
-    const kind = /^(png|jpe?g|webp|gif)$/.test(ext) ? 'image' : /^(mp4|mov|webm)$/.test(ext) ? 'video' : /^(mp3|wav|m4a|aac)$/.test(ext) ? 'audio' : 'file'
-    return { kind, name: basename(ref), ref }
-  })
 }
 
 /** 当前办公室引擎（调试 / 状态展示用） */

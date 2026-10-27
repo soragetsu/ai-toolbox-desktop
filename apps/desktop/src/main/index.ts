@@ -267,7 +267,7 @@ ipcMain.handle('settings:testCloud', async (_e, url?: string) => {
   }
 })
 ipcMain.handle('assets:list', (_e, opts?: { kind?: 'image' | 'video'; limit?: number }) => listAssets(dataDir, opts))
-ipcMain.handle('assets:reveal', (_e, p: string) => revealAsset(dataDir, p))
+ipcMain.handle('assets:reveal', (_e, p: string) => revealAsset([dataDir, assetReadRoot()], p))
 ipcMain.handle('assets:copy', (_e, p: string) => copyAsset(dataDir, p))
 /** 专家团：内置专家 + settings['assistant.experts'] 里的自建角色；自建头像只认素材目录内的文件 */
 const avatarOk = (p: string) => Boolean(dataDir) && isInside(dataDir, p)
@@ -315,6 +315,9 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts
   await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), { ...opts, ...(roster.length ? { roster } : {}) })
 })
 
+// 只读预览额外放开 agent 产物目录（与 dsh 的 workspace 同一处）；写操作不在此列
+const assetReadRoot = () => join(app.getPath('userData'), 'workspaces')
+
 app.whenReady().then(async () => {
   dataDir = join(app.getPath('userData'), 'data')
   mkdirSync(dataDir, { recursive: true })
@@ -322,7 +325,7 @@ app.whenReady().then(async () => {
   initCreativeShell(userSettings)
   initCreativeCustomLayer(userSettings)
   initCreativeFullAccess(userSettings)
-  handleAssetProtocol(dataDir)
+  handleAssetProtocol({ dataDir, extraReadRoots: [assetReadRoot()] })
   registerMediaHandlers()
   createWindow()
   registerDouyinBrowser(win)
