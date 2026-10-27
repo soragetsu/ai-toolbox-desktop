@@ -45,6 +45,7 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **P0-4** `槽位 s1 字数 47，要求 0–0` | 缺 `chars` 时单独报「请先补 chars: [最少, 最多]」，与「格式写错」分开 | `plugins/clone/src/template.ts` |
 | **P1-13** 办公室固定会话跨任务累积历史 | 改用 `office-<employeeId>@<taskId>`；同任务继续 / 重试 / 续拆复用，新任务隔离；工具权限按基础员工会话匹配，无需逐任务重启 dsh | `packages/office/src/employees.ts`、`task-service.ts`、`packages/agent/src/dsh-adapter.ts`、`dsh/bridge.ts` |
 | **P2-11** 读图在正文前撞输出长度上限直接失败 | 按图量计算输出预算；长度错误放大思考余量后真实重试一次并记 warning，两次都撞才失败；配额 / 429 / 非长度错误不重试 | `plugins/clone/src/read.ts` 的 `readBudget()`、`Reader.ask()` 与 R1 失败文案；`plugins/clone/test/clone.test.ts` |
+| **模板硬闸门** `clone.build` 没有模板就拒绝，读片 0 事件时智能体无法直接排动效 | `template` 改为可选；无模板时从 `script.json` 构造槽位骨架，直接 `events` 与模板事件共用 `validateTemplate` / `resolveTemplate`；有模板时追加事件并检查重复 id；构建记录新增 `eventsOrigin` | `plugins/clone/src/build.ts`、`guard.ts`、`index.ts`；回归 `plugins/clone/test/build-freeform.test.ts` |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
 

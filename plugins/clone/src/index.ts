@@ -140,6 +140,7 @@ export default definePlugin({
         properties: {
           project: { type: 'string' }, template: { type: 'object', description: 'clone.template 返回的 template.json 路径（推荐）或对象；不传则用 taskId 目录的 template.json' },
           taskId: { type: 'string', description: 'clone.template 用的 taskId：找模板与参考片原文' },
+          events: { type: 'array', items: {}, description: '直接给动效事件（与模板 events 同形）。优先级：template 优先，events 追加在模板事件后且 id 不能重复；没有 template 时用 taskId 模板；两者都没有时从 script 槽位构造最小骨架并只使用 events' },
           script: { type: 'object', description: 'clone.script 返回的 script.json 路径（推荐）或对象' },
           userScript: { type: 'boolean', description: '只有老板明确给了自己的口播原文时传 true' },
           voice: { type: 'object', description: 'voice.json 路径或对象' }, assets: { type: 'object', description: 'assets.json 路径或对象' },

@@ -6,7 +6,7 @@ import { resolveFont } from '@toolbox/plugin-analyze'
 import { buildMixCommand, ffprobeFrom, probeMedia, resolveClip, runFfmpeg, type ClipInput, type FitMode } from '@toolbox/plugin-editor'
 import { quoteCalls, type PluginContext } from '@toolbox/plugin-sdk'
 import type { AssetGraph } from './assets'
-import { loadScriptInput, loadTemplateInput, PreflightError, type ScriptOrigin, type TemplateOrigin } from './guard'
+import { loadScriptInput, loadTemplateInput, PreflightError, templateFromScriptEvents, type EventsOrigin, type ScriptOrigin, type TemplateOrigin } from './guard'
 import { resolveTemplate, type ResolvedTimeline, type TargetScript } from './resolve'
 import type { VoiceDocument } from './voice'
 import type { LoadedCustom } from '@toolbox/plugin-render-kit'
@@ -36,6 +36,8 @@ export interface BuildInput {
   template?: unknown
   /** clone.template 用的 taskId（找模板与参考片原文） */
   taskId?: string
+  /** 直接排动效：template 优先并追加 events；其次用 taskId 模板；两者都没有时从 script 推导槽位骨架 */
+  events?: unknown[]
   /** clone.script 的 script.json 路径（推荐）或对象 */
   script: unknown
   /** 老板明确给了自己的口播原文：不要求来自 clone.script */
@@ -78,7 +80,7 @@ export interface BuildRecord {
   outcome: 'running' | 'complete' | 'failed' | 'cancelled'
   createdAt: string
   updatedAt: string
-  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[]; background?: string; templateOrigin?: TemplateOrigin; scriptOrigin?: ScriptOrigin }
+  inputs: { template: string; script: string; voice: string; assets?: string; base?: string; clips?: (string | ClipInput)[]; background?: string; templateOrigin?: TemplateOrigin; eventsOrigin: EventsOrigin; scriptOrigin?: ScriptOrigin }
   /** audio = 配音音频的副本（之后重跑 clone.voice 也不会改到这次构建用的声音） */
   snapshots: { template: string; script: string; voice: string; assets?: string; audio?: string; custom?: Record<string, { dir: string; path: string; hash: string }> }
   assets: { id: string; hash: string; path: string; cached: boolean }[]
@@ -249,9 +251,18 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   if (i.layer !== undefined && (!i.layer || typeof i.layer !== 'object' || Array.isArray(i.layer))) throw new PreflightError('layer 要是对象（captions / params / defaults / progressBar / extra / custom）')
   if (i.layer?.custom !== undefined && !Array.isArray(i.layer.custom)) throw new PreflightError('layer.custom 要是数组：[{ dir: "motion/xxx", at: "e5" }]')
   const layerOpt = i.layer ? (JSON.parse(JSON.stringify(i.layer)) as BuildLayerOptions) : undefined
-  // 输入关口放在建构建目录之前：模板 / 文案不合格不占用 buildId
-  const loaded = await loadTemplateInput(i, ctx)
-  const scriptIn = await loadScriptInput(i, loaded.template, ctx)
+  // 输入关口放在建构建目录之前：模板 / 文案 / 直接事件不合格不占用 buildId
+  const { loaded, scriptIn } = await (async () => {
+    const noTemplate = (i.template === undefined || i.template === null || i.template === '') && !safeId(i.taskId)
+    if (noTemplate) {
+      if (i.events !== undefined && !Array.isArray(i.events)) throw new PreflightError('events 要是数组，每项是与模板事件同形的动效事件')
+      if (!i.events?.length) throw new PreflightError('这个任务没有可用模板，也没有给 events：复刻片至少要有动效事件才能出片。两条路：① 用 clone.read（depth: "full"、force: true）重新读片后跑 clone.template；② 直接按结构卡把动效写成 events 传进来（每项需要 at 锚点，例如 {"cue":"s1","word":null,"edge":"start","offsetMs":0}）')
+      const scriptIn = await loadScriptInput(i, undefined, ctx)
+      return { loaded: templateFromScriptEvents(scriptIn.script, i.events), scriptIn }
+    }
+    const loaded = await loadTemplateInput(i, ctx)
+    return { loaded, scriptIn: await loadScriptInput(i, loaded.template, ctx) }
+  })()
   const id = i.buildId ? safeId(i.buildId) : `${new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '').replace('T', '-')}-${randomUUID().slice(0, 8)}`
   if (!id) throw new Error('buildId 含非法字符')
   const dir = join(ctx.dataDir, 'clone', project, 'builds', id)
@@ -273,7 +284,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
     schemaVersion: 1, kind: 'clone.build', id, project, outcome: 'running', createdAt: now(), updatedAt: now(),
     inputs: {
       template: loaded.path ?? '(inline)', script: scriptIn.path ?? '(inline)', voice: voicePath,
-      templateOrigin: loaded.origin, scriptOrigin: scriptIn.origin,
+      templateOrigin: loaded.origin, eventsOrigin: loaded.eventsOrigin, scriptOrigin: scriptIn.origin,
       ...(i.assets ? { assets: inputPath(i.assets) } : {}), ...(i.base ? { base: i.base } : {}), ...(i.clips ? { clips: i.clips } : {}),
       ...(background ? { background } : {}), ...(layerOpt ? { layer: layerOpt } : {}),
     },
