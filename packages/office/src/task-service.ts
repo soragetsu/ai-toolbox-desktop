@@ -140,6 +140,11 @@ export class TaskService {
   private toolBrakes = new Map<string, ToolFailure>()
   /** 付费 / 需审批工具失败的步骤：立即结束会话，不重试 */
   private paidStops = new Map<string, ToolFailure>()
+  /**
+   * 有 dsh 内置能力（读写文件 / 命令）的员工：会话上下文（审批归属、任务工作区 cwd）按会话只有一份，
+   * 同一员工的步骤必须排队，不能两个任务同时用同一个会话（否则审批卡挂错任务、送审的是别的任务的脚本）
+   */
+  private sessionLocks = new Map<string, Promise<void>>()
   private seq = 0
   private nowFn: () => number
   private newIdFn?: (prefix: string) => string
@@ -750,6 +755,40 @@ export class TaskService {
 
   private async runStep(t: Task, s: Step, run: Run): Promise<boolean> {
     const emp = this.employee(s.expert)
+    if (!emp.capabilities?.length) return this.runStepNow(t, s, run, emp)
+    const release = await this.lockSession(emp, t, run)
+    if (!release) return false
+    try {
+      return await this.runStepNow(t, s, run, emp)
+    } finally {
+      release()
+    }
+  }
+
+  /** 等同一会话上一个步骤结束；任务在排队时被取消返回 undefined */
+  private async lockSession(emp: Employee, t: Task, run: Run): Promise<(() => void) | undefined> {
+    const sid = emp.sessionId
+    const prev = this.sessionLocks.get(sid) ?? Promise.resolve()
+    let release!: () => void
+    const mine = new Promise<void>((r) => { release = r })
+    const tail = prev.then(() => mine)
+    this.sessionLocks.set(sid, tail)
+    const done = () => {
+      release()
+      void tail.then(() => { if (this.sessionLocks.get(sid) === tail) this.sessionLocks.delete(sid) })
+    }
+    const busy = this.ctx.get(sid)
+    if (busy && busy.taskId !== t.id) this.emit({ type: 'say', at: this.now(), taskId: t.id, from: emp.id, text: `${emp.name}手上还有别的任务在做，做完那一步马上接这里（同一位员工的文件 / 命令操作不并行，避免审批挂错任务）。` })
+    if (run.abort.signal.aborted) { done(); return undefined }
+    let onAbort: (() => void) | undefined
+    const aborted = new Promise<'aborted'>((r) => { onAbort = () => r('aborted'); run.abort.signal.addEventListener('abort', onAbort, { once: true }) })
+    const r = await Promise.race([prev.then(() => 'ok' as const), aborted])
+    run.abort.signal.removeEventListener('abort', onAbort!)
+    if (r === 'aborted' || run.canceled) { done(); return undefined }
+    return done
+  }
+
+  private async runStepNow(t: Task, s: Step, run: Run, emp: Employee): Promise<boolean> {
     this.ctx.set(emp.sessionId, { taskId: t.id, stepId: s.id, employeeId: emp.id })
     run.sessions.add(emp.sessionId)
     for (const n of s.needs) {

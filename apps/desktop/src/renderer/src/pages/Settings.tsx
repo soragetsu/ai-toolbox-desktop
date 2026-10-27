@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2, Download, Wand2, UserRound, Palette, BrainCircuit, AudioLines, Users, SlidersHorizontal, Info, LogOut, RefreshCw, type LucideIcon } from 'lucide-react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Download, Wand2, UserRound, Palette, BrainCircuit, AudioLines, Users, SlidersHorizontal, Info, LogOut, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, ChoiceCard, Chip, Disclosure, Notice, StatusDot, Switch, TestLine, inputCls } from '../components/ui'
 import { THEMES, useAppearance, type ThemeSetting } from '../lib/appearance'
@@ -14,6 +14,7 @@ import { EmptyState } from '../components/ui/EmptyState'
 import { BrandMark } from '../components/BrandMark'
 import { SettingRow, SettingsGroup, SettingsSection } from '../components/settings/layout'
 import { BRAND } from '../../../shared/brand'
+import { ShellSettingsSection } from '../components/settings/ShellSettings'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -24,7 +25,7 @@ const COMFY_MODES = [
 ]
 
 /** 左侧分区导航（UI-REVAMP-PLAN §4.5）。路由 #/settings?s=<id>；旧链接 ?section=grsai / speech 仍可用 */
-type SectionId = 'account' | 'appearance' | 'model' | 'media' | 'speech' | 'team' | 'advanced' | 'about'
+type SectionId = 'account' | 'appearance' | 'model' | 'media' | 'speech' | 'team' | 'advanced' | 'about' | 'shell'
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: 'account', label: '账号与积分', icon: UserRound },
   { id: 'appearance', label: '外观', icon: Palette },
@@ -33,6 +34,7 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: 'speech', label: '语音', icon: AudioLines },
   { id: 'team', label: '团队与办公室', icon: Users },
   { id: 'advanced', label: '高级', icon: SlidersHorizontal },
+  { id: 'shell', label: '命令行能力', icon: Terminal },
   { id: 'about', label: '关于', icon: Info },
 ]
 const LEGACY: Record<string, SectionId> = { grsai: 'media', speech: 'speech', model: 'model', appearance: 'appearance' }
@@ -197,6 +199,7 @@ export function SettingsPage() {
         </SettingsSection>
       )
       case 'about': return <AboutSection />
+      case 'shell': return <ShellSettingsSection />
     }
   }
 

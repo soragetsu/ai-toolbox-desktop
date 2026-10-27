@@ -1,4 +1,4 @@
-import { pendingApprovals, type InboxItem, type OfficeState, type OutputRef, type Task } from '@toolbox/office'
+import { pendingApprovals, type InboxItem, type OfficeState, type OutputRef, type ShellPrompt, type Task } from '@toolbox/office'
 import type { Item } from './types'
 
 export type ExecutionApproval = Extract<InboxItem, { type: 'approval' }>
@@ -10,6 +10,8 @@ export interface ChatExecution {
   completedSteps: number
   /** 报价 / 步骤预估合计；没有真实预估（P1 积分恒为 0）时为 null，界面写「暂不计」 */
   estimatedCredits: number | null
+  /** 「需要开启命令行能力」提示卡（每个任务最多一张） */
+  shellPrompt?: ShellPrompt
 }
 
 /**
@@ -27,6 +29,7 @@ export function selectChatExecution(state: OfficeState, taskId?: string | null):
     outputs,
     completedSteps: task.steps.filter((step) => step.status === 'done' || step.status === 'skipped').length,
     estimatedCredits: estimate > 0 ? estimate : null,
+    ...(state.shellPrompts?.[task.id] ? { shellPrompt: state.shellPrompts[task.id] } : {}),
   }
 }
 

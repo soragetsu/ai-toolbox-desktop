@@ -114,6 +114,7 @@ export function sanitizePatch(patch: Record<string, unknown>, current: UserSetti
   if (typeof patch.theme === 'string') out.theme = normalizeTheme(patch.theme)
   if (typeof patch.reduceTransparency === 'boolean') out.reduceTransparency = patch.reduceTransparency
   if (typeof patch.nativeGlass === 'boolean') out.nativeGlass = patch.nativeGlass
+  // 命令行能力总开关 creative.shell 故意不在这里：只能经 creative:setShell（主窗口专用 IPC）修改，见 creative-shell.ts
   const cv = patch['clone.vision'] as { dailyLimit?: unknown } | undefined
   if (cv && typeof cv === 'object' && Number.isFinite(Number(cv.dailyLimit))) out['clone.vision'] = { dailyLimit: Math.max(0, Math.min(1000, Math.floor(Number(cv.dailyLimit)))) }
   return out

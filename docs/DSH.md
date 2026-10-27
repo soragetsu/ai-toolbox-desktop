@@ -35,7 +35,7 @@ Electron 主进程（AgentCore）
 
 叠加在官方 `sdk-minimal` profile 之上：
 
-1. 默认禁用 `persistent-bash` / `persistent-pwsh` / `tool-fs` / `tool-working-directory`（`sdk-minimal` 的 sandbox 是 `danger-full-access`，营销工具不需要让模型操作 shell 和文件；`DshOptions.builtinTools = true` 可保留）。
+1. 内置工具**按会话**开放（`DshOptions.sessionBuiltins`，取代原来的全局 `builtinTools`）：常驻 shell `persistent-bash` / `persistent-pwsh` 永远禁用（需要时换一次性 `dsh-tool-pwsh` / `dsh-tool-bash`），没有会话需要时禁用 `tool-fs`；`tool-working-directory` 永远禁用；开了读写时把 `filesystem` 换成 `dsh-fs-sandbox`、`sandbox-policy` 改成 `workspace-write`。详见文末「D0 实测结论」。
 2. 插入 `toolbox-llm`：`@deepseek-ai/dsh-llm-pi-ai`，provider `toolbox`，`api: openai-completions`，`models: [{ id: deepseek-chat, contextWindow, maxTokens, reasoningEfforts: false }]`，重试 2 次。
 3. 插入 `toolbox-bridge`：本地插件（绝对路径），config 里是工具列表（名字中的 `.` 换成 `__`，与 DirectAdapter 一致，例如 `image.generate` → `image__generate`）、桥地址、工具超时（默认 30 分钟）。
 4. 人设通过 `DSH_SYSTEM_PROMPT` 环境变量注入（`sdk-minimal` 的 `system-prompt` 行读取它）。
@@ -263,3 +263,77 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 - 没有 DeepSeek Key，未用真实 Search API / 真实模型跑过；本节所有 dsh 行为均基于本地假模型。
 - 组件产物未上传 CDN、未接 CI（Windows 产物必须在 Windows runner 上打）；mac 产物未做、未真机验证。
 - 进程内 `agent.cancel()` 做员工级取消、用 Electron 内置 Node 跑 dsh，均未实测。
+
+## D0 实测结论（2026-10-27，创作类员工启用 dsh 内置工具）
+
+> 分支 `feat/dsh-creative-tools`。dsh 0.2.1-rc.3 由 `pnpm install`（`packages/agent` 依赖，锁文件里的版本）装好后读源码 + 本机实测（Windows 11 x64，Node 22.23）。
+> 复现：`pnpm --filter @toolbox/agent dsh:probe:sandbox`（沙箱 / 工具名 / skill 探针，输出 JSON）、`pnpm --filter @toolbox/agent test:dsh:builtins`（按员工开放的端到端冒烟）。两者都用本地假模型，不需要 Key。
+> 用户已拍板：创作员工用 dsh 自带的 fs / shell，不自建 workspace 工具集；创作员工**给 shell**；创作员工都能写文件，自建员工可以勾选。范围只含创作类（复刻 / 导演 / 剪辑 / 生图 / 生视频 / 动效），不含获客、计费。
+
+### 设计稿里「未核」的问题
+
+| 问题 | 实测结论 |
+| --- | --- |
+| 内置工具名 | `sdk-minimal` + `tool-fs` 全开（`read/readImage/write/edit: true`）后，模型看到的内置工具是 `read`、`write`、`edit`、`read_image`、`pwsh`（Windows；其他平台是 `bash`）、`working_directory`；插入 skill 插件后多一个 `skill`。`sdk-minimal` 默认 `tool-fs` 只开 `read_image` |
+| `sdk-minimal` 的文件沙箱 | **默认没有围栏**：`filesystem` 行是 `dsh-fs-local`（不检查任何路径），`sandbox-policy` 是 `danger-full-access`。要围栏必须禁用 `filesystem` 行、另插 `@deepseek-ai/dsh-fs-sandbox`（patch 不能改已有行的 `name`，同名改名会被跳过），再把 `sandbox-policy` 的 config 改成 `{ mode: 'workspace-write', workspaceRoot }` |
+| workspace-write 的 fs 写 | 实测：工作区内写 / 编辑成功；工作区外写返回 `[sandbox: file access denied under workspace-write mode]`；**系统临时目录也能写**（`writableRoots` = 工作区根 + `/tmp` + `os.tmpdir()`）；带 `sandbox_permissions` 申请提权时报 `requires approval, but no approval service is composed`（没有 approval 服务就失败关闭） |
+| workspace-write 的 fs 读 | **不受限**：`read` 读到了工作区外的文件内容（`dsh-fs-sandbox` 只围写，源码注释写明 reads pass through） |
+| 按会话的工作区根 | 沙箱根 = 会话创建时的 `header.cwd`，而 SDK 会话的 cwd 统一取 `initialize` 的 `cwd`（进程级）；`session/working-directory/set` 只改「当前目录」（相对路径、shell 起始目录），**不改沙箱根**。所以没法按任务换沙箱根，只能「沙箱根 = 所有任务的上级目录 + 宿主自己按任务拦」 |
+| Windows shell 沙箱（pwsh） | 走 `dsh-sandbox-windows-acl`（受限令牌 + 能力 SID 写白名单 + Low 完整性标签）。实测：工作区内写成功；工作区外写 `PermissionDenied`；**工作区外读成功**（读到 secret 内容）；**能联网**（`Invoke-WebRequest` 打到了本机 HTTP 服务）；`TEMP` 被换成每会话私有的 `%TEMP%\dsh-xxxx` |
+| Windows ACL 沙箱的前提 | 工作区目录必须让当前用户有**完全控制**（要改 DACL 和写 SACL 完整性标签，需要 WRITE_OWNER）。放在 `C:\cc\...` 这种只给 Authenticated Users「修改」权限的目录时，每条命令都失败：`SetNamedSecurityInfoW failed (Win32 5): grantWrite(...)`（失败关闭，不会无沙箱执行）。放在 `%APPDATA%` / 用户目录下正常——`<userData>/workspaces` 满足 |
+| `TEMP` 能不能指到工作区里 | **不能**：`sandbox-local` 会 `assertTempRootOutsideWorkspace(workspaceRoot, tmpdir())`，临时目录在工作区里时拒绝。设计稿 §2.4 的「TEMP 指向 `<workspace>/.tmp`」作废 |
+| 环境变量 / HOME | 只传系统变量白名单（`DSH_ENV_ALLOW`，无任何 Key / Token / 代理 / `ELECTRON_*` / `NODE_OPTIONS`）时 dsh、pwsh 都正常启动；**没有把 HOME / USERPROFILE 改到工作区**（pwsh 与 dsh home-paths 依赖真实用户目录，且收益不大：读本来就不受限）。另实测 pwsh 子进程看不到 dsh 进程环境里的自定义变量（受限令牌用的是用户默认环境块），但 dsh 进程本身和插件能看到，所以白名单仍然必要 |
+| 原生 skill 机制 | 有，格式与 Claude 风格一致：`<root>/<名字>/SKILL.md`（或扁平 `<名字>.md`），YAML frontmatter 必须有 `name`、`description`（可选 `disable-model-invocation` / `user-invocable`）。根目录依次为 `<项目>/.dsh/skills`、`<项目>/.agents/skills`、`customSkillDirs`、`$DSH_HOME/skills`、`~/.agents/skills`（`includeDefaultRoots: true` 时；会读到用户自己的 skill，嵌入时应设 `false`）。`sdk-minimal` **不带** skill；要用就插 `@deepseek-ai/dsh-skill` + `@deepseek-ai/dsh-skill-filesystem`（`{ includeDefaultRoots: false, customSkillDirs: [...], watch: false }`）+ `@deepseek-ai/dsh-tool-skill`。实测：会话里出现 `<available_skills>` 目录，`skill({ name })` 返回 `<skill_content>` 正文。本分支**没有**接入（只记录格式，留给模板 / 工作流经验那一步） |
+| `pwsh` 工具的错误语义 | 命令失败（如 `PermissionDenied`）时 `tool/result` 的 `isError` 仍是 `false`，错误只在输出文本里 |
+
+### 本分支的做法（`feat/dsh-creative-tools`）
+
+- **按员工 / 能力开放，不再是全局开关**：`Employee.capabilities?: ('writeFiles' | 'shell')[]`。内置员工里导演、文案、画师、剪辑师默认两项都有；经理、获客、客服没有。自建员工默认没有，老板在成员编辑器「高级能力」里勾选（带风险说明），`sanitizeEmployee` 只认这两个值。`writeFiles` → `read / write / edit / read_image`，`shell` → `pwsh / bash`（`builtin-policy.ts` 的 `DSH_BUILTIN_TOOLS`）。主进程把它算成 `sessionBuiltins` 传给 `DshAdapter`；改员工后 `updateSessions()`，dsh 在没有进行中的回合时带新 patch 重启（重启后第一次 prompt 自动补人设）。因此去掉了「有自建员工就不走 dsh」的限制。
+- **`buildPatch`**：没有会话需要时 `tool-fs` 整行禁用；sdk-minimal 自带的常驻 shell（`persistent-pwsh` / `persistent-bash`，函数 / 别名 / 变量 / `Start-Job` 会跨命令、跨任务留存）**永远禁用**，需要 shell 时改插一次性的 `dsh-pwsh-sandbox`（非 Windows：`dsh-bash-sandbox`）+ `dsh-shell-env` + `dsh-tool-pwsh`（`dsh-tool-bash`），配置 `enableRunInBackground: false`、`promoteOnTimeout: false`：每条命令一个新 pwsh 进程，不开后台任务，超时直接结束（模型看到的工具名仍是 `pwsh` / `bash`，需要 `description` 参数；冒烟实测上一条定义的函数 / 别名 / 全局变量 / `Start-Job` 下一条都看不到）；`tool-working-directory` 永远禁用；开了读写时换 `dsh-fs-sandbox` + `workspace-write`，根是 `<userData>/workspaces`（dsh 的 `initialize` cwd，不再是 `dataDir`）。
+- **修 E2（员工白名单滤掉内置工具名）与反向泄漏**：`toolbox-bridge` 插件对**每个**会话 restrict：桥接工具按员工子集（非办公室会话 = 全部桥接工具），内置工具只给 `builtin.allow[sid]` 里的会话；restrict 失败退回「只给桥接工具」。AI 助手 / 专家团会话现在一个内置工具都拿不到（冒烟实测）。
+- **pre-execute 兜底 + 本地桥 `/tools/precheck`**：桥接工具以外的任何调用都先问宿主 `BuiltinPolicy`，宿主不可达 / 出错一律拒绝：会话没授予 → 拒绝；带 `sandbox_permissions` → 拒绝；读 / 写 / 编辑 / 读图的路径必须在**本任务工作区** `<userData>/workspaces/<taskId>`（相对路径按工作区解析；realpath 解开软链接 / junction / 8.3；拒绝 UNC、`\\?\`、备用数据流、设备名）——这一层把「读不受限」和「沙箱根是所有任务的上级」都收紧到单个任务；shell 每条命令都经同一个 `ApprovalGate` 请老板审批（审批卡工具名 `dsh.shell`「执行命令」，归类为对外发送，因为能联网）。另外工作区或工作区根是 junction / 软链接、或真实路径≠字面路径时一律拒绝。
+- **命令审批（对抗评审后收口）**：审批单的 `shell` 字段带**完整命令**、执行目录，以及本任务里员工用 `write` / `edit` 写过的脚本类文件（`.ps1` / `.bat` / `.cmd` / `.sh` / `.js` / `.py` …）或文件名出现在命令里的文件的**当前全文**；办公室审批浮层和对话合并审批卡都原样全文铺开（等宽、带行号、标出「共 N 行 · M 字符」，不放进固定高度的滚动框、不截断、不放悬停提示）。命令超过 4000 字符或 40 行、相关脚本单个超过 2 万字符 / 400 行或合计超过 6 万字符、超过 2 个连续空行、行尾空白超过 4 个、一行里连续空白超过 40 格、含不可见 / 换行类字符（C0 / C1 控制符含垂直制表 / 换页 / U+0085、单独的 CR、U+2028 / U+2029、NBSP / 全角空格等特殊空格、零宽、双向控制、变体选择符、标签字符、U+FFFD）、`workdir` 越界时**直接拒绝、不送审**（`builtin-policy.ts` 的 `layoutProblem`）。
+- **命令规则：失败即拒绝**（`src/dsh/shell-rules.ts`，保守的词法检查，宁可误拒；拒绝原因都告诉模型「先用 write 写成脚本再执行」之类的下一步）：`-EncodedCommand` / `-enc` / `-ec` / pwsh 的 `-e`、`FromBase64String`、`certutil`；`Invoke-Expression` / `iex` / `Invoke-Command` / `[scriptblock]::Create` / `.Invoke(` / `$ExecutionContext` / `Set-Alias` / `Add-Type -Path` / bash `eval`（先去掉反引号和引号再查，防 ``i`ex`` 拆写；pwsh 的弯引号 / 长短破折号按 PowerShell 的规则归一）；`Start-Process` / `start` / `Start-Job` / 结尾或中间的单个 `&` / `Invoke-Item` / `-AsJob` / 计划任务 / WMI / COM / `nohup` 等另起进程；`cmd` / `mshta` / `wscript` / `rundll32` 等外部执行器。执行脚本（`& <路径>`、点源 `.` / `source`、`.\x.ps1`、`pwsh -File`、解释器 + 文件、`Import-Module <路径>`）的目标必须是写死的路径、指向**本任务用 write / edit 写过、在本任务工作区里、现在存在**的文件；变量 / 括号表达式 / 通配符目标、管道或 `<` 喂给解释器、`-c` / `-Command` 内联代码含变量或子表达式一律拒绝；命令里出现的其它脚本 / 可执行文件名（下载来的、别的任务的、绝对路径）也拒绝。执行脚本的命令只能单独一条（不能和下载 / 改写文件的语句写在一起，防止「先换脚本再执行」）。被执行的 `.ps1` / `.sh` 脚本内容也过同一套规则，且脚本里不许再执行别的脚本或起解释器。
+- **脚本编码（E 项核实）**：`dsh-pwsh-local` 按「`%ProgramFiles%\PowerShell\7\pwsh.exe` → PATH 里的 `pwsh.exe` → `System32\WindowsPowerShell\v1.0\powershell.exe`」解析执行器，没装 PowerShell 7 的机器（本机就是）用的是 **Windows PowerShell 5.1**。5.1 按系统代码页解码无 BOM 的 `.ps1`：实测 CP950 下 `[int][char]'中'` 的无 BOM 脚本中文吞掉了后面的引号、解析失败，加 BOM 后输出 20013。因此宿主在执行前给含非 ASCII 字符、没有 BOM 的 `.ps1` / `.psm1` / `.psd1` 补 UTF-8 BOM（审批卡展示时去掉 BOM，内容与执行一致；冒烟实测通过）；`.bat` / `.cmd` 含非 ASCII 字符直接拒绝（cmd 按 OEM 代码页解码）。命令本身经 `-Command` 参数传入，是 Unicode，不受影响。另：5.1 默认执行策略（客户端 Restricted）不允许 `& .\x.ps1`，需要 `powershell -ExecutionPolicy Bypass -File x.ps1`（规则放行）。审批期间同一工作区禁止 `write` / `edit`；批准后重新读脚本，内容变了就拒绝执行。`dsh.shell` 审批一律 `batch: false`（`ApprovalGate.request()` 也强制），界面不出现「同类都批准 / 本任务都批准」，只能逐条批准。
+- **dsh 生命周期单飞**：`DshAdapter.acquire()` 把「检查是否要重启 → teardown + start → 占回合」串在一条 lifecycle 链上，员工变更后同时到达的多个 prompt 只重启一次，不会留下孤儿 dsh 进程 / 本地桥（`dsh-adapter-lifecycle.test.ts`）。
+- **按任务的 cwd**：`DshOfficeEngine` 对有能力的员工在每步前 `session/working-directory/set` 到任务工作区（同一目录不重复设），并在提示前加一段「任务工作区在哪、能做什么、不能越界」。
+- **同一员工跨任务排队**：会话上下文（审批归属、任务工作区 cwd）按会话只有一份，所以 `TaskService.runStep` 对有内置能力的员工按会话加锁：同一员工的步骤（不论属于哪个任务）一个做完才开始下一个，排队时在任务里说一句「手上还有别的任务」；排队中取消任务直接退出。没有内置能力的员工不受影响。测试 `dsh-builtins.test.ts`「同一员工同时接两个任务」证明两张命令审批卡各自带本任务的 cwd 和脚本（去掉锁时该测试失败）。
+- **环境变量白名单**：`dshChildEnv()` 只传 `DSH_ENV_ALLOW` 里的系统变量 + `DSH_HOME` / `DSH_SYSTEM_PROMPT` / `TOOLBOX_BRIDGE_KEY`。
+- 直连模式（DirectAdapter，默认）不变：没有这些内置工具。
+
+### 命令行能力默认关闭（用户拍板，2026-10-27）
+
+产品装在客户电脑上；Windows 上 dsh 的沙箱只限制写、不限制读和联网，而 AI 会读视频、网页搜索结果、上传文件这些不可信内容（提示注入是现实风险）。所以**命令行能力（pwsh / bash）对所有人默认关闭**；读写任务工作区（fs 工具，仍按任务围栏）和渲染等业务工具不受影响。
+
+- **总开关**：主进程设置 `settings['creative.shell']`，默认 `false`，只认严格的 `true`。值由 `apps/desktop/src/main/creative-shell.ts` 持有（启动时从 settings.json 读一次，不读插件能改的 `ctx.settings`）；`settings:set` 的 `sanitizePatch` 白名单里**没有**这个字段，只能经专用 IPC `creative:setShell` 修改，且只认主窗口主框架发来的调用（抖音窗口、动画层离屏窗口、iframe 都不行）。模型 / 工具调用 / `handoff_to` / 插件都拿不到改开关的入口：`@toolbox/office` 的 `ShellAccess` 只读 `global()`，没有任何 setter。
+- **员工的 `shell` 能力只在总开关开着（或本任务临时开启）时生效**：四位内置创作员工默认的 shell、自建员工勾选的 shell，在关闭时都被忽略。两处都失败即关闭：
+  1. `buildPatch({ shellEnabled })`：默认 `false`，不插一次性 pwsh / bash，并从各会话的 `builtin.allow` 里剔除 shell 名字——dsh 子进程里根本没有命令工具。`DshAdapter` 的 `shellEnabled` 默认 `false`，变化时 `updateSessions` 标记 dirty，dsh 在没有进行中的回合时带新 patch 重启（切换「在员工空闲时生效」）。
+  2. `/tools/precheck`（`BuiltinPolicy.shellSwitch`）：不给 / 抛错 / 返回怪值都当没开，拒绝 shell 并带原因码 `shell_disabled`，错误文本是「命令行能力未开启，请告诉用户：需要在设置里开启，或在弹窗里选择开启；不要尝试绕过。」，不送审。
+- **需要时提醒**：有 shell 能力的员工在关闭时每步提示里写明「命令行能力没开，确实需要就调用 `request_shell` 说明用途，不要绕过」；`request_shell`（宿主工具，只给有 shell 能力的员工会话）或 precheck 拦下命令时，宿主发 `shell.request` 事件，对话执行栏和办公室任务聚焦里出现「需要开启命令行能力」卡：用途 / 被拦下的命令 + 风险说明 + 「仅本任务开启」/「一直开启（可在设置关闭）」/「不开启」。**每个任务最多一张**（多次被拦不重复发）；选「不开启」后本任务不再发卡，模型拿到「老板已选择不开启」。按钮走专用 IPC `office:shellAccess`（同样只认主窗口）。
+- **仅本任务开启**：按 taskId 授予，任务结束（done / failed / canceled）即失效；只要有任务临时开启，patch 就带上命令工具（dsh 空闲时重启），是否放行由 precheck 按任务精确判断。dsh 不能在回合中途加载新工具，所以开启后要等**本步结束**、员工下一步（管家续拆或「继续」）才能用上命令；`request_shell` 会把这一点告诉模型。
+- **一直开启**：等同于在设置里打开总开关（主进程写 `creative.shell`），卡片全部收起。设置页「命令行能力」分区打开时要在确认框里再确认一次风险；关闭一键生效。
+- 开启后**不放宽任何东西**：每条命令仍走命令规则（`shell-rules.ts`）+ 版面检查 + `ApprovalGate` 逐条审批（全文展示、不可批量）。
+- 测试：`packages/office/test/shell-access.test.ts`（去重、按任务开启 / 失效、不开启、always 改不了总开关、`request_shell` 入参改不了开关、提示卡归约）、`packages/agent/test/shell-switch.test.ts`（默认 patch 不暴露、precheck 默认拒绝 + 原因码经 HTTP 带回、按任务开启后仍过规则与审批、任务结束失效）、`test:dsh:builtins` 新增的真机段（没开时 dsh 里没有命令工具、只发一张卡、仅本任务开启后重启带上、任务结束后 precheck 以 `shell_disabled` 拒绝）。
+
+### 残余风险（必须如实告知老板）
+
+1. **Windows 上 shell 只限制写，不限制读、不隔离网络**：批准一条命令 = 这条命令能读到用户能读的任何文件（浏览器资料、SSH 密钥、其他文档），并能把内容发到任何网址。现在命令行能力默认关闭，开启时设置页确认框 / 任务里的提示卡都会写明这一点；开启后唯一的防线是老板逐条审批（只能逐条批，审批卡显示完整命令和相关脚本全文）。成员编辑器的勾选说明里写了这一条，也写了还需要打开总开关。
+2. **shell 的写围栏是所有任务的上级目录**（已知限制，未修）：ACL 写授权给的是沙箱根 `<userData>/workspaces`，一条被批准的命令可以改别的任务的工作区，也可以写系统临时目录。fs 工具不受影响（宿主按任务拦，且拒绝 junction 化的工作区 / 根）。给其他任务目录加只读 ACL 没做（需要逐任务改 DACL，且与 dsh 自己的 ACL 授权互相影响，待真机验证后再定）。
+3. **fs 工具的 TOCTOU**：宿主 precheck 与 dsh 实际写盘之间若工作区内的目录被换成指向外面的 junction，理论上可能越界；dsh-fs-sandbox 自己也会在写前重新 canonicalize（但它的根是上级目录）。
+4. **审批等待的超时没有实测**：shell 审批挂在 `tools/pre-execute` 钩子里等待；dsh 对 pre-execute 是否有超时、老板很久不批会怎样，没有测。
+5. **只在 Windows 实测**：macOS（Seatbelt）/ Linux（bwrap / Landlock）的读与网络行为没有实测；按源码 Seatbelt / bwrap 也只围写。
+6. 任务工作区目前不自动清理（每个任务一个目录，留着方便老板找产出）。
+7. **命令规则是词法检查，不是完整解析器**：直接执行本任务没写过的脚本、`iex` / `-EncodedCommand` / `Start-Process` 等已改为直接拒绝，但解释器自己加载的、卡上看不到的代码仍可能执行：`python` 从工作区导入同名模块（cwd 在 `sys.path` 里）、`node` 解析 `node_modules`、`npm run` / `pip install` 跑包里的脚本、被执行的 `.py` / `.js` 里再起子进程（只有 `.ps1` / `.sh` 的内容会过规则）、反射等极端拆写。脚本内容在「批准之后、真正执行之前」的极短窗口里若被并行的 write 改掉，宿主拦不住（审批期间禁写、批准后复核内容、执行脚本的命令只能单独一条已收窄这个窗口）。
+9. **命令行能力开关的残余风险**：老板选了「一直开启」或「仅本任务开启」之后，上面 1、2、7、8 的风险照旧存在；开关只决定有没有命令工具，不让命令本身更安全。「仅本任务开启」期间 dsh 里所有勾了 shell 的员工会话都能看到命令工具（patch 是进程级的），放行按任务由 precheck 判断。总开关存在 settings.json 里：开着的时候，一条被批准的命令也能改这个文件（关着时没有命令工具，fs 工具写不到工作区外）。应用重启后「仅本任务开启」全部失效。
+8. **一次性 shell 不等于没有残留（D）**：`Start-Process` / `Start-Job` / 计划任务 / COM 等写法已在命令和被执行的脚本里直接拒绝，但被批准的命令仍可能经规则没覆盖的途径（解释器脚本里起子进程、注册表 / 用户目录改动等）留下独立进程或持久化改动，且「检查 → 执行」之间有 TOCTOU 窗口（Windows 沙箱只限制写到工作区根 + 临时目录，所以多数持久化手段会失败，但没有逐项实测）。
+
+### 测试结果（本分支）
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm -r --no-bail typecheck` / `pnpm build` | 通过 |
+| `pnpm --filter @toolbox/agent test` | 92 / 92 通过（命令行能力默认关闭后新增 `shell-switch.test.ts`；`dsh-builtins.test.ts` 测的是开启后的规则与审批，显式传 `shellSwitch` / `shellEnabled`）。此前 87 / 87 通过（PowerShell 下；含 `dsh-adapter-lifecycle.test.ts`、命令审批版面 / 规则逐条用例、中文脚本补 BOM、同一员工并发两任务的审批卡归属）。`dsh-install.test.ts` 在 Git Bash 下会失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下通过 |
+| `pnpm --filter @toolbox/office test` | 65 / 65 通过（含 `dsh.shell` 不可批量 / 完整命令用例、`shell-access.test.ts`） |
+| `pnpm test:dsh` | 通过 |
+| `pnpm --filter @toolbox/agent test:dsh:builtins` | 23 / 23 通过（新增命令行能力默认关闭 / 仅本任务开启 / 任务结束失效 6 项），含一次性 shell 状态不泄漏、后台进程 / iex 直接拒绝不送审、含中文的 `.ps1` 在 Windows PowerShell 5.1 下按 UTF-8 执行（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
+| `pnpm --filter @toolbox/agent dsh:probe:sandbox` | 结论见上表 |

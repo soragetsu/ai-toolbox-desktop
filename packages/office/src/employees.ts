@@ -3,7 +3,7 @@
  * id、配色、配饰按 OFFICE-DEMO-BRIEF §5.3；能对上专家团（packages/agent experts.ts）的员工复用专家的偏好提示词，
  * 由宿主把 BUILTIN_EXPERTS / mergeExperts() 的结果传进 buildEmployees()（本包不依赖 @toolbox/agent）。
  */
-import type { Employee, EmployeeProp } from './types'
+import type { Employee, EmployeeCapability, EmployeeProp } from './types'
 
 export const MANAGER_ID = 'butler'
 export const SESSION_PREFIX = 'office-'
@@ -18,6 +18,23 @@ export interface ExpertLike {
 
 type Def = Omit<Employee, 'sessionId' | 'persona'> & { duty: string }
 
+/** 全部 dsh 内置能力（成员编辑器的勾选项按这个顺序） */
+export const EMPLOYEE_CAPABILITIES: EmployeeCapability[] = ['writeFiles', 'shell']
+/** 创作类内置员工（导演 / 文案 / 画师 / 剪辑师）默认都有；经理、获客、客服永远没有 */
+const CREATIVE_CAPABILITIES: EmployeeCapability[] = ['writeFiles', 'shell']
+
+/** 只保留认识的能力，去重并按 EMPLOYEE_CAPABILITIES 排序；接受数组或 { writeFiles: true } 形式 */
+export function sanitizeCapabilities(v: unknown): EmployeeCapability[] {
+  const picked = Array.isArray(v)
+    ? new Set(v.filter((x): x is string => typeof x === 'string'))
+    : v && typeof v === 'object'
+      ? new Set(Object.entries(v as Record<string, unknown>).filter(([, on]) => on === true).map(([k]) => k))
+      : new Set<string>()
+  return EMPLOYEE_CAPABILITIES.filter((c) => picked.has(c))
+}
+
+export const hasCapability = (e: Pick<Employee, 'capabilities'>, c: EmployeeCapability) => !!e.capabilities?.includes(c)
+
 /**
  * tools 用插件里的真实工具名；douyin.draftUpload 是规划中的工具，
  * 宿主 restrict 前会过滤成已注册的工具，没注册就自然不可用。
@@ -29,7 +46,7 @@ const DEFS: Def[] = [
     duty: '你是办公室经理。老板下达任务后，你把它拆成步骤、派给合适的同事，最后汇总简报。你自己不调用业务工具。',
   },
   {
-    id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false,
+    id: 'director', name: '爆款导演', role: '拆片 · 结构卡', color: '#e0708f', prop: 'megaphone', icon: 'film', desk: 1, pro: false, capabilities: [...CREATIVE_CAPABILITIES],
     tools: ['web.search', 'web.fetch', 'analyze.video', 'analyze.fetchRef', 'analyze.tiles', 'analyze.frames', 'analyze.cut', 'clone.read', 'clone.template'],
     duty: [
       '你负责找参考爆款、拆片，产出结构卡（钩子、节奏、段落、引导）。引用的数据要写出处。',
@@ -43,17 +60,17 @@ const DEFS: Def[] = [
     ].join('\n'),
   },
   {
-    id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false,
+    id: 'writer', name: '文案', role: '口播 · 标题', color: '#4fb894', prop: 'glasses', icon: 'pencil', desk: 2, pro: false, capabilities: [...CREATIVE_CAPABILITIES],
     tools: ['editor.copywrite', 'clone.script'],
     duty: '你负责口播文案和标题：句子短、开头有钩子，按要求给出几版。复刻时用 clone.script 按模板逐槽改写，保留钩子与语义标记，只写老板提供的产品事实。',
   },
   {
-    id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false,
+    id: 'painter', name: '画师', role: '封面 · 海报', expertId: 'ya', color: '#e3bd52', prop: 'beret', icon: 'brush', desk: 3, pro: false, capabilities: [...CREATIVE_CAPABILITIES],
     tools: ['image.generate', 'image.models', 'image.templates', 'image.applyTemplate', 'video.generate', 'video.models', 'clone.assets'],
     duty: '你负责封面、海报和生视频。复刻素材用 clone.assets：先定主图，再派生 A-roll / B-roll；不要手写生成链或重复生成同哈希素材。',
   },
   {
-    id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false,
+    id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false, capabilities: [...CREATIVE_CAPABILITIES],
     tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build'],
     duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。clone.voice / clone.build 的 template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path，不要内联手写模板或文案；只有老板自己给了口播原文时才传 userScript: true。',
   },
@@ -82,6 +99,7 @@ export function buildEmployees(experts: ExpertLike[] = []): Employee[] {
     ...d,
     desk,
     tools: [...d.tools],
+    ...(d.capabilities ? { capabilities: [...d.capabilities] } : {}),
     sessionId: sessionIdOf(d.id),
     persona: persona({ duty, ...d }, d.expertId ? byId.get(d.expertId) : undefined),
   }))
@@ -133,6 +151,9 @@ export function sanitizeEmployee(input: unknown, others: Employee[], registeredT
     icon: 'list', desk: 0, pro: p.pro === true,
     tools: [...allowed].filter((t) => requested.has(t)),
   }
+  // 自建员工的内置能力只有老板在成员编辑器里勾了才有
+  const capabilities = sanitizeCapabilities(p.capabilities)
+  if (capabilities.length) def.capabilities = capabilities
   return { ...def, tools: [...def.tools], sessionId: sessionIdOf(id), persona: persona(def) }
 }
 

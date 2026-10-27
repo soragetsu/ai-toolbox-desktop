@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
-import { isCustomEmployee, mergeEmployees } from '@toolbox/office'
+import { mergeEmployees } from '@toolbox/office'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
@@ -23,8 +23,11 @@ import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
+import { isAppUrl } from './app-origin'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
+import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
+import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -76,7 +79,14 @@ function createWindow() {
   // 窗口状态同步给渲染层：红绿灯失焦变灰、最大化时去掉内容区圆角
   const sendState = () => !win.isDestroyed() && win.webContents.send('win:state', winState())
   for (const ev of ['focus', 'blur', 'maximize', 'unmaximize', 'enter-full-screen', 'leave-full-screen'] as const) win.on(ev as any, sendState)
-  win.webContents.setWindowOpenHandler(({ url }) => (shell.openExternal(url), { action: 'deny' }))
+  // 主窗口不许离开应用自己的页面（dev server / 打包后的 file:），否则带着 preload 的窗口会被带到外站
+  win.webContents.on('will-navigate', (e, url) => {
+    if (isAppUrl(url)) return
+    e.preventDefault()
+    if (/^https?:/i.test(url)) void shell.openExternal(url)
+  })
+  win.webContents.on('will-redirect', (e, url) => { if (!isAppUrl(url)) e.preventDefault() })
+  win.webContents.setWindowOpenHandler(({ url }) => ((/^https?:/i.test(url) ? shell.openExternal(url) : undefined), { action: 'deny' }))
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
 }
@@ -133,8 +143,20 @@ async function initCore() {
   const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
-  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）
-  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']) }) : undefined
+  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）；
+  // dsh 的 cwd / workspace-write 沙箱根是 <userData>/workspaces（不是 dataDir），每个任务一个子目录；
+  // 内置读写 / 命令工具只给有对应能力的员工会话（sessionBuiltins），AI 助手 / 专家团会话一个都拿不到
+  const dsh = useDsh
+    ? new DshAdapter(ctx, {
+        home: join(app.getPath('userData'), 'dsh'),
+        workspace: join(app.getPath('userData'), 'workspaces'),
+        runtimeDirs: dshDirs,
+        sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']),
+        sessionBuiltins: officeSessionBuiltins(teamOf(), userSettings['office.customEmployees']),
+        // 命令行能力默认关闭：总开关 creative.shell 关着时 patch 里没有 pwsh / bash（员工勾了 shell 也一样）
+        shellEnabled: officeShellExposed(),
+      })
+    : undefined
   core = dsh
     ? new AgentCore(
         dsh,
@@ -148,7 +170,8 @@ async function initCore() {
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
-  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf()))] })
+  // request_shell 同理：只给有 shell 能力的员工会话（见 officeSessionTools），只能申请，改不了命令行能力开关
+  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf())), createRequestShellTool(shellAccess)] })
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连
@@ -162,7 +185,8 @@ async function initCore() {
     updateCustomEmployees: (custom) => updateSettings({ 'office.customEmployees': custom }),
     llm: () => llmTarget(llmHost, 'assistant'),
     dsh,
-    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom() && !mergeEmployees(userSettings['office.customEmployees'], teamOf()).some(isCustomEmployee),
+    // 自建员工改动后 office.ts 会 updateSessions，dsh 在空闲时带新 patch 重启，所以自建员工也能走 dsh
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
   })
 }
 
@@ -236,6 +260,8 @@ ipcMain.handle('agent:status', () => agentStatus())
 registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787')
 // AI 办公室：office:* IPC 与 office:event 推送
 registerOfficeIpc()
+// 命令行能力总开关 + 任务里的开启提示卡：只认主窗口的专用 IPC（settings:set 改不了）
+registerCreativeShellIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
@@ -270,6 +296,7 @@ app.whenReady().then(async () => {
   dataDir = join(app.getPath('userData'), 'data')
   mkdirSync(dataDir, { recursive: true })
   userSettings = loadSettings()
+  initCreativeShell(userSettings)
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()

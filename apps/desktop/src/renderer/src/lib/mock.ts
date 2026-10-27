@@ -317,7 +317,9 @@ export function installMock() {
     settings: {
       get: async () => settings,
       set: async (patch: Partial<Settings>) => {
-        settings = { ...settings, ...patch }
+        // 与主进程一致：命令行能力总开关不能经 settings.set 修改（走 creative.setShell）
+        const { 'creative.shell': _ignored, ...rest } = patch
+        settings = { ...settings, ...rest }
         reselect()
         return settings
       },
@@ -397,6 +399,23 @@ export function installMock() {
   installSearchMock(api, sleep)
   // AI 办公室：回放原型同款假脚本（见 office-mock.ts）
   api.office = createOfficeMock()
+  // 命令行能力总开关（默认关闭）：只经 creative.setShell 修改
+  const shellSubs = new Set<(s: { enabled: boolean }) => void>()
+  api.creative = {
+    getShell: async () => ({ enabled: settings['creative.shell'] === true }),
+    setShell: async (enabled: boolean) => {
+      settings = { ...settings, 'creative.shell': enabled === true }
+      const s = { enabled: settings['creative.shell'] === true }
+      shellSubs.forEach((f) => f(s))
+      return s
+    },
+    onShellChange(cb: (s: { enabled: boolean }) => void) {
+      shellSubs.add(cb)
+      return () => {
+        shellSubs.delete(cb)
+      }
+    },
+  }
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }

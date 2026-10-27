@@ -9,6 +9,7 @@ import { ApprovalBatchCard, QuoteActions } from './ApprovalBatchCard'
 import { OutputThumb } from './OutputStrip'
 import { ReportButton } from '../OutputViewer'
 import { StepList } from './StepList'
+import { ShellPromptCard } from './ShellPromptCard'
 import type { ChatExecution } from './execution'
 
 /**
@@ -22,7 +23,7 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
   const { store } = useOffice()
   const { go } = useNav()
   if (!execution) return null
-  const { task, approvals, outputs, estimatedCredits } = execution
+  const { task, approvals, outputs, estimatedCredits, shellPrompt } = execution
   const quote = approvals.find((approval) => approval.kind === 'quote')
   const others = approvals.filter((approval) => approval.kind !== 'quote')
   const credits = others.filter((approval) => approval.kind === 'credits')
@@ -41,7 +42,7 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
           className="flex h-full w-10 flex-col items-center py-3">
         <button onClick={() => setCollapsed(false)} aria-label="展开执行栏" title="展开执行栏" className="relative grid h-8 w-8 place-items-center rounded-[10px] text-[var(--ink-3)] transition hover:bg-[var(--bg-hover)] hover:text-ink">
           <PanelRightOpen size={16} strokeWidth={1.6} />
-          {approvals.length > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--ink)] px-1 text-[10px] tabular-nums text-[var(--bg-app)]">{approvals.length}</span>}
+          {approvals.length + (shellPrompt ? 1 : 0) > 0 && <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-4 place-items-center rounded-full bg-[var(--ink)] px-1 text-[10px] tabular-nums text-[var(--bg-app)]">{approvals.length + (shellPrompt ? 1 : 0)}</span>}
         </button>
         <span className="mt-4 text-[12px] text-[var(--ink-3)] [writing-mode:vertical-rl]">执行 {execution.completedSteps}/{total}</span>
         </motion.div> : <motion.div key="expanded" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.1 }}
@@ -85,6 +86,8 @@ export function ExecutionRail({ execution, onOpenImage }: { execution: ChatExecu
           {resumeError && <p role="alert" className="mt-2 text-[12px] text-[var(--dot-wait)]">继续失败：{resumeError}</p>}
         </div>
       )}
+
+      {shellPrompt && <div className="mt-3 shrink-0"><ShellPromptCard prompt={shellPrompt} employeeName={store.employees.find((e) => e.id === shellPrompt.employeeId)?.name} /></div>}
 
       <AnimatePresence initial={false}>{(quote || others.length > 0) && <motion.div key="approvals" exit={{ opacity: 0, y: -2 }} transition={{ duration: 0.15, ease: EASE }} className="mt-3 grid shrink-0 gap-3" aria-label="需要你确认">
         {quote && <div className="rounded-[var(--r-xl)] bg-[var(--bg-card)] p-4 shadow-[0_0_0_1.5px_var(--ink),var(--shadow-raise)]" data-testid="execution-approval" data-approval-id={quote.id}>

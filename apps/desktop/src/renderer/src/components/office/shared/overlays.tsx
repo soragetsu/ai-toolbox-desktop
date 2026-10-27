@@ -8,6 +8,7 @@ import clsx from 'clsx'
 import { DEMO_GOAL, type ApprovalDecision, type Employee, type InboxItem, type OfficeState, type OutputRef, type Step, type Task } from '@toolbox/office'
 import { KIND_TXT, ROUTE_TXT, STEP_TXT, TASK_TXT, TONE, fmtTime, spendTxt, type Tone } from './format'
 import { OutputViewer, openInFolder, openWithSystem, outputPreviewKind, outputSrc } from '../../OutputViewer'
+import { ShellApprovalDetail } from '../../ShellApprovalDetail'
 
 type Approval = Extract<InboxItem, { type: 'approval' }>
 export type Pos = { x: number; y: number; r?: number } | null
@@ -143,10 +144,11 @@ export function ApprovalCard({ item, state, employees, onDecide, onQuote }: {
           ? item.items.map((l, i) => <li key={i} className="flex justify-between gap-2"><span className="min-w-0 truncate">{l.name}</span><span className="shrink-0 text-[#6E7178]">{credits(l.credits)}</span></li>)
           : <li className="flex justify-between gap-2"><span className="min-w-0 truncate">{step?.title ?? item.title}</span><span className="shrink-0 text-[#6E7178]">{credits(item.credits)}</span></li>}
       </ul>
+      {item.shell && <ShellApprovalDetail shell={item.shell} />}
       {meta && <p className="text-[11.5px] text-[#6E7178]">{meta}</p>}
       <div className="flex flex-wrap items-center gap-1.5">
-        <Btn kind="go" onClick={() => onDecide('approve')}>批准</Btn>
-        {item.batch && <Btn kind="plain" title="本任务里同类的申请都批准" onClick={() => onDecide('approve_same_kind')}>同类都批准</Btn>}
+        <Btn kind="go" onClick={() => onDecide('approve')}>{item.shell ? '批准这一条' : '批准'}</Btn>
+        {item.batch && !item.shell && <Btn kind="plain" title="本任务里同类的申请都批准" onClick={() => onDecide('approve_same_kind')}>同类都批准</Btn>}
         <Btn kind="bad" title="拒绝后这一步会被跳过，其余步骤照常进行" onClick={() => onDecide('reject')}>拒绝</Btn>
       </div>
     </div>

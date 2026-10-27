@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { CUSTOM_EMPLOYEE_PREFIX, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, isCustomEmployee, mergeEmployees, newCustomEmployeeId, sanitizeEmployee, visibleEmployees } from '../src/employees'
+import { CUSTOM_EMPLOYEE_PREFIX, EMPLOYEE_CAPABILITIES, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, hasCapability, isCustomEmployee, sanitizeCapabilities, mergeEmployees, newCustomEmployeeId, sanitizeEmployee, visibleEmployees } from '../src/employees'
 
 const custom = (id = 'cust-copy01') => ({
   id, name: '复核员', role: '事实核查', duty: '检查事实与引用，不编造数据。', color: EMPLOYEE_COLORS[2], prop: 'glasses', tools: ['web.search', 'not.registered'], pro: true,
@@ -53,4 +53,20 @@ test('sanitizeEmployee 自动生成安全 id，并限制配饰和色板', () => 
   assert.equal(e.color, EMPLOYEE_COLORS[0])
   assert.equal(e.prop, 'bowtie')
   assert.notEqual(newCustomEmployeeId(), newCustomEmployeeId())
+})
+
+test('创作类内置员工默认有 dsh 内置能力，经理 / 获客 / 客服没有', () => {
+  const byId = new Map(mergeEmployees([]).map((e) => [e.id, e]))
+  for (const id of ['director', 'writer', 'painter', 'editor']) assert.deepEqual(byId.get(id)!.capabilities, ['writeFiles', 'shell'], id)
+  for (const id of ['butler', 'leads', 'service']) assert.equal(hasCapability(byId.get(id)!, 'writeFiles') || hasCapability(byId.get(id)!, 'shell'), false, id)
+})
+
+test('自建员工的内置能力默认没有，只认识 writeFiles / shell，可勾选后保存', () => {
+  assert.equal(sanitizeEmployee(custom(), []).capabilities, undefined)
+  assert.deepEqual(sanitizeEmployee({ ...custom(), capabilities: ['shell', 'rootkit', 'writeFiles', 'shell', 42] }, []).capabilities, ['writeFiles', 'shell'])
+  assert.deepEqual(sanitizeEmployee({ ...custom(), capabilities: { shell: true, writeFiles: false } }, []).capabilities, ['shell'])
+  assert.deepEqual(sanitizeCapabilities('writeFiles'), [])
+  assert.deepEqual(EMPLOYEE_CAPABILITIES, ['writeFiles', 'shell'])
+  const merged = mergeEmployees([{ ...custom(), capabilities: ['writeFiles'] }])
+  assert.deepEqual(merged.at(-1)!.capabilities, ['writeFiles'])
 })

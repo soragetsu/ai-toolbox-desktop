@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { AddressInfo } from 'node:net'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import type { ToolGate } from '../core'
+import { DSH_BUILTIN_NAMES, DSH_FS_TOOLS, DSH_SHELL_TOOLS, type BuiltinGate } from './builtin-policy'
 
 /**
  * 宿主侧本地桥（只监听 127.0.0.1、随机端口、随机口令）：
@@ -13,6 +14,8 @@ import type { ToolGate } from '../core'
  *    - `openai` 模式：原样（含流式）转发到任意 OpenAI 兼容 baseURL（测试 / 私有网关）。
  * 2. `POST /tools/invoke`：dsh 内的 toolbox-bridge 插件执行工具时回调这里，
  *    由宿主用真正的 ToolDefinition.run(input, ctx) 执行，结果回传给 dsh。
+ * 3. `POST /tools/precheck`：插件的 `tools/pre-execute` 钩子对每次 dsh 内置工具调用（read / write / pwsh …）
+ *    先问这里，由 builtinGate（BuiltinPolicy）决定放行；没有 builtinGate 时一律拒绝。
  */
 export type LlmUpstream =
   | { kind: 'cloud'; path?: string }
@@ -34,6 +37,8 @@ export class DshBridge {
   port = 0
   /** 办公室审批：tool.def.run 之前调用（未设置时直接执行） */
   gate?: ToolGate
+  /** dsh 内置工具管控（未设置时内置工具一律拒绝） */
+  builtinGate?: BuiltinGate
 
   constructor(private ctx: PluginContext, private upstream: LlmUpstream) {}
 
@@ -79,6 +84,7 @@ export class DshBridge {
     const path = (req.url ?? '').split('?')[0]
     if (path === '/v1/chat/completions') return this.chatCompletions(body, res)
     if (path === '/tools/invoke') return this.invokeTool(body, res)
+    if (path === '/tools/precheck') return this.precheck(body, res)
     sendJson(res, 404, { error: { message: `unknown route ${path}` } })
   }
 
@@ -106,6 +112,24 @@ export class DshBridge {
       sendJson(res, 200, { ok: true, output: toJson(output) })
     } catch (e: any) {
       sendJson(res, 200, { ok: false, error: String(e?.message ?? e) })
+    }
+  }
+
+  private async precheck(body: { name?: string; args?: unknown; sessionId?: string; callId?: string }, res: ServerResponse) {
+    const name = String(body.name ?? '')
+    if (!this.builtinGate) return sendJson(res, 200, { ok: false, error: `内置工具 ${name} 未开放` })
+    // 审批等待中 dsh 侧取消 → 连接关闭 → 撤掉待批项
+    const ac = new AbortController()
+    const onClose = () => !res.writableEnded && ac.abort()
+    res.on('close', onClose)
+    try {
+      const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {}
+      const v = await this.builtinGate.check({ name, args, sessionId: body.sessionId, callId: body.callId }, { signal: ac.signal })
+      sendJson(res, 200, v.ok ? { ok: true } : { ok: false, error: v.error, ...(v.code ? { code: v.code } : {}) })
+    } catch (e: any) {
+      sendJson(res, 200, { ok: false, error: String(e?.message ?? e) })
+    } finally {
+      res.off('close', onClose)
     }
   }
 
@@ -191,28 +215,55 @@ function sendJson(res: ServerResponse, status: number, obj: unknown) {
 
 /**
  * 在 dsh 进程内运行的 Cordis 插件（写到 $DSH_HOME/toolbox/ 下，由 patch 以绝对路径挂载）。
- * 只用 dsh-tools 的原始 register() 形状，不 import 任何 dsh 包，避免模块解析问题。
+ * 只用 dsh-tools 的原始 register() / restrict() / pre-execute 形状，不 import 任何 dsh 包，避免模块解析问题。
  */
 export const BRIDGE_PLUGIN_SOURCE = `// 由 @toolbox/agent 自动生成，请勿手改
 export const name = 'toolbox-bridge'
 export const inject = ['tools']
 const MAX_TEXT = 20000
+const sessionOf = (agent) => (agent ? String((agent.session && agent.session.id) || agent.id) : undefined)
 export function apply(ctx, config) {
-  // 办公室：按员工会话限制工具子集（restrict 的名字必须是已注册的工具，未知名字会抛错，先过滤）
-  if (config.restrict) {
-    const known = new Set(config.tools.map((t) => t.name))
-    ctx.on('agent/created', ({ agent }) => {
-      const sid = String(agent.session?.id ?? agent.id)
-      let allow = config.restrict[sid]
-      if (!allow && config.restrictPrefix && sid.startsWith(config.restrictPrefix)) allow = []
-      if (!allow) return
-      try {
-        agent.ctx.tools.restrict({ allow: allow.filter((n) => known.has(n)) })
-      } catch (e) {
-        console.error('[toolbox-bridge] restrict 失败', sid, e && e.message)
-      }
-    })
-  }
+  const bridgeNames = config.tools.map((t) => t.name)
+  const known = new Set(bridgeNames)
+  const builtin = config.builtin || { names: [], allow: {} }
+  // 实际注册了的内置工具（全局视图）；查不了就当全都注册了，restrict 失败时再退回「只给桥接工具」
+  const registeredBuiltins = () => builtin.names.filter((n) => {
+    try { return ctx.tools.get(n) !== undefined } catch (e) { return true }
+  })
+  // 每个会话都按白名单 restrict：桥接工具按员工子集（非办公室会话 = 全部桥接工具），内置工具只给被授予的会话。
+  // restrict 的名字必须是已注册的全局工具（未知名字会抛错），先过滤。
+  ctx.on('agent/created', ({ agent }) => {
+    const sid = sessionOf(agent)
+    let bridgeAllow = config.restrict ? config.restrict[sid] : undefined
+    if (!bridgeAllow && config.restrictPrefix && sid.startsWith(config.restrictPrefix)) bridgeAllow = []
+    const builtins = registeredBuiltins()
+    if (!bridgeAllow && !builtins.length) return
+    const grant = new Set(builtin.allow[sid] || [])
+    const bridgePart = (bridgeAllow || bridgeNames).filter((n) => known.has(n))
+    try {
+      agent.ctx.tools.restrict({ allow: [...bridgePart, ...builtins.filter((n) => grant.has(n))] })
+    } catch (e) {
+      console.error('[toolbox-bridge] restrict 失败，只保留桥接工具', sid, e && e.message)
+      try { agent.ctx.tools.restrict({ allow: bridgePart }) } catch (e2) { console.error('[toolbox-bridge] restrict 再次失败', sid, e2 && e2.message) }
+    }
+  })
+  // 兜底：桥接工具以外的任何调用（dsh 内置 read / write / pwsh …）先问宿主 /tools/precheck，出错一律拒绝
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (known.has(exec.name)) return next()
+    try {
+      const r = await fetch(config.url + '/tools/precheck', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.TOOLBOX_BRIDGE_KEY },
+        body: JSON.stringify({ name: exec.name, args: exec.arguments, sessionId: sessionOf(exec.agent), callId: exec.callId }),
+        signal: exec.signal,
+      })
+      const j = r.ok ? await r.json() : { ok: false, error: 'toolbox bridge HTTP ' + r.status }
+      if (j.ok) return next()
+      return { kind: 'deny', reason: j.error || '宿主拒绝了这次内置工具调用' }
+    } catch (e) {
+      return { kind: 'deny', reason: '宿主检查失败：' + ((e && e.message) || e) }
+    }
+  })
   for (const t of config.tools) {
     ctx.tools.register({
       name: t.name,
@@ -232,7 +283,7 @@ export function apply(ctx, config) {
           method: 'POST',
           headers: { 'content-type': 'application/json', authorization: 'Bearer ' + process.env.TOOLBOX_BRIDGE_KEY },
           // sessionId / callId 供宿主侧审批、任务归属使用（办公室 ApprovalGate）
-          body: JSON.stringify({ name: t.name, input: args, sessionId: exec.agent ? String(exec.agent.id) : undefined, callId: exec.callId }),
+          body: JSON.stringify({ name: t.name, input: args, sessionId: sessionOf(exec.agent), callId: exec.callId }),
           signal: exec.signal,
         })
         if (!r.ok) throw new Error('toolbox bridge HTTP ' + r.status)
@@ -253,8 +304,18 @@ export interface PatchOptions {
   contextWindow: number
   maxTokens: number
   toolTimeoutMs: number
-  /** 保留 dsh 自带的 bash / 文件 / 工作目录工具（默认关闭：桌面营销工具不需要让模型操作 shell） */
-  builtinTools: boolean
+  /**
+   * 按会话开放的 dsh 内置工具（不再是全局开关）：sessionId → 内置工具名（read / write / edit / read_image / pwsh / bash）。
+   * 没有任何会话需要时对应的 dsh 插件整行禁用；workspaceRoot 是 workspace-write 沙箱的根（= initialize 的 cwd）。
+   */
+  builtin?: { workspaceRoot: string; allow: Record<string, string[]>; dshHome: string }
+  /**
+   * 命令行能力总开关（宿主的 creative.shell 或有任务临时开启）。默认 false：不插 pwsh / bash，
+   * 并从各会话的 allow 里剔除 shell 名字，dsh 子进程里根本没有命令工具（失败即关闭）。
+   */
+  shellEnabled?: boolean
+  /** 默认 process.platform（测试用） */
+  platform?: NodeJS.Platform
   /** 按会话限制工具：sessionId → 允许的线上名（办公室员工） */
   restrict?: Record<string, string[]>
   /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
@@ -263,13 +324,49 @@ export interface PatchOptions {
 
 export const DSH_PROVIDER = 'toolbox'
 
+/** 一次性 shell：沙箱执行器（ctx.shell）+ DSH_* 环境注册表 + 每次新进程的 pwsh / bash 工具（模型看到的名字仍是 pwsh / bash） */
+export function oneShotShellRows(dshHome: string, platform: NodeJS.Platform) {
+  const win = platform === 'win32'
+  return [
+    { id: 'toolbox-shell-exec', name: win ? '@deepseek-ai/dsh-pwsh-sandbox' : '@deepseek-ai/dsh-bash-sandbox' },
+    { id: 'toolbox-shell-env', name: '@deepseek-ai/dsh-shell-env', config: { dshHome } },
+    {
+      id: 'toolbox-shell-tool',
+      name: win ? '@deepseek-ai/dsh-tool-pwsh' : '@deepseek-ai/dsh-tool-bash',
+      config: { enableRunInBackground: false, promoteOnTimeout: false },
+    },
+  ]
+}
+
 /** 生成叠加在 `sdk-minimal` profile 上的 patch（JSON 是合法 YAML） */
 export function buildPatch(o: PatchOptions) {
-  const disable = o.builtinTools ? [] : ['persistent-bash', 'persistent-pwsh', 'tool-fs', 'tool-working-directory'].map((id) => ({ id, disabled: true }))
+  const allow = Object.fromEntries(
+    Object.entries(o.builtin?.allow ?? {}).map(([sid, names]) => [sid, o.shellEnabled === true ? names : names.filter((n) => !DSH_SHELL_TOOLS.includes(n))]),
+  )
+  const granted = new Set(Object.values(allow).flat())
+  const fs = DSH_FS_TOOLS.some((n) => granted.has(n))
+  const shell = DSH_SHELL_TOOLS.some((n) => granted.has(n))
+  const rows: Record<string, unknown>[] = [
+    // 切换工作目录的工具永远不开：防止模型把 cwd 切出任务工作区
+    { id: 'tool-working-directory', disabled: true },
+  ]
+  // shell：sdk-minimal 自带的是常驻 shell（persistent-pwsh / persistent-bash：函数 / 别名 / 变量 / Start-Job 会跨命令、跨任务留存，
+  // 老板批准过的一条命令能给之后的命令埋东西）。两行永远禁用，需要 shell 时改插一次性的 dsh-tool-pwsh / dsh-tool-bash：
+  // 每条命令一个新进程（同一个 workspace-write 沙箱执行器），不开后台任务、超时直接结束而不是转后台。
+  rows.push({ id: 'persistent-bash', disabled: true }, { id: 'persistent-pwsh', disabled: true })
+  if (fs) {
+    // dsh-fs-local 不做任何围栏，换成 dsh-fs-sandbox（workspace-write：写只能落在工作区根 + 系统临时目录）
+    rows.push({ id: 'filesystem', disabled: true }, { id: 'tool-fs', config: { read: true, readImage: true, write: true, edit: true } })
+  } else rows.push({ id: 'tool-fs', disabled: true })
+  // sdk-minimal 默认 danger-full-access；开了内置工具就改成 workspace-write（Windows 上 shell 走 ACL 受限令牌，只限制写）
+  if (o.builtin && (fs || shell)) rows.push({ id: 'sandbox-policy', config: { mode: 'workspace-write', workspaceRoot: o.builtin.workspaceRoot } })
+  const builtinNames = DSH_BUILTIN_NAMES.filter((n) => (DSH_FS_TOOLS.includes(n) ? fs : shell))
   return [
-    ...disable,
+    ...rows,
     {
       insert: [
+        ...(fs ? [{ id: 'toolbox-fs-sandbox', name: '@deepseek-ai/dsh-fs-sandbox' }] : []),
+        ...(shell && o.builtin ? oneShotShellRows(o.builtin.dshHome, o.platform ?? process.platform) : []),
         {
           id: 'toolbox-llm',
           name: '@deepseek-ai/dsh-llm-pi-ai',
@@ -294,6 +391,7 @@ export function buildPatch(o: PatchOptions) {
             timeoutMs: o.toolTimeoutMs,
             tools: o.tools.map((t) => ({ name: t.wireName, description: t.def.description, parameters: t.def.parameters })),
             ...(o.restrict ? { restrict: o.restrict, restrictPrefix: o.restrictPrefix } : {}),
+            builtin: { names: builtinNames, allow },
           },
         },
       ],

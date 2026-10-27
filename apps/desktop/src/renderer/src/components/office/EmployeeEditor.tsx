@@ -2,8 +2,14 @@ import { useEffect, useState } from 'react'
 import { ChevronLeft } from 'lucide-react'
 import clsx from 'clsx'
 import { motion } from 'framer-motion'
-import { EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, type Employee, type EmployeeProp, type OfficeTool } from '@toolbox/office'
+import { EMPLOYEE_CAPABILITIES, EMPLOYEE_COLORS, EMPLOYEE_LIMITS, EMPLOYEE_PROPS, type Employee, type EmployeeCapability, type EmployeeProp, type OfficeTool } from '@toolbox/office'
 import { EASE } from '../../lib/motion'
+
+/** dsh 内置能力（只在高级 Agent 模式下生效）：勾选时老板要看到风险说明 */
+const CAPABILITY_LABEL: Record<EmployeeCapability, { name: string; risk: string }> = {
+  writeFiles: { name: '读写任务工作区文件', risk: '可以在本任务的工作区目录里读、写、改文件（写代码 / 动效 / 配置），不能碰工作区以外的文件。' },
+  shell: { name: '执行命令', risk: '可以在任务工作区里执行命令行，每条命令都先等你审批。还需要在「设置 → 命令行能力」打开总开关（默认关闭）才会生效；没开时员工需要命令会先弹卡问你。注意：Windows 沙箱只限制写文件，不限制读文件和联网，批准前请看清命令。' },
+}
 
 const PROP_LABEL: Record<EmployeeProp, string> = {
   bowtie: '领结', megaphone: '扩音器', glasses: '眼镜', beret: '贝雷帽', clapper: '场记板', magnifier: '放大镜', headset: '耳机',
@@ -19,6 +25,7 @@ export function EmployeeEditor({ draft, onCancel, onSaved }: { draft: Partial<Em
     prop: draft.prop && EMPLOYEE_PROPS.includes(draft.prop) ? draft.prop : 'bowtie' as EmployeeProp,
     tools: draft.tools ?? [],
     pro: draft.pro ?? false,
+    capabilities: (draft.capabilities ?? []).filter((c) => EMPLOYEE_CAPABILITIES.includes(c)),
   }))
   const [tools, setTools] = useState<OfficeTool[]>([])
   const [err, setErr] = useState('')
@@ -80,6 +87,19 @@ export function EmployeeEditor({ draft, onCancel, onSaved }: { draft: Partial<Em
                 return <button key={tool.name} role="checkbox" aria-checked={on} title={tool.description} onClick={() => set('tools', on ? f.tools.filter((x) => x !== tool.name) : [...f.tools, tool.name])}
                   className={clsx('rounded-[10px] px-3 py-2 text-left transition', on ? 'bg-[var(--ink)] text-[var(--bg-app)]' : 'bg-[var(--bg-sunken)] text-[var(--ink-2)] hover:bg-[var(--bg-hover)]')}>
                   <span className="block text-[12px] font-medium">{tool.name}</span><span className={clsx('mt-0.5 block truncate text-[11px]', on ? 'text-[var(--bg-app)]/70' : 'text-[var(--ink-3)]')}>{tool.description}</span>
+                </button>
+              })}
+            </div>
+          </Field>
+          <Field label="高级能力" hint="只在设置里开启「高级 Agent 模式」时生效，默认都不勾">
+            <div className="grid gap-2">
+              {EMPLOYEE_CAPABILITIES.map((cap) => {
+                const on = f.capabilities.includes(cap)
+                return <button key={cap} role="checkbox" aria-checked={on} data-testid={`employee-cap-${cap}`}
+                  onClick={() => set('capabilities', on ? f.capabilities.filter((x) => x !== cap) : EMPLOYEE_CAPABILITIES.filter((c) => c === cap || f.capabilities.includes(c)))}
+                  className="flex items-start gap-2 rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-left text-[12.5px] text-[var(--ink-2)]">
+                  <span className={clsx('mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-[4px] border border-[var(--line-input)]', on && 'bg-[var(--ink)] text-[var(--bg-app)]')}>{on ? '✓' : ''}</span>
+                  <span><span className="block font-medium text-ink">{CAPABILITY_LABEL[cap].name}</span><span className="mt-0.5 block text-[11.5px] text-[var(--ink-3)]">{CAPABILITY_LABEL[cap].risk}</span></span>
                 </button>
               })}
             </div>

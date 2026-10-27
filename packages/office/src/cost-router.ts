@@ -45,6 +45,7 @@ export const TOOL_LABELS: Record<string, string> = {
   'leads.sendReply': '发送获客回复',
   'service.reply': '客服回复',
   'handoff_to': '交给同事',
+  'dsh.shell': '执行命令',
 }
 export const toolLabel = (tool: string) => TOOL_LABELS[tool] ?? tool
 

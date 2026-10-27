@@ -23,6 +23,11 @@ export const pendingApprovals = (s: OfficeState) => s.inbox.filter((i): i is Ext
 
 // ── 不可变更新的小工具 ──
 
+function withoutShellPrompt(s: OfficeState, taskId: string): OfficeState {
+  const { [taskId]: _gone, ...rest } = s.shellPrompts ?? {}
+  return { ...s, shellPrompts: rest }
+}
+
 function withEmployee(s: OfficeState, id: string, fn: (e: EmployeeState) => EmployeeState): OfficeState {
   const e = s.employees[id]
   if (!e) return s
@@ -95,6 +100,16 @@ export function reduce(state: OfficeState, ev: OfficeEvent, employees?: Employee
     }
     case 'task.status': {
       s = withTask(s, ev.taskId, (t) => ({ ...t, status: ev.status, reason: ev.reason ?? t.reason, updatedAt: ev.at }))
+      if ((ev.status === 'done' || ev.status === 'failed' || ev.status === 'canceled') && s.shellPrompts?.[ev.taskId]) s = withoutShellPrompt(s, ev.taskId)
+      break
+    }
+    case 'shell.request': {
+      const { type: _t, at: _a, ...p } = ev
+      s = { ...s, shellPrompts: { ...s.shellPrompts, [ev.taskId]: { ...p, at: ev.at } } }
+      break
+    }
+    case 'shell.resolved': {
+      if (s.shellPrompts?.[ev.taskId]) s = withoutShellPrompt(s, ev.taskId)
       break
     }
     case 'step.started': {

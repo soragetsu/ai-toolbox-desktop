@@ -4,7 +4,7 @@
  * 「本任务内同类都批准」记住 (taskId, tool.name)，任务结束后 clearTask() 清掉。
  */
 import { toolLabel } from './cost-router'
-import type { ApprovalCheck, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalResult, OfficeEvent } from './types'
+import type { ApprovalCheck, ApprovalDecision, ApprovalKind, ApprovalRequest, ApprovalResult, OfficeEvent, ShellApprovalDetail } from './types'
 
 /** sessionId → 当前在跑的员工 / 任务 / 步骤（TaskService 提供） */
 export interface GateContext {
@@ -22,8 +22,9 @@ export interface ApprovalGateOptions {
 
 /** 对外发送类工具；其余需要审批的按「扣积分 / 付费 API」处理 */
 export function approvalKindOf(tool: string): Exclude<ApprovalKind, 'quote'> {
-  // analyze.fetchRef：用老板的抖音登录态访问抖音取片，属于对外请求
-  return /^douyin\.|^leads\.(sendReply|auto\.)|^service\.reply$|^analyze\.fetchRef$/.test(tool) ? 'external' : 'credits'
+  // analyze.fetchRef：用老板的抖音登录态访问抖音取片，属于对外请求；
+  // dsh.shell：dsh 内置命令行，Windows 沙箱不隔离网络，命令可能对外发请求
+  return /^douyin\.|^leads\.(sendReply|auto\.)|^service\.reply$|^analyze\.fetchRef$|^dsh\.shell$/.test(tool) ? 'external' : 'credits'
 }
 
 export function needsApproval(tool: ApprovalCheck['tool'], input: unknown): boolean {
@@ -71,10 +72,12 @@ export class ApprovalGate {
   async check(req: ApprovalCheck, opts: { signal?: AbortSignal } = {}): Promise<ApprovalResult> {
     if (!needsApproval(req.tool, req.input)) return { ok: true }
     this.approvalTools.add(req.tool.name)
-    // 不属于办公室员工会话（如专家团聊天）：沿用现有行为，不拦
-    const ctx = req.sessionId ? this.opts.lookup?.(req.sessionId) : undefined
-    if (!ctx) return { ok: true }
     const name = req.tool.name
+    const shell = name === SHELL_TOOL ? shellDetailOf(req.input) : undefined
+    if (name === SHELL_TOOL && !shell) return { ok: false, error: '命令审批缺少完整命令内容，已拒绝' }
+    // 不属于办公室员工会话（如专家团聊天）：沿用现有行为，不拦；命令一律要有员工 / 任务才能审批
+    const ctx = req.sessionId ? this.opts.lookup?.(req.sessionId) : undefined
+    if (!ctx) return shell ? { ok: false, error: '不在办公室任务里，不能执行命令' } : { ok: true }
     const est = req.tool.estimate ? safe(() => req.tool.estimate!(req.input, req.route)) : undefined
     const label = toolLabel(name)
     const decision = await this.request({
@@ -84,10 +87,12 @@ export class ApprovalGate {
       kind: approvalKindOf(name),
       cls: name,
       tool: name,
-      batch: true,
+      // 命令每条都要老板单独看：不提供「同类都批准 / 本任务都批准」
+      batch: !shell,
       blockAll: false,
       title: label === name ? name : `${label}（${name}）`,
       desc: req.tool.description,
+      ...(shell ? { shell } : {}),
       credits: 0,
       items: est?.items.map((i) => ({ name: i.note ?? i.tool, credits: 0 })),
       route: req.route,
@@ -101,6 +106,7 @@ export class ApprovalGate {
   request(r: Omit<ApprovalRequest, 'id' | 'createdAt'> & { id?: string }, signal?: AbortSignal): Promise<ApprovalDecision> {
     if (signal?.aborted) return Promise.resolve('reject')
     const req: ApprovalRequest = { ...r, id: r.id ?? this.opts.newId?.() ?? `ap_${Date.now().toString(36)}_${++this.seq}`, createdAt: this.now() }
+    if (req.cls === SHELL_TOOL || req.shell) req.batch = false
     if (req.batch && this.sameKind.get(req.taskId)?.has(req.cls)) {
       this.emit({ type: 'approval.requested', at: req.createdAt, approval: req, auto: true })
       this.notify({ type: 'resolved', req, decision: 'approve', auto: true })
@@ -142,6 +148,16 @@ export class ApprovalGate {
     for (const r of this.pending(taskId)) this.resolve(r.id, 'reject')
     this.sameKind.delete(taskId)
   }
+}
+
+/** dsh 内置命令的审批工具名（与 @toolbox/agent 的 SHELL_APPROVAL_TOOL 一致） */
+export const SHELL_TOOL = 'dsh.shell'
+
+function shellDetailOf(input: unknown): ShellApprovalDetail | undefined {
+  const i = input as Partial<ShellApprovalDetail> | undefined
+  if (!i || typeof i.command !== 'string' || !i.command.trim() || typeof i.cwd !== 'string') return undefined
+  const files = Array.isArray(i.files) ? i.files.filter((f) => f && typeof f.path === 'string' && typeof f.content === 'string').map((f) => ({ path: f.path, content: f.content })) : undefined
+  return { command: i.command, cwd: i.cwd, ...(files?.length ? { files } : {}) }
 }
 
 function safe<T>(fn: () => T): T | undefined {
