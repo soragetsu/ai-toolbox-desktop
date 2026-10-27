@@ -38,8 +38,15 @@ const SCRIPTS: Record<string, { name: string; args: unknown }[]> = {
     { name: SH, args: { description: '测试命令', command: isWin ? "Set-Content -Path rejected.txt -Value no; 'ran'" : "echo no > rejected.txt; echo ran" } },
     { name: SH, args: { description: '测试命令', command: isWin ? "'SECRET=' + $env:TOOLBOX_TEST_SECRET_KEY" : 'echo SECRET=$TOOLBOX_TEST_SECRET_KEY' } },
     // 状态不跨命令：上一条定义的函数 / 别名 / 全局变量 / 后台任务，下一条看不到
-    { name: SH, args: { description: '测试命令', command: isWin ? "function Leak { 'LEAKED-FN' }; Set-Alias zz Leak; $global:LeakVar = 'LEAKED-VAR'; $null = Start-Job { Start-Sleep 60 }; 'defined'" : "leak(){ echo LEAKED-FN; }; alias zz=leak; export LEAKVAR=LEAKED-VAR; echo defined" } },
-    { name: SH, args: { description: '测试命令', command: isWin ? "'fn=' + [bool](Get-Command Leak -ErrorAction SilentlyContinue) + ' alias=' + [bool](Get-Alias zz -ErrorAction SilentlyContinue) + ' var=' + $global:LeakVar + ' jobs=' + @(Get-Job).Count" : "type leak >/dev/null 2>&1 && echo fn=yes || echo fn=no; echo var=$LEAKVAR" } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "function Leak { 'LEAKED-FN' }; $global:LeakVar = 'LEAKED-VAR'; 'defined'" : "leak(){ echo LEAKED-FN; }; export LEAKVAR=LEAKED-VAR; echo defined" } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "'fn=' + [bool](Get-Command Leak -ErrorAction SilentlyContinue) + ' var=' + $global:LeakVar + ' jobs=' + @(Get-Job).Count" : "type leak >/dev/null 2>&1 && echo fn=yes || echo fn=no; echo var=$LEAKVAR" } },
+    // 失败即拒绝：后台进程 / iex 不送审直接拒绝
+    { name: SH, args: { description: '测试命令', command: isWin ? '$null = Start-Job { Start-Sleep 60 }; "bg"' : 'sleep 60 &' } },
+    { name: SH, args: { description: '测试命令', command: isWin ? "iex 'Get-Date'" : "eval 'date'" } },
+    // 含中文的脚本：宿主补 UTF-8 BOM 后 Windows PowerShell 5.1 / pwsh 7 都按 UTF-8 解码，和审批卡一致
+    { name: 'write', args: { file_path: isWin ? 'cn.ps1' : 'cn.sh', content: isWin ? "'CODE=' + [int][char]'中'" : 'printf "CODE=%d" "\'中"' } },
+    // Windows PowerShell 5.1 默认执行策略不让直接 & .\cn.ps1，显式 -ExecutionPolicy Bypass -File（规则放行：-File 指向本任务写的脚本）
+    { name: SH, args: { description: '测试命令', command: isWin ? 'powershell -NoProfile -ExecutionPolicy Bypass -File cn.ps1' : 'bash ./cn.sh' } },
   ],
   LEADS: [{ name: 'write', args: { file_path: 'x.txt', content: 'x' } }],
   CHAT: [{ name: SH, args: { description: '测试命令', command: 'echo hi' } }],
@@ -115,8 +122,11 @@ try {
   check(approvals.length >= 2 && existsSync(join(ws, 'approved.txt')), '命令先审批，批准后在任务工作区执行', { approvals, r: ed[3] })
   check(ed[4]?.error === true && !existsSync(join(ws, 'rejected.txt')), '老板拒绝的命令没有执行', ed[4])
   check(!/leak-me/.test(ed[5]?.out ?? ''), '宿主环境里的密钥没有传给 dsh / shell', ed[5])
-  check(/defined/.test(ed[6]?.out ?? ''), '定义函数 / 别名 / 变量 / 后台任务的命令执行了', ed[6])
-  check(/fn=(False|no)/.test(ed[7]?.out ?? '') && !/LEAKED/.test(ed[7]?.out ?? '') && (!isWin || /jobs=0/.test(ed[7]?.out ?? '')), '上一条命令的函数 / 别名 / 变量 / 后台任务不会留到下一条（一次性 shell）', ed[7])
+  check(/defined/.test(ed[6]?.out ?? ''), '定义函数 / 变量的命令执行了', ed[6])
+  check(/fn=(False|no)/.test(ed[7]?.out ?? '') && !/LEAKED/.test(ed[7]?.out ?? '') && (!isWin || /jobs=0/.test(ed[7]?.out ?? '')), '上一条命令的函数 / 变量不会留到下一条（一次性 shell）', ed[7])
+  check(ed[8]?.error === true && !approvals.some((a) => /Start-Job|sleep 60/.test(a)), '后台进程命令直接拒绝、不送审', ed[8])
+  check(ed[9]?.error === true && !approvals.some((a) => /iex|eval/.test(a)), 'iex / eval 直接拒绝、不送审', ed[9])
+  check(ed[11]?.error === false && /CODE=20013/.test(ed[11]?.out ?? ''), '含中文的脚本按 UTF-8 解码执行（与审批卡一致）', ed[11])
 
   await engine.prompt({ sessionId: 'office-leads', employee: leads, text: '[S:LEADS] 写个文件', taskId: 'task-1' })
   check(!toolsSeen.LEADS?.some((n) => ['read', 'write', 'edit', 'read_image', 'pwsh', 'bash'].includes(n)), '没能力的员工看不到内置工具', toolsSeen.LEADS)
