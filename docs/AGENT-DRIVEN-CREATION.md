@@ -349,3 +349,23 @@ D1 ─> C2（custom 的 dir 路径检查复用 D1 的函数）
 | Q7 | 智能体写好的动效要不要沉淀成「我的模板」，跨任务复用？ | 先不做跨任务复用（共享代码等于共享风险）。只允许老板手动「收藏」到素材库，收藏后作为只读示例出现在 `_templates/` |
 | Q8 | `render.preview` / 自定义层渲染要不要审批？ | 不要：本机、免费、不外发，和 `render.layer` 一致。越界写直接拒绝，不弹审批 |
 | Q9 | D0 能不能下载 dsh rc.3 的 tarball 读源码？（本次按要求没下载） | 允许，在单独的 worktree 里装，只读不执行；探针只在本地假模型下跑 |
+
+
+## D0 实测后修订
+
+本节覆盖上文与 D0 实测（见 docs/DSH.md「D0 实测结论」）和用户决定不一致的说法；冲突时以本节为准。
+
+实测结论：
+
+- dsh 内置工具为 `read` / `write` / `edit` / `read_image` / `pwsh`（非 Windows 为 `bash`）。
+- skill 格式为 `<root>/<name>/SKILL.md`，带 YAML frontmatter（`name`、`description`）。
+- TEMP 目录不能放在工作区内。
+- shell 默认关闭，受 `settings['creative.shell']` 控制。
+
+用户决定：
+
+- 直接使用 dsh 内置工具，不再自建 `workspace.*` 工具集（取代 §2.2 P1 与 Q1 中的自建方案）。
+- 所有创作类员工都可以写文件（取代 §2.3 / Q3 中「仅 editor」的限制）。
+- 允许使用 shell，但默认关闭（取代 Q2「不给 shell」）。
+- 遇到未知枚举值：保留原值并告警。
+- 只做 `compare`，不额外做 `balance`（取代 Q5「都要」）。
