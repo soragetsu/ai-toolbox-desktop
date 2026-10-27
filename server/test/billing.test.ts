@@ -101,17 +101,15 @@ test('读图：带图请求按固定 token 估算，不随 base64 长度增长',
   assert.ok(big.input >= 2 * IMAGE_TOKENS && big.input < 2 * IMAGE_TOKENS + 100, String(big.input))
 })
 
-test('读图：按账号 24 小时限次，超出返回 429 中文提示；纯文本不受限；请求体放宽到数 MB', async () => {
-  const { app, calls } = makeApp(() => ({ json: { choices: [{ message: { role: 'assistant', content: '{}' } }], usage: { prompt_tokens: 1200, completion_tokens: 50, total_tokens: 1250 } } }), { visionDailyLimit: 2 })
+test('读图不再按账号限次（每日上限已移除）；请求体仍放宽到数 MB', async () => {
+  const { app, calls } = makeApp(() => ({ json: { choices: [{ message: { role: 'assistant', content: '{}' } }], usage: { prompt_tokens: 1200, completion_tokens: 50, total_tokens: 1250 } } }))
   const u = await register(app)
   await adminCredits(app, u.user.id, 1000)
   const img = { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${'A'.repeat(3_000_000)}` } }
   const payload = { model: 'deepseek-flash', max_tokens: 200, messages: [{ role: 'user', content: [{ type: 'text', text: '看图' }, img] }] }
-  for (let k = 0; k < 2; k++) assert.equal((await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload })).statusCode, 200)
-  const over = await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload })
-  assert.equal(over.statusCode, 429)
-  assert.match(JSON.stringify(over.json()), /读图次数已达上限（2 次/)
-  assert.equal(calls.length, 2) // 超限不转发上游
+  // 旧版本第 3 次会 429；现在不限次，连续 5 次都应转发上游并成功
+  for (let k = 0; k < 5; k++) assert.equal((await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload })).statusCode, 200)
+  assert.equal(calls.length, 5)
   assert.equal((await app.inject({ method: 'POST', url: '/v1/llm/chat', headers: u.auth, payload: { max_tokens: 50, messages: [{ role: 'user', content: '纯文本' }] } })).statusCode, 200)
   await app.close()
 })

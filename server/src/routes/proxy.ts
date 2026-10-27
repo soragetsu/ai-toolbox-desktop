@@ -9,13 +9,6 @@ const COMFY_ALLOW = /^\/(prompt|history|view|queue|system_stats|object_info|uplo
 /** /v1/llm/chat 请求体上限：读图请求带 base64 图片 */
 export const LLM_BODY_LIMIT = 8 * 1024 * 1024
 
-/** 读图每日上限（VISION_DAILY_LIMIT，0 = 不限）：近 24 小时内带图的 /v1/llm/chat 次数 */
-function visionQuota(ctx: AppContext, uid: number) {
-  const limit = ctx.cfg.visionDailyLimit
-  if (!(limit > 0)) return
-  const used = (ctx.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE user_id = ? AND kind = 'charge' AND sku = 'llm.chat' AND note LIKE '读图%' AND created_at > ?").get(uid, Date.now() - 86_400_000) as { n: number }).n
-  if (used >= limit) throw httpError(429, `今日读图次数已达上限（${limit} 次 / 24 小时），请明天再试，或在 设置 → 模型 →「拆片 · 读图」改用自己的模型 Key`)
-}
 
 /** 付费接口中转：先扣后调，失败自动退还；LLM 按实际 token 用量多退少补（流式按最后的 usage 帧或估算结算） */
 export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
@@ -36,7 +29,6 @@ export function proxyRoutes(app: FastifyInstance, ctx: AppContext) {
     const pre = billing.price('llm.chat', est.input + est.output + toolsTokens)
     // 读图（带图片的请求）：按账号每 24 小时限次（CLONE-PLAN R4），预扣记录的备注以「读图」开头用于计数
     const images = countImages(body)
-    if (images > 0) visionQuota(ctx, uid)
     const charge = billing.hold(uid, 'llm.chat', pre, `${images > 0 ? `读图 ${images} 张 · ` : ''}预扣 ≈${est.input + est.output + toolsTokens} tokens`)
 
     /** 结算：按实际（或估算）用量多退少补 */

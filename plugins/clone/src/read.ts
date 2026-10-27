@@ -12,7 +12,6 @@ import {
 } from './prompts'
 import { REPORT_FILE, renderReport } from './report'
 import { R4_SCHEMA, R5_SCHEMA, extractJson, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
-import { VisionQuota, VisionQuotaError, dailyLimitOf } from './quota'
 import { isLengthLimitError } from './script'
 import type { Analysis, Confidence, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
 
@@ -102,13 +101,11 @@ class Reader {
   checks = { passed: 0, dropped: 0, downgraded: 0, unverified: 0 }
   openQuestions: OpenQuestion[] = []
   ev: EvidenceIndex
-  quota: VisionQuota
   durationMs: number
   lastLengthRetryBudget = 0
 
   constructor(readonly ctx: PluginContext, readonly loc: Locate, readonly s: Structure, readonly progressId: string) {
     this.ev = new EvidenceIndex(loc.dir, s)
-    this.quota = new VisionQuota(ctx.dataDir, dailyLimitOf(ctx.settings))
     this.durationMs = s.source.durationMs
   }
 
@@ -150,7 +147,6 @@ class Reader {
     let lastErr = ''
     this.lastLengthRetryBudget = 0
     for (let attempt = 0; attempt < 2; attempt++) {
-      if (nImg) this.quota.take()
       this.calls++
       this.images += nImg
       let text: string
@@ -160,7 +156,6 @@ class Reader {
         this.model = r.model
         text = r.content
       } catch (e: any) {
-        if (e instanceof VisionQuotaError) throw e
         const msg = String(e?.message ?? e)
         if (isLengthLimitError(msg)) {
           if (attempt === 0) {
@@ -172,7 +167,7 @@ class Reader {
           }
           return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
         }
-        if (/429|上限/.test(msg)) throw new VisionQuotaError(msg)
+        if (/\b429\b|rate.?limit|配额|额度/.test(msg)) throw new Error(msg) // 服务端节流：不重试，直接上抛
         return { ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` }
       }
       let errors: string[]
@@ -298,7 +293,6 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
 
   const progressId = `clone-read-${loc.taskId ?? basename(loc.dir)}`
   const r = new Reader(ctx, loc, s, progressId)
-  r.quota.ensure(expectedCalls(depth))
   const D = r.durationMs
 
   // R1 粗读

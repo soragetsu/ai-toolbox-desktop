@@ -7,7 +7,7 @@ import test from 'node:test'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
 import { needsApproval } from '@toolbox/plugin-sdk'
 import { analyzeVideo, type Structure } from '@toolbox/plugin-analyze'
-import clonePlugin, { VisionQuota, VisionQuotaError, dailyLimitOf, expectedCalls, extractJson, READ_MAX_TOKENS, READ_MIN_TOKENS, readBudget, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
+import clonePlugin, { expectedCalls, extractJson, READ_MAX_TOKENS, READ_MIN_TOKENS, readBudget, readClone, validate, visionRoute, visionSelectionKey, R4_SCHEMA } from '../src/index'
 import { makeSample } from '../../analyze/test/sample'
 
 const FFMPEG = process.env.FFMPEG_PATH ?? 'ffmpeg'
@@ -109,20 +109,17 @@ test('读图选择：不跟随统一模型；云端才审批；报价', () => {
   assert.match(tool.estimate!({}, 'cloud').items[0].note!, /1024 token/)
 })
 
-test('读图每日上限：第 51 次报中文错误；0 不限；跨天清零', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'clone-quota-'))
-  assert.equal(dailyLimitOf({}), 50)
-  assert.equal(dailyLimitOf({ 'clone.vision': { dailyLimit: 0 } }), 0)
-  let now = new Date(2026, 9, 25, 10)
-  const q = new VisionQuota(dir, 50, () => now)
-  for (let k = 0; k < 50; k++) q.take()
-  assert.throws(() => q.take(), (e: any) => e instanceof VisionQuotaError && /今日读图已用 50 次，达到上限（50 次 \/ 天）/.test(e.message))
-  assert.equal(new VisionQuota(dir, 50, () => now).used, 50) // 落盘
-  assert.throws(() => new VisionQuota(dir, 50, () => now).ensure(2), /达到上限/)
-  now = new Date(2026, 9, 26, 1)
-  assert.doesNotThrow(() => q.take())
-  const free = new VisionQuota(mkdtempSync(join(tmpdir(), 'clone-quota0-')), 0)
-  for (let k = 0; k < 60; k++) free.take()
+test('读图不再有每日上限：旧计数文件不再拦截（2026-10-28 移除额度）', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-noquota-'))
+  const task = await makeTask(root)
+  mkdirSync(join(task.dataDir, 'clone'), { recursive: true })
+  const d = new Date()
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  // 旧版本会在这里抛「今日读图已用 N 次」，现在必须照常读
+  writeFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), JSON.stringify({ day, count: 999 }))
+  const f = fakeLlm()
+  await readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, f.llm))
+  assert.ok(f.calls.length > 0, '计数文件满了也要真的调用模型')
 })
 
 test('clone.read 端到端（full）：证据校验、核对删 / 改、缓存、报告', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
@@ -170,9 +167,9 @@ test('clone.read 端到端（full）：证据校验、核对删 / 改、缓存�
   assert.match(md, /每 2 秒换一次底色/)
   assert.match(md, /#t=\d/)
   assert.equal(r.summary.format, 'listicle')
-  // 本机计数
-  const used = JSON.parse(readFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), 'utf8')).count
-  assert.equal(used, f.calls.filter((c) => c.images > 0).length)
+  // 读图不再落盘计数（每日上限已移除），调用次数以工具自己的计数为准
+  assert.equal(r.calls, f.calls.length)
+  assert.ok(r.images > 0, '确实读了图')
   // 缓存命中：第二次不调用模型
   const n = f.calls.length
   const r2 = await readClone({ taskId: task.taskId }, ctx)
@@ -203,17 +200,12 @@ test('clone.read：细读 schema 不合法 → 重试一次后降级；重试成
   assert.equal(b.checks.downgraded, 1) // 只剩 w999 的锚词降级
 })
 
-test('clone.read：额度不够直接报中文错误，不调用模型', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+test('clone.read：缺 taskId 且没有 structurePath 时给明确错误', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'clone-limit-'))
   const task = await makeTask(root)
-  mkdirSync(join(task.dataDir, 'clone'), { recursive: true })
-  const d = new Date()
-  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  writeFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), JSON.stringify({ day, count: 50 }))
   const f = fakeLlm()
-  await assert.rejects(readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm)), (e: any) => e instanceof VisionQuotaError && /达到上限/.test(e.message))
-  assert.equal(f.calls.length, 0)
   await assert.rejects(readClone({}, ctxOf(task.dataDir, f.llm)), /taskId/)
+  assert.equal(f.calls.length, 0)
 })
 
 test('clone.read：格式 id / def / why 超长或含特殊字符 → 清理截断，原值进 warnings', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
@@ -250,8 +242,7 @@ test('clone.read：第一次撞长度上限，第二次放大预算成功并按�
   assert.ok(r.warnings.some((w) => /粗读轮撞长度上限.*放大输出预算.*重试一次/.test(w)))
   assert.equal(r.calls, requests.length)
   assert.equal(r.images, requests.reduce((n, req) => n + req.messages.flatMap((m) => typeof m.content === 'string' ? [] : m.content).filter((p) => p.type === 'image').length, 0))
-  const used = JSON.parse(readFileSync(join(task.dataDir, 'clone', 'vision-usage.json'), 'utf8')).count
-  assert.equal(used, requests.filter((req) => req.messages.some((m) => typeof m.content !== 'string' && m.content.some((p) => p.type === 'image'))).length)
+  assert.equal(r.calls, requests.length, '按实际发送次数计数（含重试）')
 })
 
 test('clone.read：两次都撞长度上限才失败，文案含最近预算、重试记录和下一步', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
@@ -273,13 +264,12 @@ test('clone.read：两次都撞长度上限才失败，文案含最近预算、�
   assert.ok(requests[1].maxTokens! > requests[0].maxTokens!)
 })
 
-test('clone.read：VisionQuotaError 直接上抛，不做长度重试', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
-  const root = mkdtempSync(join(tmpdir(), 'clone-read-quota-error-'))
+test('clone.read：429 / 节流类错误直接上抛，不做长度重试', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-read-429-'))
   const task = await makeTask(root)
-  const quota = new VisionQuotaError('读图配额已用尽')
   let calls = 0
-  const llm: PluginContext['llm'] = async () => { calls++; throw quota }
-  await assert.rejects(readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm)), (e: Error) => e === quota)
+  const llm: PluginContext['llm'] = async () => { calls++; throw new Error('429 rate limit: 今日读图次数已达上限') }
+  await assert.rejects(readClone({ taskId: task.taskId, depth: 'quick' }, ctxOf(task.dataDir, llm)), /429/)
   assert.equal(calls, 1)
 })
 

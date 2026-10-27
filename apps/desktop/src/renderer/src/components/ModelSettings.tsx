@@ -182,7 +182,7 @@ function FeatureOverrides({ s, providers, patch }: { s: Settings; providers: Llm
                       {features[f.id] && <Chip tone="accent" className="shrink-0">已细分</Chip>}
                     </div>
                     <div className="mt-0.5 truncate text-xs text-sub" title={f.desc}>{f.desc}</div>
-                    {f.id === 'clone.vision' && <VisionExtras s={s} patch={patch} />}
+                    {f.id === 'clone.vision' && <VisionExtras />}
                   </div>
                   <div className="w-[52%] shrink-0">
                     <ModelSelect value={features[f.id]} follow={followsDefault(f.id) ? followLabel : `官方云端 · ${CLOUD_VISION_MODEL}（读图）`} followOption={followsDefault(f.id) ? undefined : `默认：官方云端 · ${CLOUD_VISION_MODEL}（读图，不跟随统一模型）`} providers={providers} onChange={(v) => set(f.id, v)} />
@@ -197,20 +197,9 @@ function FeatureOverrides({ s, providers, patch }: { s: Settings; providers: Llm
   )
 }
 
-/** 「拆片 · 读图」行的补充：选模型提示 + 本机每日读图上限（settings['clone.vision'].dailyLimit） */
-function VisionExtras({ s, patch }: { s: Settings; patch: (p: Partial<Settings>) => void }) {
-  const limit = s['clone.vision']?.dailyLimit ?? 50
-  return (
-    <div className="mt-1 space-y-1 text-xs text-sub">
-      <div>需选支持图片输入的模型，如 deepseek-flash、qwen-vl、GPT-4o；不跟随统一模型</div>
-      <label className="flex items-center gap-2">
-        <span className="shrink-0">每日读图上限</span>
-        <input type="number" min={0} max={1000} step={1} className={clsx(inputCls, 'h-7 w-20 py-0')} value={limit}
-          onChange={(e) => patch({ 'clone.vision': { dailyLimit: Math.max(0, Math.min(1000, Math.floor(Number(e.target.value) || 0))) } })} />
-        <span className="shrink-0">次（0 = 不限）</span>
-      </label>
-    </div>
-  )
+/** 「拆片 · 读图」行的补充：只提示选模型（每日读图上限已移除，读图不再限次） */
+function VisionExtras() {
+  return <div className="mt-1 text-xs text-sub">需选支持图片输入的模型，如 deepseek-flash、qwen-vl、GPT-4o；不跟随统一模型</div>
 }
 
 /**

@@ -59,8 +59,6 @@ export interface Settings {
   reduceTransparency: boolean
   /** 原生毛玻璃（Win11 acrylic / macOS vibrancy） */
   nativeGlass: boolean
-  /** 拆片 · 读图：本机每日读图上限（0 = 不限，不设 = 50） */
-  'clone.vision'?: { dailyLimit: number }
   /** 命令行能力总开关（只读展示；只能经 creative.setShell 修改，settings.set 不接受） */
   'creative.shell'?: boolean
   /** 自定义动效层开关（三态，不设 = 开发版开 / 打包版关；只能经 creative.setCustomLayer 修改） */
