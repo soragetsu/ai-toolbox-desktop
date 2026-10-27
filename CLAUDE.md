@@ -73,6 +73,7 @@
 | `fix/paid-stop-persona` | 付费失败停步后重开会话不注入人设：`packages/office/src/task-service.ts` 按 sessionId 清除 `introduced`、`task-service.test.ts` 回归断言 | 已合并（#86） |
 | `feat/render-kit-motion` | render-kit 动效模板移植：`plugins/render-kit` 的 `easing.ts`、steps / breakdown / balance 等整场图解组件、`TEMPLATES.md`、`THIRD-PARTY-NOTICES.md`、`page.ts` 图片解码等待 | 进行中，已推送、未开 PR，待真机 / Electron 端到端联调 |
 | `feat/image-workflow-templates` | 生图工作流模板库：`plugins/image/src/templates.ts`（内置模板 + 变量填充）、`image.templates` / `image.applyTemplate` 工具、`pages/Image.tsx` 模板库面板、`lib/mock.ts` 与 `ToolCard.tsx` 追加、`packages/office` 设计师工具追加 | 已完成，待开 PR |
+| `feat/dsh-creative-tools` | 创作类员工启用 dsh 内置读写 / 命令工具（D0 实测 + 安全收口，见 docs/DSH.md「D0 实测结论」）：`packages/agent/src/dsh/`（`builtin-policy.ts`、`bridge.ts` 的 patch / 插件 restrict / `/tools/precheck`）、`dsh-adapter.ts`（按会话内置工具、任务工作区 cwd、环境变量白名单）、`office/engines.ts`、`packages/office` 的 `Employee.capabilities`、`main/office.ts` / `main/index.ts`、`EmployeeEditor.tsx`、`office-mock.ts` | 已完成，未推送；待真机（Electron + 真实模型）联调 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 
