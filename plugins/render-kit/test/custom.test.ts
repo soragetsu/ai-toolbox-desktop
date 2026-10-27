@@ -7,14 +7,15 @@ import { createHash } from 'node:crypto'
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import { deflateSync } from 'node:zlib'
 import test from 'node:test'
 import type { PluginContext } from '@toolbox/plugin-sdk'
 import renderKit, {
-  CUSTOM_EXAMPLES, CUSTOM_GUIDE, CustomLayerError, LayerError, attachCustoms, customPageHtml, customRequestAllowed, hintFor, installGuides, lintCustom,
+  CUSTOM_EXAMPLES, CUSTOM_GUIDE, CustomLayerError, LayerError, attachCustoms, customPageHtml, hintFor, installGuides, lintCustom,
   loadCustomDir, loadCustomLayer, overlayArgs, parseManifest, planId, planLayer, pngFullyTransparent, prepareCustoms, previewCustom, reportText,
   runPreview, runTemplates, setRenderHost, whereInMain, type CustomSurface, type RenderHost,
+  resolveLayerUrl, layerRequestAllowed, layerProtocolHandler, deniedProtocolHandler, probeFrames, assembleCustom, checkCustom,
+  customChildPath, safeRmDir, writeCustomSnapshot, scrubPaths, renderLayer, electronHost, semaphore, BLACKHOLE_PROXY, RK_PAGE_URL, RK_SCHEME, type ElectronLike,
 } from '../src/index'
 import { makeTimeline } from './fixture'
 // @ts-expect-error 生成脚本是 .mjs
@@ -60,23 +61,25 @@ function png(a: number, r = 0, filter = 0): Buffer {
 type FrameFn = (f: number, win: number) => Awaited<ReturnType<CustomSurface['frame']>>
 function fakeHost(o: { frame?: FrameFn; setup?: CustomSurface['setup']; diag?: { console: string[]; blocked: string[] } } = {}) {
   let wins = 0
-  const opened: { allow: string[]; pagePath: string }[] = []
+  const opened: { root: string; font: string }[] = []
+  const frames: number[][] = []
   const host: RenderHost = {
     name: 'fake',
     async open() { throw new Error('内置层不该被调用') },
     async openCustom(x) {
       const win = ++wins
-      opened.push({ allow: x.allow, pagePath: x.pagePath })
+      opened.push({ root: x.root, font: x.font })
+      frames.push([])
       return {
         setup: o.setup ?? (async () => ({ ok: true })),
-        async frame(f) { return (o.frame ?? ((ff) => ({ ok: true, png: png(255, ff) })))(f, win) },
+        async frame(f) { frames[win - 1].push(f); return (o.frame ?? ((ff) => ({ ok: true, png: png(255, ff) })))(f, win) },
         async blank() {},
         async diag() { return o.diag ?? { console: [], blocked: [] } },
         async close() {},
       }
     },
   }
-  return { host, opened, wins: () => wins }
+  return { host, opened, frames, wins: () => wins }
 }
 
 const FONT = join(tmpdir(), 'rk-fake-font.ttf')
@@ -181,22 +184,69 @@ test('加载：缺文件 / 超体积 / 资源格式 / 多余文件提示；hash 
 
 // ---------- 请求白名单 / 页面 ----------
 
-test('请求白名单：只放行本层目录与字体文件的 file:，前缀相同的兄弟目录、..、http(s) 一律拒绝', () => {
-  const dir = join(tmpdir(), 'rk', 'custom', 'c1')
-  const font = join(tmpdir(), 'fonts', 'Smiley.ttf')
-  const url = (p: string) => pathToFileURL(p).href
-  const allow = [dir, font]
-  assert.equal(customRequestAllowed(url(join(dir, 'page.html')), allow), true)
-  assert.equal(customRequestAllowed(url(join(dir, 'assets', 'a.png')), allow), true)
-  assert.equal(customRequestAllowed(url(font), allow), true)
-  assert.equal(customRequestAllowed(url(dir + '-evil/a.png'), allow), false)
-  assert.equal(customRequestAllowed(url(join(tmpdir(), 'rk', 'secret.txt')), allow), false)
-  assert.equal(customRequestAllowed(`${url(dir)}/../../secret.txt`, allow), false)
-  assert.equal(customRequestAllowed('https://example.com/x.png', allow), false)
-  assert.equal(customRequestAllowed('http://127.0.0.1:9/x', allow), false)
-  assert.equal(customRequestAllowed('ws://127.0.0.1:9/x', allow), false)
-  assert.equal(customRequestAllowed('data:image/png;base64,AAAA', allow), true)
-  if (process.platform === 'win32') assert.equal(customRequestAllowed(url(join(dir, 'A.PNG')).toUpperCase().replace('FILE:', 'file:'), allow), true)
+test('rk-layer 协议解析：只认 page.html / assets/<白名单文件名> / 内置字体；..、编码穿越、反斜杠、盘符、UNC、file:、别的 host 一律拒绝', () => {
+  const m = { root: join(tmpdir(), 'rk', 'custom', 'c1', 'page'), font: FONT }
+  const ok = (u: string) => resolveLayerUrl(u, m)
+  assert.equal(ok('rk-layer://layer/page.html')?.path, join(m.root, 'page.html'))
+  assert.equal(ok('rk-layer://layer/assets/a.png')?.path, join(m.root, 'assets', 'a.png'))
+  assert.equal(ok('rk-layer://layer/assets/a.png?v=1')?.mime, 'image/png')
+  assert.equal(ok('rk-layer://layer/__rk/font.ttf')?.path, FONT)
+  for (const bad of [
+    'rk-layer://layer/../secret.txt', 'rk-layer://layer/assets/../../../Windows/win.ini', 'rk-layer://layer/assets/%2e%2e/%2e%2e/x.png', 'rk-layer://layer/assets/..%2fx.png',
+    'rk-layer://layer/assets/..%5c..%5cx.png', 'rk-layer://layer/assets\\..\\x.png', 'rk-layer://layer/C:/Windows/win.ini', 'rk-layer://layer/assets/C:x.png', 'rk-layer://layer/assets/a.png:ads',
+    'rk-layer://evil/page.html', 'rk-layer://layer:99/page.html', 'rk-layer://u:p@layer/page.html', 'rk-layer://layer/assets/x.exe', 'rk-layer://layer/assets/sub/x.png', 'rk-layer://layer/assets/.x.png',
+    'rk-layer://layer/assets/nul.png', 'rk-layer://layer/assets/x%00.png', 'rk-layer://layer/main.js', 'rk-layer://layer/style.css', 'rk-layer://layer/', 'rk-layer://layer/__rk/other.ttf',
+    'file:///C:/Windows/win.ini', 'file://evil.example.com/share/x.png', 'https://example.com/x.png', 'http://127.0.0.1:9/x', 'ws://127.0.0.1:9/x', 'javascript:alert(1)',
+  ]) {
+    assert.equal(ok(bad), undefined, bad)
+    assert.equal(layerRequestAllowed(bad, m), false, bad)
+  }
+  assert.equal(layerRequestAllowed('data:image/png;base64,AAAA', m), true)
+  // 解析器会把 rk-layer://layer/../../x 规范化成 rk-layer://layer/x：落在渲染目录里，且不在白名单 → 拒绝
+  assert.equal(ok(new URL('../../../../Users/x/secret.png', 'rk-layer://layer/page.html').href), undefined)
+})
+
+test('rk-layer 协议读文件：渲染目录里的链接 / junction / 硬链接、指向外面的 assets 都 404；正常文件 200 带 CSP 头；非 GET 405', async () => {
+  const root = join(tmp(), 'page')
+  mkdirSync(join(root, 'assets'), { recursive: true })
+  writeFileSync(join(root, 'page.html'), '<p>hi</p>')
+  writeFileSync(join(root, 'assets', 'a.png'), png(255))
+  const outside = tmp()
+  writeFileSync(join(outside, 'secret.png'), png(1))
+  linkSync(join(outside, 'secret.png'), join(root, 'assets', 'hard.png'))
+  const m = { root, font: FONT }
+  const denied: string[] = []
+  const h = layerProtocolHandler(m, (u) => denied.push(u))
+  const get = (u: string, method = 'GET') => h({ url: u, method })
+  const page = await get('rk-layer://layer/page.html')
+  assert.equal(page.status, 200)
+  assert.match(page.headers.get('content-security-policy') ?? '', /frame-src 'none'.*|connect-src 'none'/)
+  assert.ok(!/file:/.test(page.headers.get('content-security-policy') ?? ''))
+  assert.equal(await page.text(), '<p>hi</p>')
+  assert.equal((await get('rk-layer://layer/assets/a.png')).status, 200)
+  assert.equal((await get('rk-layer://layer/__rk/font.ttf')).status, 200)
+  assert.equal((await get('rk-layer://layer/assets/hard.png')).status, 404)
+  assert.equal((await get('rk-layer://layer/assets/missing.png')).status, 404)
+  assert.equal((await get('rk-layer://layer/../x.png')).status, 403)
+  assert.equal((await get('rk-layer://layer/page.html', 'POST')).status, 405)
+  // assets 目录被换成指向外面的 junction
+  const root2 = join(tmp(), 'page')
+  mkdirSync(root2, { recursive: true })
+  writeFileSync(join(root2, 'page.html'), 'x')
+  symlinkSync(outside, join(root2, 'assets'), 'junction')
+  writeFileSync(join(outside, 'b.png'), png(2))
+  assert.equal((await layerProtocolHandler({ root: root2, font: FONT })({ url: 'rk-layer://layer/assets/b.png' })).status, 404)
+  // 渲染目录本身是 junction
+  const real = join(tmp(), 'real')
+  mkdirSync(join(real, 'assets'), { recursive: true })
+  writeFileSync(join(real, 'page.html'), 'x')
+  const linked = join(tmp(), 'linked')
+  symlinkSync(real, linked, 'junction')
+  assert.equal((await layerProtocolHandler({ root: linked, font: FONT })({ url: 'rk-layer://layer/page.html' })).status, 404)
+  // file: / http(s) 在分区上一律 403
+  assert.equal((await deniedProtocolHandler((u) => denied.push(u))({ url: 'file://evil.example.com/share/x' })).status, 403)
+  assert.ok(denied.includes('file://evil.example.com/share/x'))
+  assert.ok(denied.some((u) => u.includes('..')))
 })
 
 test('页面：CSP 只放行两段内联脚本的 sha256（无 unsafe-eval / unsafe-inline 脚本），网络全关；params 防 </script> 注入；行号换算', () => {
@@ -205,7 +255,11 @@ test('页面：CSP 只放行两段内联脚本的 sha256（无 unsafe-eval / uns
   const csp = /content="([^"]+)"/.exec(html)![1]
   const scriptSrc = /script-src ([^;]+)/.exec(csp)![1]
   assert.ok(!/unsafe-inline|unsafe-eval/.test(scriptSrc))
-  for (const d of ["connect-src 'none'", "worker-src 'none'", "frame-src 'none'", "default-src 'none'", "object-src 'none'"]) assert.ok(csp.includes(d), d)
+  for (const d of ["connect-src 'none'", "worker-src 'none'", "frame-src 'none'", "default-src 'none'", "object-src 'none'", 'img-src rk-layer://layer data:', 'font-src rk-layer://layer']) assert.ok(csp.includes(d), d)
+  // 不再放行 file:，字体也不再是 file: 地址（页面里没有任何本机路径）
+  assert.ok(!/file:/.test(html), '页面里不能出现 file:')
+  assert.ok(!html.includes(FONT) && !html.includes(tmpdir()))
+  assert.match(html, /x-dns-prefetch-control" content="off"/)
   const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1])
   assert.equal(scripts.length, 2)
   for (const s of scripts) assert.ok(scriptSrc.includes(`'sha256-${createHash('sha256').update(s, 'utf8').digest('base64')}'`))
@@ -214,13 +268,13 @@ test('页面：CSP 只放行两段内联脚本的 sha256（无 unsafe-eval / uns
   assert.match(html, /animation: none !important/)
   const lines = html.split('\n')
   assert.match(lines[mainLine], /window\.__frame/) // main.js 第 2 行
-  assert.equal(whereInMain({ stack: `Error: x\n    at window.__frame (file:///C:/r/page.html:${mainLine + 1}:52)` }, mainLine), 'main.js:2:52')
+  assert.equal(whereInMain({ stack: `Error: x\n    at window.__frame (rk-layer://layer/page.html:${mainLine + 1}:52)` }, mainLine), 'main.js:2:52')
   assert.equal(whereInMain({ line: 3, col: 1 }, mainLine), undefined)
   const seek = customPageHtml({ width: 360, height: 640, fps: 30, fontPath: FONT, manifest: { kind: 'render-kit.custom', version: 1, durationFrames: 30, seekCss: true }, sources: { 'main.js': okMain }, params: {} })
   assert.ok(!/animation: none/.test(seek.html))
   assert.match(seek.html, /getAnimations/)
   // 运行时把时钟 / 随机数 / 定时器 / 网络锁死
-  for (const n of ["'Date'", "'random'", "'now'", "'setTimeout'", "'requestAnimationFrame'", "'fetch'", "'WebSocket'", "'Worker'"]) assert.ok(html.includes(n), n)
+  for (const n of ["'Date'", "'random'", "'now'", "'setTimeout'", "'requestAnimationFrame'", "'fetch'", "'WebSocket'", "'Worker'", "'RTCPeerConnection'", "'getRandomValues'", "'Date.prototype.constructor'", "'createElement'", 'MutationObserver', 'freeze(Function.prototype)']) assert.ok(html.includes(n), n)
 })
 
 test('PNG 全透明判定：alpha 全 0 / 有不透明像素 / Sub 滤波', () => {
@@ -305,8 +359,31 @@ test('预览：默认渲第 0 / 中间 / 最后一帧并写 PNG；自检换一�
   assert.ok(r.frames.every((x) => existsSync(x.path)))
   assert.ok(r.warnings.some((w) => /99.*已忽略/.test(w)))
   assert.equal(f.wins(), 2)
-  assert.deepEqual(f.opened[0].allow, [join(out, 'page'), FONT])
+  assert.deepEqual(f.opened[0], { root: join(out, 'page'), font: FONT })
   assert.ok(existsSync(join(out, 'page', 'page.html')))
+  // 自检抽样：首 / 中 / 尾 + 均匀 8 帧 + 种子 4 帧（30 帧的层至少 11 帧），窗口 B 倒序
+  assert.ok(f.frames[1].length >= 11, String(f.frames[1]))
+  assert.deepEqual(f.frames[1], [...f.frames[1]].sort((a, b) => b - a))
+  for (const x of [0, 14, 29, 3, 26]) assert.ok(f.frames[1].includes(x), `抽样缺第 ${x} 帧`)
+})
+
+test('自检：非首中尾的抽样帧不一致也能查出来；抽样按层 hash 定种子（同一层每次一样）；超出时间预算只比首 / 中 / 尾', async () => {
+  const nd = fakeHost({ frame: (f, win) => ({ ok: true, png: png(255, f === 10 && win === 2 ? 99 : f) }) })
+  const r = await previewCustom({ layer: loaded(), env: env(nd.host), outDir: tmp() })
+  assert.equal(!r.ok && r.report.stage, 'nondeterministic')
+  assert.deepEqual((r as any).report.frames, [10])
+  assert.deepEqual(probeFrames(30, 'abc'), probeFrames(30, 'abc'))
+  assert.notDeepEqual(probeFrames(900, 'abc'), probeFrames(900, 'abd'))
+  assert.deepEqual(probeFrames(1, 'x'), [0])
+  // 时间预算：假时钟每次调用 +1 秒，预算 0 → 只渲首 / 中 / 尾
+  const c = loaded()
+  const f = fakeHost()
+  const out = tmp()
+  const a = await assembleCustom(c, {}, env(f.host), join(out, 'page'), out)
+  let t = 0
+  const res = await checkCustom(c, a, env(f.host), [], undefined, { budgetMs: 0, now: () => (t += 1000) })
+  assert.deepEqual(res.compared, [0, 14, 29])
+  assert.deepEqual(f.frames[1], [29, 14, 0])
 })
 
 test('自检：同一帧两个窗口结果不同 → nondeterministic（附帧号）；抽样帧全透明 → blank', async () => {
