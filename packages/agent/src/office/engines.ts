@@ -1,5 +1,5 @@
 import type { ToolDefinition } from '@toolbox/plugin-sdk'
-import type { Employee, OfficeEngine } from '@toolbox/office'
+import { REQUEST_SHELL_TOOL, type Employee, type OfficeEngine } from '@toolbox/office'
 import type { AgentEvent, ChatMessage, ToolGate, ToolGateRequest } from '../core'
 import type { DirectAdapter } from '../direct-adapter'
 import type { DshAdapter } from '../dsh-adapter'
@@ -107,14 +107,18 @@ export class DirectOfficeEngine implements OfficeEngine {
   }
 }
 
-/** 有 dsh 内置能力的员工每步提示前加一段：工作区在哪、能做什么、边界是什么 */
-export function workspaceNote(employee: Pick<Employee, 'capabilities'>, cwd: string, platform = process.platform) {
+/**
+ * 有 dsh 内置能力的员工每步提示前加一段：工作区在哪、能做什么、边界是什么。
+ * shellOn = 本任务命令行能力开着（总开关或本任务临时开启）；默认 false（命令行能力默认关闭）。
+ */
+export function workspaceNote(employee: Pick<Employee, 'capabilities'>, cwd: string, platform = process.platform, shellOn = false) {
   const caps = employee.capabilities ?? []
   const shell = platform === 'win32' ? 'pwsh' : 'bash'
   return [
     `【任务工作区】${cwd}`,
     caps.includes('writeFiles') ? '可以用 read / write / edit 读写这个目录里的文件（用相对路径），写好的代码 / 文案 / 配置放这里；' : '',
-    caps.includes('shell') ? `可以用 ${shell} 在这个目录里执行命令，每条命令都会先等老板审批，能用业务工具完成的事不要用命令；` : '',
+    caps.includes('shell') && shellOn ? `可以用 ${shell} 在这个目录里执行命令，每条命令都会先等老板审批，能用业务工具完成的事不要用命令；` : '',
+    caps.includes('shell') && !shellOn ? `命令行能力（${shell}）当前没有开启（为了安全默认关闭）：确实需要执行命令、业务工具和文件读写都做不到时，先调用 ${REQUEST_SHELL_TOOL} 说明用途，由老板决定是否开启；不要尝试用别的办法绕过；` : '',
     '不要读写工作区以外的文件，越界会被拒绝。',
   ].filter(Boolean).join('')
 }
@@ -130,6 +134,8 @@ export class DshOfficeEngine implements OfficeEngine {
       guard?: SessionGuard
       /** taskId → 任务工作区（绝对路径）；员工有内置能力时把会话工作目录切过去 */
       workspaceOf?: (taskId: string) => string
+      /** taskId → 本任务命令行能力是否开着（ShellAccess.enabledFor）；不给 = 没开 */
+      shellEnabled?: (taskId: string) => boolean
     } = {},
   ) {}
 
@@ -143,7 +149,7 @@ export class DshOfficeEngine implements OfficeEngine {
     this.running.set(sessionId, set)
     try {
       const cwd = employee.capabilities?.length && this.opts.workspaceOf ? this.opts.workspaceOf(taskId) : undefined
-      const body = cwd ? `${workspaceNote(employee, cwd)}\n\n${text}` : text
+      const body = cwd ? `${workspaceNote(employee, cwd, process.platform, this.opts.shellEnabled?.(taskId) === true)}\n\n${text}` : text
       return await this.dsh.promptSession(sessionId, body, (ev) => ev.type !== 'done' && this.opts.onEvent?.(sessionId, ev), ac.signal, { cwd, intro: employee.persona })
     } finally {
       signal?.removeEventListener('abort', onAbort)

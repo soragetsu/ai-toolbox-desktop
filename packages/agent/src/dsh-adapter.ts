@@ -51,6 +51,11 @@ export interface DshOptions {
    * 不在这里的会话（AI 助手 / 专家团 / 没勾能力的员工）一个内置工具都拿不到；全空时内置插件整行禁用。
    */
   sessionBuiltins?: Record<string, string[]>
+  /**
+   * 命令行能力（pwsh / bash）是否暴露给 dsh 子进程：宿主总开关 creative.shell 开着或有任务临时开启。
+   * 默认 false：即使员工勾了 shell，patch 里也没有命令工具；切换后 dsh 在空闲时带新 patch 重启。
+   */
+  shellEnabled?: boolean
   /** 单次工具调用超时，默认 30 分钟（生视频很慢） */
   toolTimeoutMs?: number
   /** 首次启动 + initialize 握手超时，默认 90s */
@@ -105,11 +110,18 @@ export class DshAdapter implements AgentAdapter {
   private promptedNow = new Set<string>()
 
   /** 员工增删 / 改能力后调用；配置有变化时下次空闲回合前重启 dsh（patch 在启动时决定） */
-  updateSessions(o: { sessionTools?: Record<string, string[]>; sessionBuiltins?: Record<string, string[]> }) {
-    const before = JSON.stringify([this.opts.sessionTools ?? null, this.opts.sessionBuiltins ?? null])
+  updateSessions(o: { sessionTools?: Record<string, string[]>; sessionBuiltins?: Record<string, string[]>; shellEnabled?: boolean }) {
+    const snap = () => JSON.stringify([this.opts.sessionTools ?? null, this.opts.sessionBuiltins ?? null, this.opts.shellEnabled === true])
+    const before = snap()
     if ('sessionTools' in o) this.opts.sessionTools = o.sessionTools
     if ('sessionBuiltins' in o) this.opts.sessionBuiltins = o.sessionBuiltins
-    if (JSON.stringify([this.opts.sessionTools ?? null, this.opts.sessionBuiltins ?? null]) !== before) this.dirty = true
+    if ('shellEnabled' in o) this.opts.shellEnabled = o.shellEnabled === true
+    if (snap() !== before) this.dirty = true
+  }
+
+  /** 当前（下次启动）patch 里是否带命令工具 */
+  get shellEnabled() {
+    return this.opts.shellEnabled === true
   }
 
   /** 会话 → 已授予的内置工具名（BuiltinPolicy 用） */
@@ -213,6 +225,7 @@ export class DshAdapter implements AgentAdapter {
       ...(this.opts.sessionBuiltins && Object.values(this.opts.sessionBuiltins).some((l) => l.length)
         ? { builtin: { workspaceRoot: workspace, allow: this.opts.sessionBuiltins, dshHome: home } }
         : {}),
+      shellEnabled: this.opts.shellEnabled === true,
       ...(this.opts.sessionTools
         ? {
             restrict: Object.fromEntries(Object.entries(this.opts.sessionTools).map(([sid, names]) => [sid, names.map(toWireName)])),

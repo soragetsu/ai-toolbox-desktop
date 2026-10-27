@@ -14,12 +14,14 @@ import { DshOfficeEngine, workspaceNote } from '../src/office/engines'
 import type { ToolGate } from '../src/core'
 
 const tmp = mkdtempSync(join(tmpdir(), 'dsh-builtins-'))
+/** 本文件测的是命令行能力已开启（总开关 / 本任务开启）之后的规则与审批；默认关闭的行为见 shell-switch.test.ts */
+const SHELL_ON = () => ({ ok: true as const })
 const WIN = process.platform === 'win32'
 
 const tool = (name: string) => defineTool({ name, description: name, parameters: { type: 'object', properties: {} }, run: async () => ({ ok: name }) })
 const wire = (names: string[]): BridgeTool[] => names.map((n) => ({ wireName: n.replace(/\./g, '__'), def: tool(n) }))
-const patchOf = (builtin?: { workspaceRoot: string; allow: Record<string, string[]> }, platform: NodeJS.Platform = 'win32') =>
-  buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: wire(['image.generate']), model: 'm', contextWindow: 1, maxTokens: 1, toolTimeoutMs: 1, builtin: builtin && { ...builtin, dshHome: '/home' }, platform })
+const patchOf = (builtin?: { workspaceRoot: string; allow: Record<string, string[]> }, platform: NodeJS.Platform = 'win32', shellEnabled = true) =>
+  buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: wire(['image.generate']), model: 'm', contextWindow: 1, maxTokens: 1, toolTimeoutMs: 1, builtin: builtin && { ...builtin, dshHome: '/home' }, platform, shellEnabled })
 const row = (p: any[], id: string) => p.find((r) => r.id === id)
 const inserted = (p: any[]) => p.find((r) => r.insert).insert as any[]
 
@@ -132,7 +134,7 @@ const outside = join(tmp, 'outside')
 mkdirSync(outside, { recursive: true })
 
 function policy(gate?: ToolGate, allowed: string[] = ['read', 'write', 'edit', 'read_image', 'pwsh', 'bash']) {
-  return new BuiltinPolicy({ allowed: (sid) => (sid === 'office-editor' ? allowed : []), workspaceOf: (sid) => (sid === 'office-editor' ? ws : undefined), gate })
+  return new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: (sid) => (sid === 'office-editor' ? allowed : []), workspaceOf: (sid) => (sid === 'office-editor' ? ws : undefined), gate })
 }
 
 test('BuiltinPolicy：没授予的会话、申请提权、没有任务工作区一律拒绝', async () => {
@@ -141,7 +143,7 @@ test('BuiltinPolicy：没授予的会话、申请提权、没有任务工作区�
   assert.equal((await p.check({ name: 'write', args: { file_path: 'a' } })).ok, false)
   const esc = await p.check({ name: 'write', args: { file_path: 'a', sandbox_permissions: 'danger-full-access', justification: 'x' }, sessionId: 'office-editor' })
   assert.equal(esc.ok, false)
-  const noWs = new BuiltinPolicy({ allowed: () => ['write'], workspaceOf: () => undefined })
+  const noWs = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write'], workspaceOf: () => undefined })
   assert.equal((await noWs.check({ name: 'write', args: { file_path: 'a' }, sessionId: 's' })).ok, false)
 })
 
@@ -224,7 +226,7 @@ test('BuiltinPolicy：命令审批带上本任务写过的脚本全文；审批�
   let hold: ((v: { ok: true }) => void) | undefined
   const calls: any[] = []
   const gate: ToolGate = { check: (req) => { calls.push(req); return new Promise((r) => { hold = r }) } }
-  const p = new BuiltinPolicy({ allowed: () => ['write', 'edit', 'pwsh'], workspaceOf: () => sws, gate })
+  const p = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write', 'edit', 'pwsh'], workspaceOf: () => sws, gate })
   const write = async (file_path: string, content: string) => {
     const v = await p.check({ name: 'write', args: { file_path, content }, sessionId: 'office-editor' })
     if (v.ok) writeFileSync(join(sws, file_path), content) // 模拟 dsh 在放行后真正写盘
@@ -293,7 +295,14 @@ test('DshOfficeEngine：有内置能力的员工切到任务工作区并带上�
   assert.equal(calls[1].opts.cwd, undefined)
   assert.equal(calls[1].text, '派活')
   assert.doesNotMatch(workspaceNote({ capabilities: ['writeFiles'] }, '/w', 'linux'), /bash/)
-  assert.match(workspaceNote({ capabilities: ['shell'] }, '/w', 'win32'), /pwsh/)
+  assert.match(workspaceNote({ capabilities: ['shell'] }, '/w', 'win32', true), /可以用 pwsh/)
+  // 命令行能力默认关闭：不说「可以用 pwsh」，改成先 request_shell、不要绕过
+  const off = workspaceNote({ capabilities: ['shell'] }, '/w', 'win32')
+  assert.doesNotMatch(off, /可以用 pwsh/)
+  assert.match(off, /没有开启/)
+  assert.match(off, /request_shell/)
+  assert.match(off, /不要尝试用别的办法绕过/)
+  assert.match(calls[0].text, /没有开启/, '引擎没给 shellEnabled = 没开')
 })
 
 test('BuiltinPolicy：任务工作区 / 工作区根是 junction（或真实路径≠字面路径）时一律拒绝', async () => {
@@ -306,12 +315,12 @@ test('BuiltinPolicy：任务工作区 / 工作区根是 junction（或真实路�
     if (e?.code === 'EPERM') return
     throw e
   }
-  const p = new BuiltinPolicy({ allowed: () => ['write'], workspaceOf: () => linked })
+  const p = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write'], workspaceOf: () => linked })
   const v = await p.check({ name: 'write', args: { file_path: 'a.txt' }, sessionId: 's' })
   assert.equal(v.ok, false)
   assert.match((v as any).error, /junction/)
   // 根是 junction：其下的任务目录也拒绝
-  const p2 = new BuiltinPolicy({ allowed: () => ['write'], workspaceOf: () => join(linked, 'task-1') })
+  const p2 = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write'], workspaceOf: () => join(linked, 'task-1') })
   assert.equal((await p2.check({ name: 'write', args: { file_path: 'a.txt' }, sessionId: 's' })).ok, false)
   assert.equal(workspaceTampered(join(root, 'real', 'task-1')), undefined, '正常目录（含尚未创建的任务目录）放行')
 })
@@ -343,7 +352,7 @@ test('BuiltinPolicy：用换行 / 分隔符藏尾巴的命令、行数超限的�
   const sws = join(tmp, 'workspaces', 'task-layout')
   mkdirSync(sws, { recursive: true })
   const calls: any[] = []
-  const p = new BuiltinPolicy({ allowed: () => ['write', 'pwsh'], workspaceOf: () => sws, gate: { check: async (req) => { calls.push(req); return { ok: true } } } })
+  const p = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write', 'pwsh'], workspaceOf: () => sws, gate: { check: async (req) => { calls.push(req); return { ok: true } } } })
   for (const command of ['echo ok' + '\n'.repeat(150) + 'Remove-Item -Recurse ~', 'echo ok' + cp(0x2028).repeat(150) + 'Remove-Item ~', 'echo ok' + cp(0x85) + 'Remove-Item ~']) {
     assert.equal((await p.check({ name: 'pwsh', args: { command }, sessionId: 's' })).ok, false)
   }
@@ -459,7 +468,7 @@ test('BuiltinPolicy：执行的脚本内容也过规则；含中文的 .ps1 补 
   const sws = join(tmp, 'workspaces', 'task-exec')
   mkdirSync(sws, { recursive: true })
   const calls: any[] = []
-  const p = new BuiltinPolicy({ allowed: () => ['write', 'pwsh'], workspaceOf: () => sws, gate: { check: async (req) => { calls.push(req); return { ok: true } } } })
+  const p = new BuiltinPolicy({ shellSwitch: SHELL_ON, allowed: () => ['write', 'pwsh'], workspaceOf: () => sws, gate: { check: async (req) => { calls.push(req); return { ok: true } } } })
   const write = async (file_path: string, content: string) => {
     assert.equal((await p.check({ name: 'write', args: { file_path, content }, sessionId: 's' })).ok, true)
     writeFileSync(join(sws, file_path), content)
@@ -496,7 +505,7 @@ test('同一员工同时接两个任务：带内置能力的步骤排队，审�
   const wsOf = (taskId: string) => taskWorkspaceDir(root, taskId)
   const EMPTY = '```json\n{"steps":[]}\n```'
   let svc!: TaskService
-  const policy = new BuiltinPolicy({
+  const policy = new BuiltinPolicy({ shellSwitch: SHELL_ON,
     allowed: () => ['write', 'pwsh'],
     workspaceOf: (sid) => { const t = svc.contextOf(sid)?.taskId; return t ? wsOf(t) : undefined },
     gate: { check: (req, opts) => svc.gate.check(req as any, opts) },

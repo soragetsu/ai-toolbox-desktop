@@ -1,6 +1,7 @@
 import { lstatSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, relative, resolve, sep, win32 } from 'node:path'
 import type { ToolDefinition } from '@toolbox/plugin-sdk'
+import { SHELL_DISABLED_CODE, SHELL_DISABLED_MESSAGE } from '@toolbox/office'
 import type { ToolGate } from '../core'
 import { checkShellRules, type ShellDialect } from './shell-rules'
 
@@ -12,7 +13,8 @@ import { checkShellRules, type ShellDialect } from './shell-rules'
  * - 会话没被授予这个内置工具 → 拒绝（非办公室会话、没勾能力的员工都走这里）；
  * - 带 sandbox_permissions（申请提升沙箱权限）→ 拒绝；
  * - 读 / 写 / 编辑：路径必须落在本任务工作区里（dsh 自己的 workspace-write 只管写、而且根是所有任务的上级目录）；
- * - shell：必须有任务工作区，并且每条命令都经 ApprovalGate 请老板审批：审批卡展示完整命令（超长 / 含不可见字符直接拒绝），
+ * - shell：先看命令行能力开没开（shellSwitch：总开关默认关，或本任务临时开启；没给 shellSwitch 一律当没开），没开拒绝并带原因码 shell_disabled；
+ *   开了还必须有任务工作区，并且每条命令都经 ApprovalGate 请老板审批：审批卡展示完整命令（超长 / 含不可见字符直接拒绝），
  *   以及本任务里 write / edit 写过、命令可能执行到的脚本全文；审批期间禁止 write / edit，批准后脚本内容变了就拒绝执行。
  */
 
@@ -39,7 +41,7 @@ export interface BuiltinPrecheck {
   sessionId?: string
   callId?: string
 }
-export type BuiltinVerdict = { ok: true } | { ok: false; error: string }
+export type BuiltinVerdict = { ok: true } | { ok: false; error: string; code?: string }
 
 export interface BuiltinGate {
   check(req: BuiltinPrecheck, opts?: { signal?: AbortSignal }): Promise<BuiltinVerdict>
@@ -52,6 +54,11 @@ export interface BuiltinPolicyOptions {
   workspaceOf: (sessionId: string) => string | undefined
   /** shell 审批（与业务工具同一个 ApprovalGate）；不给就一律拒绝 shell */
   gate?: ToolGate
+  /**
+   * 命令行能力开关（@toolbox/office 的 ShellAccess.check：总开关 / 本任务临时开启，没开时发提示卡）。
+   * 不给 = 命令行能力没开：shell 一律拒绝（原因码 shell_disabled），失败即关闭。
+   */
+  shellSwitch?: (sessionId: string, command: string) => { ok: true } | { ok: false; code: string; error: string }
 }
 
 /** 命令长度上限：超过直接拒绝（审批卡全文展示，绝不截断后送审） */
@@ -109,6 +116,16 @@ export class BuiltinPolicy implements BuiltinGate {
     const sid = req.sessionId
     if (!sid || !this.opts.allowed(sid).includes(req.name)) return deny(`内置工具 ${req.name} 没有对这位员工开放`)
     const args = req.args && typeof req.args === 'object' ? req.args : {}
+    if (DSH_SHELL_TOOLS.includes(req.name)) {
+      const off = { ok: false as const, code: SHELL_DISABLED_CODE, error: SHELL_DISABLED_MESSAGE }
+      let sw: ReturnType<NonNullable<BuiltinPolicyOptions['shellSwitch']>>
+      try {
+        sw = this.opts.shellSwitch ? this.opts.shellSwitch(sid, typeof args.command === 'string' ? args.command : '') : off
+      } catch {
+        sw = off
+      }
+      if (!sw || sw.ok !== true) return { ok: false, code: (sw && !sw.ok && sw.code) || SHELL_DISABLED_CODE, error: (sw && !sw.ok && sw.error) || SHELL_DISABLED_MESSAGE }
+    }
     if (args.sandbox_permissions !== undefined) return deny('不允许申请提升沙箱权限：只能在本任务工作区里操作')
     const ws = this.opts.workspaceOf(sid)
     if (!ws) return deny('当前没有在跑的任务工作区，不能使用内置文件 / 命令工具')

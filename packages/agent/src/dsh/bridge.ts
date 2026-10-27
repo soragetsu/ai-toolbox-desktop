@@ -125,7 +125,7 @@ export class DshBridge {
     try {
       const args = body.args && typeof body.args === 'object' ? (body.args as Record<string, unknown>) : {}
       const v = await this.builtinGate.check({ name, args, sessionId: body.sessionId, callId: body.callId }, { signal: ac.signal })
-      sendJson(res, 200, v.ok ? { ok: true } : { ok: false, error: v.error })
+      sendJson(res, 200, v.ok ? { ok: true } : { ok: false, error: v.error, ...(v.code ? { code: v.code } : {}) })
     } catch (e: any) {
       sendJson(res, 200, { ok: false, error: String(e?.message ?? e) })
     } finally {
@@ -309,6 +309,11 @@ export interface PatchOptions {
    * 没有任何会话需要时对应的 dsh 插件整行禁用；workspaceRoot 是 workspace-write 沙箱的根（= initialize 的 cwd）。
    */
   builtin?: { workspaceRoot: string; allow: Record<string, string[]>; dshHome: string }
+  /**
+   * 命令行能力总开关（宿主的 creative.shell 或有任务临时开启）。默认 false：不插 pwsh / bash，
+   * 并从各会话的 allow 里剔除 shell 名字，dsh 子进程里根本没有命令工具（失败即关闭）。
+   */
+  shellEnabled?: boolean
   /** 默认 process.platform（测试用） */
   platform?: NodeJS.Platform
   /** 按会话限制工具：sessionId → 允许的线上名（办公室员工） */
@@ -335,7 +340,10 @@ export function oneShotShellRows(dshHome: string, platform: NodeJS.Platform) {
 
 /** 生成叠加在 `sdk-minimal` profile 上的 patch（JSON 是合法 YAML） */
 export function buildPatch(o: PatchOptions) {
-  const granted = new Set(Object.values(o.builtin?.allow ?? {}).flat())
+  const allow = Object.fromEntries(
+    Object.entries(o.builtin?.allow ?? {}).map(([sid, names]) => [sid, o.shellEnabled === true ? names : names.filter((n) => !DSH_SHELL_TOOLS.includes(n))]),
+  )
+  const granted = new Set(Object.values(allow).flat())
   const fs = DSH_FS_TOOLS.some((n) => granted.has(n))
   const shell = DSH_SHELL_TOOLS.some((n) => granted.has(n))
   const rows: Record<string, unknown>[] = [
@@ -383,7 +391,7 @@ export function buildPatch(o: PatchOptions) {
             timeoutMs: o.toolTimeoutMs,
             tools: o.tools.map((t) => ({ name: t.wireName, description: t.def.description, parameters: t.def.parameters })),
             ...(o.restrict ? { restrict: o.restrict, restrictPrefix: o.restrictPrefix } : {}),
-            builtin: { names: builtinNames, allow: o.builtin?.allow ?? {} },
+            builtin: { names: builtinNames, allow },
           },
         },
       ],
