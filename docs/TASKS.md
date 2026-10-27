@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 正在做 | Kimi | — |
+| [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 已完成 | Kimi | `19e9d96` |
 | [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 已完成（定性指向脚本跨帧状态，原脚本未复核；未在 Electron 上跑） | Claude（账号 B） | 本分支 `fix(render-kit): 自定义层不确定性给出差异证据…` |
 | [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 已完成（未用真机验证） | 2026-10-28 | 4084d32 |
