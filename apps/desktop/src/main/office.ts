@@ -6,7 +6,7 @@ import { outputsOf } from './office-outputs'
 export { outputsOf }
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import {
-  BuiltinPolicy, builtinToolsFor, DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, taskWorkspaceDir, ToolActivity,
+  ArtifactReadGate, BuiltinPolicy, builtinToolsFor, DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, taskWorkspaceDir, ToolActivity,
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
@@ -148,16 +148,19 @@ export function initOffice(host: OfficeHost) {
       dsh.gate = hostGate
       // dsh 内置工具：每个任务一个工作区 <userData>/workspaces/<taskId>；读写只能在本任务工作区，命令每条都走同一个审批闸门
       const workspaceOf = (taskId: string) => taskWorkspaceDir(dsh.workspaceRoot, taskId)
-      dsh.builtinGate = new BuiltinPolicy({
+      const sessionWorkspace = (sid: string) => {
+        const taskId = svc?.contextOf(sid)?.taskId
+        return taskId ? workspaceOf(taskId) : undefined
+      }
+      const policy = new BuiltinPolicy({
         allowed: (sid) => dsh.builtinsOf(sid),
-        workspaceOf: (sid) => {
-          const taskId = svc?.contextOf(sid)?.taskId
-          return taskId ? workspaceOf(taskId) : undefined
-        },
+        workspaceOf: sessionWorkspace,
         gate: hostGate,
         // 命令行能力没开（默认）→ 拒绝并带 shell_disabled，同时发「需要开启命令行能力」提示卡（每个任务一张）
         shellSwitch: (sid, command) => shell.check(sid, command),
       })
+      // read / read_image 另可只读 data/ 下的工具产物（assets / clone / render，P2-10）；写仍只准本任务工作区
+      dsh.builtinGate = new ArtifactReadGate(policy, { workspaceOf: sessionWorkspace, dataDir: () => host.ctx().dataDir })
       const usable = () => host.dshUsable?.() ?? Boolean(host.dsh?.healthy)
       engine = new FallbackOfficeEngine(new DshOfficeEngine(dsh, { onEvent: sink, guard, workspaceOf, shellEnabled: (taskId) => shell.enabledFor(taskId) }), directEngine, {
         usable,

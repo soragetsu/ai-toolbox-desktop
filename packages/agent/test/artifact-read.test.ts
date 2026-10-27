@@ -1,0 +1,166 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { artifactReadRoots, resolveInWorkspace } from '@toolbox/plugin-sdk'
+import { ArtifactReadGate } from '../src/dsh/artifact-read'
+import { BuiltinPolicy } from '../src/dsh/builtin-policy'
+import { workspaceNote } from '../src/office/engines'
+
+// P2-10：read / read_image 可以只读 data/ 下的工具产物（assets / clone / render），写仍只准本任务工作区
+const WIN = process.platform === 'win32'
+const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'artifact-read-')))
+const data = join(root, 'data')
+const ws = join(root, 'workspaces', 'task-1')
+const outside = join(root, 'outside')
+for (const d of [join(data, 'assets', 'ref1'), join(data, 'clone', 'p'), join(data, 'render', 'preview-1'), join(data, 'assets-evil'), join(root, 'data-evil', 'assets'), ws, outside]) mkdirSync(d, { recursive: true })
+const structure = join(data, 'assets', 'ref1', 'structure.json')
+writeFileSync(structure, '{"v":2}')
+writeFileSync(join(data, 'render', 'preview-1', 'f000050.png'), 'png')
+writeFileSync(join(data, 'clone', 'p', 'report.md'), '# r')
+writeFileSync(join(data, 'service-config.json'), '{"secret":"x"}')
+writeFileSync(join(data, 'assets-evil', 'x.json'), '{}')
+writeFileSync(join(root, 'data-evil', 'assets', 'x.json'), '{}')
+writeFileSync(join(outside, 'secret.txt'), 'secret')
+
+const SID = 'office-editor'
+function gate(o: { allowed?: string[]; dataDir?: string; workspace?: string | undefined } = {}) {
+  const allowed = o.allowed ?? ['read', 'write', 'edit', 'read_image']
+  const wsOf = (sid: string) => (sid === SID ? ('workspace' in o ? o.workspace : ws) : undefined)
+  const inner = new BuiltinPolicy({ allowed: (sid) => (sid === SID ? allowed : []), workspaceOf: wsOf, shellSwitch: () => ({ ok: true }) })
+  return new ArtifactReadGate(inner, { workspaceOf: wsOf, dataDir: o.dataDir ?? data })
+}
+const verdict = (g: ArtifactReadGate, name: string, file_path: string, extra: Record<string, unknown> = {}) => g.check({ name, args: { file_path, ...extra }, sessionId: SID })
+const ok = async (g: ArtifactReadGate, name: string, p: string, extra?: Record<string, unknown>) => (await verdict(g, name, p, extra)).ok
+
+test('只读产物：data/assets/<id>/structure.json、render 帧、clone 报告可 read / read_image', async () => {
+  const g = gate()
+  assert.equal(await ok(g, 'read', structure), true)
+  assert.equal(await ok(g, 'read', join(data, 'clone', 'p', 'report.md')), true)
+  assert.equal(await ok(g, 'read_image', join(data, 'render', 'preview-1', 'f000050.png')), true)
+  // path 参数名同样认
+  assert.equal((await g.check({ name: 'read', args: { path: structure }, sessionId: SID })).ok, true)
+  // 工作区内照旧
+  assert.equal(await ok(g, 'read', 'notes.md'), true)
+  assert.equal(await ok(g, 'write', 'notes.md'), true)
+})
+
+test('写 data/ 仍拒：write / edit 指向产物目录一律拒绝', async () => {
+  const g = gate()
+  for (const name of ['write', 'edit']) {
+    const v = await verdict(g, name, structure)
+    assert.equal(v.ok, false, name)
+    assert.match((v as { error: string }).error, /路径不在工作区里/)
+    assert.equal(await ok(g, name, join(data, 'render', 'new.png')), false, name)
+  }
+})
+
+test('工作区外任意路径仍拒，并提示产物可只读', async () => {
+  const g = gate()
+  const v = await verdict(g, 'read', join(outside, 'secret.txt'))
+  assert.equal(v.ok, false)
+  assert.match((v as { error: string }).error, /路径不在工作区里/)
+  assert.match((v as { error: string }).error, /只读查看/)
+  assert.equal(await ok(g, 'read_image', join(outside, 'x.png')), false)
+  // data/ 根下、但不是产物目录（客服配置等）
+  assert.equal(await ok(g, 'read', join(data, 'service-config.json')), false)
+  assert.equal(await ok(g, 'read', data), false)
+  // 别的任务工作区
+  assert.equal(await ok(g, 'read', join(root, 'workspaces', 'task-2', 'a.txt')), false)
+})
+
+test('前缀伪装：data-evil / assets-evil 不算产物目录', async () => {
+  const g = gate()
+  assert.equal(await ok(g, 'read', join(root, 'data-evil', 'assets', 'x.json')), false)
+  assert.equal(await ok(g, 'read', join(data, 'assets-evil', 'x.json')), false)
+  assert.equal(await ok(g, 'read', join(data, 'assetsx')), false)
+})
+
+test('路径穿越：.. 回退、相对路径绕到 data、产物目录里跳出去都拒', async () => {
+  const g = gate()
+  assert.equal(await ok(g, 'read', join(data, 'assets', '..', 'service-config.json')), false)
+  assert.equal(await ok(g, 'read', `${join(data, 'assets', 'ref1')}${WIN ? '\\' : '/'}..${WIN ? '\\' : '/'}..${WIN ? '\\' : '/'}service-config.json`), false)
+  assert.equal(await ok(g, 'read', `${join(data, 'assets')}/../../outside/secret.txt`), false)
+  // 只读根不接受 ..（即使最终落在产物目录里）：要用工具回传的绝对路径
+  const v = await verdict(g, 'read', '../../data/assets/ref1/structure.json')
+  assert.equal(v.ok, false)
+  assert.match((v as { error: string }).error, /不要带 \.\./)
+  assert.equal(await ok(g, 'read', `${join(data, 'assets', 'ref1')}/../ref1/structure.json`), false)
+})
+
+test('Windows：大小写 / 斜杠差异放行，盘符差异、UNC、\\\\?\\、备用数据流、设备名拒绝', { skip: !WIN }, async () => {
+  const g = gate()
+  assert.equal(await ok(g, 'read', structure.toUpperCase()), true)
+  assert.equal(await ok(g, 'read', structure.replace(/\\/g, '/')), true)
+  // 选一个本机不存在的盘符（映射的网络盘会让 realpath 很慢）
+  const letter = [...'QRSTUVWXYB'].find((l) => l !== structure[0].toUpperCase() && !existsSync(`${l}:\\`)) ?? 'Q'
+  const otherDrive = letter + structure.slice(1)
+  assert.equal(await ok(g, 'read', otherDrive), false)
+  const drive = structure[0]
+  assert.equal(await ok(g, 'read', `\\\\localhost\\${drive}$${structure.slice(2)}`), false)
+  assert.equal(await ok(g, 'read', `\\\\?\\${structure}`), false)
+  assert.equal(await ok(g, 'read', `//?/${structure}`), false)
+  assert.equal(await ok(g, 'read', `${structure}:hidden`), false)
+  assert.equal(await ok(g, 'read', join(data, 'assets', 'ref1', 'CON')), false)
+  // 段尾的点 / 空格（Windows 会去掉）组成的 ..
+  assert.equal(await ok(g, 'read', `${join(data, 'assets')}\\.. \\service-config.json`), false)
+  assert.equal(await ok(g, 'read', `${join(data, 'assets')}\\...\\service-config.json`), false)
+})
+
+test('符号链接 / junction：产物目录里指向外面的链接拒绝；产物目录本身被换成链接时整个根作废', async () => {
+  const link = (target: string, at: string) => {
+    try {
+      symlinkSync(target, at, WIN ? 'junction' : 'dir')
+      return true
+    } catch (e: any) {
+      if (e?.code === 'EPERM') return false
+      throw e
+    }
+  }
+  const g = gate()
+  if (link(outside, join(data, 'assets', 'escape'))) assert.equal(await ok(g, 'read', join(data, 'assets', 'escape', 'secret.txt')), false)
+  // 工作区里放指向产物目录的链接：读放行（真实路径在产物目录），写拒绝（不在工作区）
+  if (link(join(data, 'assets'), join(ws, 'peek'))) {
+    assert.equal(await ok(g, 'read', 'peek/ref1/structure.json'), true)
+    assert.equal(await ok(g, 'write', 'peek/ref1/structure.json'), false)
+    assert.equal(await ok(g, 'edit', join(ws, 'peek', 'ref1', 'structure.json')), false)
+  }
+  // data2/assets 是指向 outside 的 junction → 不再是只读根
+  const data2 = join(root, 'data2')
+  mkdirSync(data2, { recursive: true })
+  if (link(outside, join(data2, 'assets'))) {
+    assert.equal(artifactReadRoots(data2).some((r) => r.toLowerCase().includes('outside')), false)
+    assert.equal(await ok(gate({ dataDir: data2 }), 'read', join(data2, 'assets', 'secret.txt')), false)
+  }
+})
+
+test('前置检查照旧：没授予 read、申请提权、没有任务工作区、file_path 与 path 不一致都拒', async () => {
+  assert.equal(await ok(gate({ allowed: ['write'] }), 'read', structure), false)
+  assert.equal(await ok(gate({ allowed: ['read'] }), 'read_image', structure), false)
+  assert.equal(await ok(gate(), 'read', structure, { sandbox_permissions: 'danger-full-access' }), false)
+  assert.equal(await ok(gate({ workspace: undefined }), 'read', structure), false)
+  assert.equal((await gate().check({ name: 'read', args: { file_path: structure }, sessionId: 'toolbox-x' })).ok, false)
+  assert.equal(await ok(gate(), 'read', structure, { path: join(outside, 'secret.txt') }), false)
+  // dataDir 缺失 / 非绝对路径：没有只读根
+  assert.equal(await ok(gate({ dataDir: '' }), 'read', structure), false)
+  assert.equal(await ok(gate({ dataDir: 'data' }), 'read', structure), false)
+})
+
+test('resolveInWorkspace：默认（写）模式不认只读根；artifactReadRoots 只给 assets / clone / render', () => {
+  const roots = artifactReadRoots(data)
+  assert.equal(roots.length, 3)
+  assert.equal(resolveInWorkspace(structure, { workspace: ws, readRoots: roots }).ok, false)
+  assert.equal(resolveInWorkspace(structure, { workspace: ws, mode: 'write', readRoots: roots }).ok, false)
+  const r = resolveInWorkspace(structure, { workspace: ws, mode: 'read', readRoots: roots })
+  assert.equal(r.ok && r.root, 'read')
+  const w = resolveInWorkspace('a/b.txt', { workspace: ws })
+  assert.equal(w.ok && w.root, 'workspace')
+  assert.equal(resolveInWorkspace('', { workspace: ws, mode: 'read', readRoots: roots }).ok, false)
+  assert.equal(resolveInWorkspace(structure, { workspace: ws, mode: 'read', readRoots: ['relative/assets'] }).ok, false)
+})
+
+test('workspaceNote：有读写能力时告诉员工产物可只读查看', () => {
+  assert.match(workspaceNote({ capabilities: ['writeFiles'] }, '/w', 'linux'), /只读查看/)
+  assert.doesNotMatch(workspaceNote({ capabilities: [] }, '/w', 'linux'), /只读查看/)
+})
