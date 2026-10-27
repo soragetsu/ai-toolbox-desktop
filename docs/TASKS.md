@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
@@ -26,7 +27,7 @@
 | --- | --- | --- |
 | A | EVENT-LOG-AND-CANCEL | `packages/agent/src/direct-adapter.ts`、`packages/agent/src/office/engines.ts` |
 | B | CUSTOM-LAYER-DETERMINISM | `plugins/render-kit/src/custom*.ts`、`host.ts`、`png.ts` |
-| C | OFFICE-NAV-AND-OUTPUTS | `components/Sidebar.tsx`、`components/office/OfficePage.tsx`、`components/office/shared/OfficeRail.tsx`、`packages/office/src/{state,node}.ts` |
+| C | READ-ESTIMATE | `plugins/clone/src/{read,index}.ts`、`plugins/clone/test/`、`docs/adr/ADR-001-read-verification.md` |
 
 A 与 C 同属 `packages/agent` 但文件不重叠；C 已完成，A 可以直接开工。
 B 与两者都不冲突。
