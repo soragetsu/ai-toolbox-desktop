@@ -11,7 +11,7 @@ import leadsPlugin from '@toolbox/plugin-leads'
 import analyzePlugin from '@toolbox/plugin-analyze'
 import clonePlugin from '@toolbox/plugin-clone'
 import webPlugin from '@toolbox/plugin-web'
-import renderKitPlugin, { useElectronHost } from '@toolbox/plugin-render-kit'
+import renderKitPlugin, { RK_SCHEME_PRIVILEGES, useElectronHost } from '@toolbox/plugin-render-kit'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
@@ -35,7 +35,10 @@ import { bindSearchSettings, registerSearchIpc } from './search'
 app.setPath('userData', join(app.getPath('appData'), BRAND.legacyName))
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
-protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
+// rk-layer：render-kit 自定义层页面专用（只在各自的独立分区上 handle，默认分区上没有处理函数）
+protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme, { ...RK_SCHEME_PRIVILEGES, privileges: { ...RK_SCHEME_PRIVILEGES.privileges } }])
+// 渲染进程 V8 堆上限（主要防智能体写的自定义层吃光内存；自定义层窗口另有 working set 看门狗）。用户自己传了 js-flags 就不覆盖
+if (!app.commandLine.hasSwitch('js-flags')) app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048')
 
 let win: BrowserWindow
 let core: AgentCore
@@ -165,8 +168,8 @@ async function initCore() {
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
-  // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）；session 给自定义层的独立分区 + 请求白名单用
-  useElectronHost({ BrowserWindow, session })
+  // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）；session 给自定义层的独立分区 + rk-layer 协议 + 黑洞代理 + 请求白名单，app 给内存看门狗
+  useElectronHost({ BrowserWindow, session, app })
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
