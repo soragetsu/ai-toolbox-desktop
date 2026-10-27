@@ -9,6 +9,9 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
+| [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 已完成 | Kimi | `19e9d96` |
 | [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 已完成（定性指向脚本跨帧状态，原脚本未复核；未在 Electron 上跑） | Claude（账号 B） | 本分支 `fix(render-kit): 自定义层不确定性给出差异证据…` |
@@ -25,9 +28,9 @@
 
 | 组 | 工单 | 独占目录 |
 | --- | --- | --- |
-| A | EVENT-LOG-AND-CANCEL | `packages/agent/src/direct-adapter.ts`、`packages/agent/src/office/engines.ts` |
-| B | CUSTOM-LAYER-DETERMINISM | `plugins/render-kit/src/custom*.ts`、`host.ts`、`png.ts` |
-| C | READ-ESTIMATE | `plugins/clone/src/{read,index}.ts`、`plugins/clone/test/`、`docs/adr/ADR-001-read-verification.md` |
+| A | IPC-GUARDS | `apps/desktop/src/main/{index,media}.ts`、`packages/office` 的读取入口 |
+| B | ARTIFACT-READ-FENCE | `packages/plugin-sdk/src/workspace.ts`、`packages/agent/src/dsh/`（只读 mode）、`docs/adr/` |
+| C | E2E-MEMORY-CLASSIFY | `plugins/render-kit/test/`、`src/custom-render.ts` 的阶段映射 |
 
 A 与 C 同属 `packages/agent` 但文件不重叠；C 已完成，A 可以直接开工。
 B 与两者都不冲突。
