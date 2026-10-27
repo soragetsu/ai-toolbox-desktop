@@ -24,7 +24,9 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
+import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
+import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -143,6 +145,8 @@ async function initCore() {
         runtimeDirs: dshDirs,
         sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']),
         sessionBuiltins: officeSessionBuiltins(teamOf(), userSettings['office.customEmployees']),
+        // 命令行能力默认关闭：总开关 creative.shell 关着时 patch 里没有 pwsh / bash（员工勾了 shell 也一样）
+        shellEnabled: officeShellExposed(),
       })
     : undefined
   core = dsh
@@ -158,7 +162,8 @@ async function initCore() {
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
-  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf()))] })
+  // request_shell 同理：只给有 shell 能力的员工会话（见 officeSessionTools），只能申请，改不了命令行能力开关
+  await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf())), createRequestShellTool(shellAccess)] })
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
   // AI 办公室：dsh 可用（没降级、没给助手选自定义模型）时员工走 dsh 会话，否则走直连
@@ -247,6 +252,8 @@ ipcMain.handle('agent:status', () => agentStatus())
 registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787')
 // AI 办公室：office:* IPC 与 office:event 推送
 registerOfficeIpc()
+// 命令行能力总开关 + 任务里的开启提示卡：只认主窗口的专用 IPC（settings:set 改不了）
+registerCreativeShellIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
@@ -281,6 +288,7 @@ app.whenReady().then(async () => {
   dataDir = join(app.getPath('userData'), 'data')
   mkdirSync(dataDir, { recursive: true })
   userSettings = loadSettings()
+  initCreativeShell(userSettings)
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()

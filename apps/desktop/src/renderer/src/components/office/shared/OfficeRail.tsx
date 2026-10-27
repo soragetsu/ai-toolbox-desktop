@@ -9,6 +9,7 @@ import clsx from 'clsx'
 import { ArrowLeft, ChevronsLeft, ChevronsRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isCustomEmployee, pendingApprovals, type Employee, type OfficeState, type Task } from '@toolbox/office'
 import { InboxList, StatsCard, Btn, Tag, credits, stepTone } from './overlays'
+import { ShellPromptCard } from '../../assistant/ShellPromptCard'
 import { STEP_TXT, TASK_TXT, TONE, spendTxt, type Tone } from './format'
 
 export type RailTab = 'overview' | 'team'
@@ -164,6 +165,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
           <Btn kind="go" className="mt-2 w-full" onClick={() => act.openApproval(pend[0].id)}>去处理</Btn>
         </Card>
       )}
+      {state.shellPrompts?.[task.id] && <ShellPromptCard prompt={state.shellPrompts[task.id]} employeeName={name(state.shellPrompts[task.id].employeeId)} />}
       <Section id="tasks" title="步骤" extra={`${task.steps.filter((s) => s.status === 'done' || s.status === 'skipped').length} / ${task.steps.length}`}>
         <ol className="relative space-y-0.5" data-testid="rail-steps">
           {task.steps.map((s, i) => {

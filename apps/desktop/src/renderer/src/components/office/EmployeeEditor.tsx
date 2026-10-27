@@ -8,7 +8,7 @@ import { EASE } from '../../lib/motion'
 /** dsh 内置能力（只在高级 Agent 模式下生效）：勾选时老板要看到风险说明 */
 const CAPABILITY_LABEL: Record<EmployeeCapability, { name: string; risk: string }> = {
   writeFiles: { name: '读写任务工作区文件', risk: '可以在本任务的工作区目录里读、写、改文件（写代码 / 动效 / 配置），不能碰工作区以外的文件。' },
-  shell: { name: '执行命令', risk: '可以在任务工作区里执行命令行，每条命令都先等你审批。注意：Windows 沙箱只限制写文件，不限制读文件和联网，批准前请看清命令。' },
+  shell: { name: '执行命令', risk: '可以在任务工作区里执行命令行，每条命令都先等你审批。还需要在「设置 → 命令行能力」打开总开关（默认关闭）才会生效；没开时员工需要命令会先弹卡问你。注意：Windows 沙箱只限制写文件，不限制读文件和联网，批准前请看清命令。' },
 }
 
 const PROP_LABEL: Record<EmployeeProp, string> = {

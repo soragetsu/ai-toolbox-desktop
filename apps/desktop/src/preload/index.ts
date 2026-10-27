@@ -4,7 +4,7 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, Task, TaskFile } from '@toolbox/office'
+import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, ShellChoice, Task, TaskFile } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
@@ -24,6 +24,8 @@ const office: Required<OfficeApi> = {
   resumeTask: (taskId: string): Promise<void> => ipcRenderer.invoke('office:resumeTask', taskId),
   /** 拖拽派活：把还没开始的步骤改派给另一位员工 */
   assignStep: (req: { taskId: string; stepId: string; employeeId: string }): Promise<void> => ipcRenderer.invoke('office:assignStep', req),
+  /** 「需要开启命令行能力」提示卡：task = 仅本任务开启，always = 一直开启（可在设置关闭），deny = 不开启 */
+  shellAccess: (taskId: string, choice: ShellChoice): Promise<void> => ipcRenderer.invoke('office:shellAccess', taskId, choice),
   onEvent(cb: (ev: OfficeEvent) => void) {
     const l = (_: unknown, ev: OfficeEvent) => cb(ev)
     ipcRenderer.on('office:event', l)
@@ -55,6 +57,8 @@ export interface Settings {
   nativeGlass: boolean
   /** 拆片 · 读图：本机每日读图上限（0 = 不限，不设 = 50） */
   'clone.vision'?: { dailyLimit: number }
+  /** 命令行能力总开关（只读展示；只能经 creative.setShell 修改，settings.set 不接受） */
+  'creative.shell'?: boolean
 }
 
 /** 原生毛玻璃能力：supported=false 时界面回退到 CSS 绘制的背景色块 */
@@ -311,6 +315,18 @@ const api = {
     mediaUrl: (p: string) => `toolbox-media://local/?path=${encodeURIComponent(p)}`,
   },
   office,
+  /** 创作类员工的命令行能力（默认关闭）：总开关只能由老板在设置页切换，主进程只认主窗口发来的调用 */
+  creative: {
+    getShell: (): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:getShell'),
+    setShell: (enabled: boolean): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:setShell', enabled),
+    onShellChange(cb: (s: { enabled: boolean }) => void) {
+      const l = (_: unknown, s: { enabled: boolean }) => cb(s)
+      ipcRenderer.on('creative:shell', l)
+      return () => {
+        ipcRenderer.removeListener('creative:shell', l)
+      }
+    },
+  },
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {
     const l = (_: unknown, p: any) => cb(p)
     ipcRenderer.on('task:progress', l)

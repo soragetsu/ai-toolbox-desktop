@@ -6,7 +6,8 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
+import { bindShellAccess, shellAccess, shellGlobal } from './creative-shell'
 
 /**
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
@@ -44,8 +45,12 @@ export const officeBusinessTools = (tools: ToolDefinition[]): OfficeTool[] => to
 
 /** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
 export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown) {
-  return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, [...e.tools, HANDOFF_TOOL]]))
+  // request_shell：有 shell 能力的员工在命令行能力没开时用它请老板决定（工具本身改不了开关）
+  return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, [...e.tools, HANDOFF_TOOL, ...(hasCapability(e, 'shell') ? [REQUEST_SHELL_TOOL] : [])]]))
 }
+
+/** 命令工具是否暴露给 dsh：总开关开着，或有任务临时开启（办公室没初始化时只看总开关） */
+export const officeShellExposed = () => shellAccess()?.exposed() ?? shellGlobal()
 
 /**
  * dsh 会话 → 开放的内置工具（read / write / edit / read_image / pwsh|bash），按员工能力（创作类内置员工默认有，自建员工要老板勾选）。
@@ -64,6 +69,7 @@ function syncDshSessions(h: OfficeHost) {
   h.dsh?.updateSessions({
     sessionTools: officeSessionTools(h.experts(), h.customEmployees()),
     sessionBuiltins: officeSessionBuiltins(h.experts(), h.customEmployees()),
+    shellEnabled: officeShellExposed(),
   })
 }
 
@@ -96,6 +102,14 @@ export function initOffice(host: OfficeHost) {
     const guard = new SessionGuard()
     const activity = new ToolActivity()
     let svc: TaskService | undefined
+    // 命令行能力：总开关只读（主进程 creative-shell.ts 持有），按任务临时开启在这里；任务结束即失效
+    const shell = new ShellAccess({
+      global: shellGlobal,
+      lookup: (sid) => svc?.contextOf(sid),
+      emit: (ev) => svc?.emit(ev),
+      onChange: () => syncDshSessions(host),
+    })
+    bindShellAccess(shell, () => syncDshSessions(host))
     const sink = activity.sink((sessionId, ev) => {
       svc?.onAgentEvent(sessionId, ev)
       // 生图 / 生视频 / 配音的产物挂到当前步骤（指向素材库路径，不复制文件）
@@ -105,7 +119,7 @@ export function initOffice(host: OfficeHost) {
     const hostGate: ToolGate = guard.wrap({
       check: (req, opts) => {
         // handoff_to：gate.check 与 tool.run 拿到的是同一个 input 对象，先记下发起交接的员工会话
-        if (req.tool.name === HANDOFF_TOOL) bindHandoffCaller(req.input, req.sessionId)
+        if (req.tool.name === HANDOFF_TOOL || req.tool.name === REQUEST_SHELL_TOOL) bindHandoffCaller(req.input, req.sessionId)
         return gate.check({ tool: req.tool, input: req.input, sessionId: req.sessionId, callId: req.callId, route: router.route(req.tool.name) }, opts)
       },
     })
@@ -125,9 +139,11 @@ export function initOffice(host: OfficeHost) {
           return taskId ? workspaceOf(taskId) : undefined
         },
         gate: hostGate,
+        // 命令行能力没开（默认）→ 拒绝并带 shell_disabled，同时发「需要开启命令行能力」提示卡（每个任务一张）
+        shellSwitch: (sid, command) => shell.check(sid, command),
       })
       const usable = () => host.dshUsable?.() ?? Boolean(host.dsh?.healthy)
-      engine = new FallbackOfficeEngine(new DshOfficeEngine(dsh, { onEvent: sink, guard, workspaceOf }), directEngine, {
+      engine = new FallbackOfficeEngine(new DshOfficeEngine(dsh, { onEvent: sink, guard, workspaceOf, shellEnabled: (taskId) => shell.enabledFor(taskId) }), directEngine, {
         usable,
         activity,
         onFailure: (reason) => {
@@ -140,6 +156,7 @@ export function initOffice(host: OfficeHost) {
     }
     svc = new TaskService({ engine, store, gate, router, employees })
     svc.onEvent((ev) => {
+      if (ev.type === 'task.status' && (SHELL_TASK_END as readonly string[]).includes(ev.status)) shell.endTask(ev.taskId)
       const w = host.win()
       if (w && !w.isDestroyed()) w.webContents.send('office:event', ev)
     })

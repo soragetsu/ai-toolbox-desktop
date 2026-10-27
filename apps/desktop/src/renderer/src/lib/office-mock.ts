@@ -1,7 +1,8 @@
 /**
  * 浏览器预览：window.toolbox.office 的 mock —— 回放 @toolbox/office 的原型同款假脚本（demo-script.ts 的 DemoRunner），
  * 审批 / 报价确认会真的卡住脚本，等界面调 resolveApproval / confirmQuote 才继续。
- * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）。
+ * URL 参数 ?officeSpeed=4 加速回放；?officeAuto=1 自动批准所有审批（截图用）；
+ * ?officeShell=1 在第一步开始时弹一张「需要开启命令行能力」提示卡（预览用）。
  */
 // 只从包入口引入（纯 TS，无 Node 依赖）；@toolbox/office/node 只给主进程用
 import { DemoRunner, DEMO_TASK_ID, EMPLOYEE_LIMITS, buildDemoScript, emptySpend, initialState, isCustomEmployee, mergeEmployees, reduce, sanitizeEmployee, type ApprovalDecision, type DemoItem, type Employee, type OfficeApi, type OfficeEvent, type OfficeState, type OfficeTool, type Task, type TaskFile } from '@toolbox/office'
@@ -15,6 +16,8 @@ export function createOfficeMock(): Required<OfficeApi> {
   const q = new URLSearchParams(location.search)
   const speed = Math.max(0.1, Number(q.get('officeSpeed')) || 1)
   const auto = q.get('officeAuto') === '1'
+  const shellDemo = q.get('officeShell') === '1'
+  let shellShown = false
   const subs = new Set<(ev: OfficeEvent) => void>()
   let employees = mergeEmployees(readCustom())
   let state: OfficeState = initialState(employees)
@@ -25,6 +28,10 @@ export function createOfficeMock(): Required<OfficeApi> {
   const emit = (ev: OfficeEvent) => {
     state = reduce(state, ev, employees)
     subs.forEach((f) => f(ev))
+    if (shellDemo && !shellShown && ev.type === 'step.started') {
+      shellShown = true
+      emit({ type: 'shell.request', at: Date.now(), taskId: ev.taskId, employeeId: ev.employeeId, purpose: '用 ffprobe 读出素材的时长和分辨率，决定怎么切片' })
+    }
   }
   const stop = () => {
     stopped = true
@@ -111,6 +118,11 @@ export function createOfficeMock(): Required<OfficeApi> {
       if (s.status !== 'pending') throw new Error('只能改派还没开始的步骤')
       if (!employees.some((e) => e.id === employeeId) || s.expert === employeeId) return
       emit({ type: 'step.assigned', at: Date.now(), taskId, stepId, from: s.expert, to: employeeId })
+    },
+    /** 浏览器预览：只收起提示卡（没有真实的命令行能力） */
+    async shellAccess(taskId, choice) {
+      if (!state.shellPrompts?.[taskId]) return
+      emit({ type: 'shell.resolved', at: Date.now(), taskId, choice })
     },
     onEvent(cb) {
       subs.add(cb)
