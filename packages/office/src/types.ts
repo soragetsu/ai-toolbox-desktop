@@ -162,6 +162,13 @@ export interface Task {
 /** 仓仓的灰阶道具（docs/ui-calm/mascot-cangcang 专家团：同一只仓仓，靠道具区分岗位） */
 export type EmployeeProp = 'bowtie' | 'megaphone' | 'glasses' | 'beret' | 'clapper' | 'magnifier' | 'headset'
 
+/**
+ * 员工可用的 dsh 内置能力（只在高级 Agent 模式 = dsh 会话里生效，直连模式没有这些工具）：
+ * writeFiles = 在本任务工作区里读 / 写 / 编辑文件（read / write / edit / read_image）；
+ * shell = 在任务工作区里执行命令（Windows 为 pwsh），每条命令都先请老板审批。
+ */
+export type EmployeeCapability = 'writeFiles' | 'shell'
+
 /** 员工注册表条目（OFFICE-PLAN §2：{ expertId, sessionId, tools[], persona, prop }） */
 export interface Employee {
   /** 员工 id，同 BRIEF §5.3（butler / director / writer / painter / editor / leads / service） */
@@ -188,6 +195,8 @@ export interface Employee {
   desk: number
   /** 专业工具员工：少儿模式隐藏（获客专员、客服） */
   pro: boolean
+  /** dsh 内置能力（见 EmployeeCapability）；没有 = 不给任何内置工具 */
+  capabilities?: EmployeeCapability[]
 }
 
 /** BRIEF §7 角色状态机的全部状态 */

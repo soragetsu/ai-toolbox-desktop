@@ -7,7 +7,9 @@
     "dsh:prepare": "node scripts/prepare-dsh-runtime.mjs",
     "dsh:prepare:win": "node scripts/prepare-dsh-runtime.mjs --platform win32 --arch x64 --node",
     "dsh:pack:win": "node scripts/prepare-dsh-runtime.mjs --platform win32 --arch x64 --node --out ../../.dsh-pack/win32-x64 --pack --pack-dir ../../.dsh-pack/dist",
-    "dsh:probe": "tsx scripts/dsh-probe.ts"
+    "dsh:probe": "tsx scripts/dsh-probe.ts",
+    "test:dsh:builtins": "tsx scripts/dsh-builtins-smoke.ts",
+    "dsh:probe:sandbox": "tsx scripts/dsh-sandbox-probe.ts"
   },
   "dependencies": {
     "@toolbox/plugin-sdk": "workspace:*",

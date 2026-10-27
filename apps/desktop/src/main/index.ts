@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
 import type { PluginContext } from '@toolbox/plugin-sdk'
-import { isCustomEmployee, mergeEmployees } from '@toolbox/office'
+import { mergeEmployees } from '@toolbox/office'
 import imagePlugin, { comfyFor, listAssets } from '@toolbox/plugin-image'
 import editorPlugin from '@toolbox/plugin-editor'
 import servicePlugin from '@toolbox/plugin-service'
@@ -24,7 +24,7 @@ import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
 import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { registerDshInstallIpc } from './dsh-install'
-import { initOffice, officeHandoffTool, officeRoster, officeSessionTools, registerOfficeIpc } from './office'
+import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, registerOfficeIpc } from './office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
@@ -133,8 +133,18 @@ async function initCore() {
   const direct = new DirectAdapter(ctx, () => llmTarget(llmHost, 'assistant'))
   const dshDirs = dshRuntimeDirs()
   const useDsh = process.env.TOOLBOX_AGENT ? process.env.TOOLBOX_AGENT === 'dsh' : Boolean(userSettings.advancedAgent) && dshInstalled(dshDirs)
-  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）
-  const dsh = useDsh ? new DshAdapter(ctx, { home: join(app.getPath('userData'), 'dsh'), workspace: dataDir, runtimeDirs: dshDirs, sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']) }) : undefined
+  // 办公室员工 = 同一 dsh 进程里的固定会话 office-<id>，按员工注册表限制工具（见 main/office.ts）；
+  // dsh 的 cwd / workspace-write 沙箱根是 <userData>/workspaces（不是 dataDir），每个任务一个子目录；
+  // 内置读写 / 命令工具只给有对应能力的员工会话（sessionBuiltins），AI 助手 / 专家团会话一个都拿不到
+  const dsh = useDsh
+    ? new DshAdapter(ctx, {
+        home: join(app.getPath('userData'), 'dsh'),
+        workspace: join(app.getPath('userData'), 'workspaces'),
+        runtimeDirs: dshDirs,
+        sessionTools: officeSessionTools(teamOf(), userSettings['office.customEmployees']),
+        sessionBuiltins: officeSessionBuiltins(teamOf(), userSettings['office.customEmployees']),
+      })
+    : undefined
   core = dsh
     ? new AgentCore(
         dsh,
@@ -162,7 +172,8 @@ async function initCore() {
     updateCustomEmployees: (custom) => updateSettings({ 'office.customEmployees': custom }),
     llm: () => llmTarget(llmHost, 'assistant'),
     dsh,
-    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom() && !mergeEmployees(userSettings['office.customEmployees'], teamOf()).some(isCustomEmployee),
+    // 自建员工改动后 office.ts 会 updateSessions，dsh 在空闲时带新 patch 重启，所以自建员工也能走 dsh
+    dshUsable: () => Boolean(dsh?.healthy) && core.status.adapter === 'dsh' && !assistantCustom(),
   })
 }
 

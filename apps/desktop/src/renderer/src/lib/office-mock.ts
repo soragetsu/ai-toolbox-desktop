@@ -48,7 +48,8 @@ export function createOfficeMock(): Required<OfficeApi> {
     state.inbox.find((i) => i.type === 'approval' && i.taskId === taskId && i.kind === 'quote' && i.state === 'pending')
 
   const api: Required<OfficeApi> = {
-    employees: async () => employees.map((e) => ({ ...e, tools: [...e.tools] })),
+    // capabilities（dsh 内置能力）经 sanitizeEmployee 校验，与主进程一致；预览里只展示勾选，不会真的执行
+    employees: async () => employees.map((e) => ({ ...e, tools: [...e.tools], ...(e.capabilities ? { capabilities: [...e.capabilities] } : {}) })),
     tools: async () => businessTools(employees),
     async saveEmployee(input) {
       const custom = employees.filter(isCustomEmployee)

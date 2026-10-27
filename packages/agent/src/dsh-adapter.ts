@@ -6,6 +6,7 @@ import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import type { AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
 import { DshRpcProcess } from './dsh/rpc'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, type LlmUpstream } from './dsh/bridge'
+import type { BuiltinGate } from './dsh/builtin-policy'
 
 /**
  * DeepSeek Harness 适配器（调研结论见 docs/DSH.md）。
@@ -27,7 +28,10 @@ export const DSH_NODE_RANGE = '^22.19.0 || >=24.0.0'
 export interface DshOptions {
   /** dsh 的 Harness home（会话、配置、生成的插件文件）。默认 `<dataDir>/dsh` */
   home?: string
-  /** 会话工作目录，默认 ctx.dataDir */
+  /**
+   * 会话工作目录 = dsh workspace-write 沙箱的根（initialize 的 cwd，所有会话共用），默认 `<dataDir>/workspaces`。
+   * 不要用 dataDir 本身（里面有素材库 / clone / render）；按任务的子目录由 setWorkingDirectory 切换。
+   */
   workspace?: string
   /** 运行 dsh 的 Node 可执行文件。默认：TOOLBOX_DSH_NODE → 非 Electron 时用当前 node → runtimeDirs 下的 node(.exe) → PATH 中的 node */
   nodePath?: string
@@ -42,8 +46,11 @@ export interface DshOptions {
   maxTokens?: number
   /** 系统提示词（dsh persona） */
   systemPrompt?: string
-  /** 保留 dsh 内置 shell / 文件工具，默认 false */
-  builtinTools?: boolean
+  /**
+   * 按会话开放 dsh 内置工具：sessionId → 内置工具名（见 builtin-policy 的 DSH_BUILTIN_TOOLS）。
+   * 不在这里的会话（AI 助手 / 专家团 / 没勾能力的员工）一个内置工具都拿不到；全空时内置插件整行禁用。
+   */
+  sessionBuiltins?: Record<string, string[]>
   /** 单次工具调用超时，默认 30 分钟（生视频很慢） */
   toolTimeoutMs?: number
   /** 首次启动 + initialize 握手超时，默认 90s */
@@ -52,7 +59,26 @@ export interface DshOptions {
   sessionTools?: Record<string, string[]>
   /** 以此前缀开头但不在 sessionTools 里的会话不给任何工具（默认 office-） */
   sessionToolsPrefix?: string
+  /** 额外传给 dsh 子进程的环境变量（主进程环境只按白名单传，见 dshChildEnv） */
   env?: Record<string, string>
+}
+
+/** 传给 dsh 子进程的系统环境变量白名单：不含任何 *_KEY / *_TOKEN / 代理 / ELECTRON_* / NODE_OPTIONS（D0 实测 dsh 与 pwsh 在只有这些变量时正常） */
+export const DSH_ENV_ALLOW = [
+  'PATH', 'Path', 'PATHEXT', 'SystemRoot', 'SYSTEMROOT', 'SystemDrive', 'windir', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR',
+  'USERPROFILE', 'HOME', 'HOMEDRIVE', 'HOMEPATH', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'ProgramFiles', 'ProgramFiles(x86)',
+  'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'LC_ALL', 'LC_CTYPE', 'USER', 'USERNAME', 'LOGNAME', 'SHELL', 'TERM', 'TZ',
+]
+
+/** 子进程环境：系统变量白名单 + 显式传入的变量（extra 里值为 undefined 的键会被删掉） */
+export function dshChildEnv(base: NodeJS.ProcessEnv, extra: Record<string, string | undefined>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const k of DSH_ENV_ALLOW) if (typeof base[k] === 'string') out[k] = base[k] as string
+  for (const [k, v] of Object.entries(extra)) {
+    if (v === undefined) delete out[k]
+    else out[k] = v
+  }
+  return out
 }
 
 const DEFAULT_PERSONA =
@@ -70,6 +96,47 @@ export class DshAdapter implements AgentAdapter {
   private stopping = false
   /** user 消息序列指纹 → dsh 会话 id，用于把 AgentCore 的“全量历史”映射到 dsh 的有状态会话 */
   private sessions = new Map<string, string>()
+  /** 会话工具 / 内置工具配置变了：等没有进行中的回合时带新 patch 重启 */
+  private dirty = false
+  private active = 0
+  /** 会话 → 已设置的工作目录（同一目录不重复设置：每次设置都会在会话里留一条模型可见的切换消息） */
+  private cwds = new Map<string, string>()
+  private everPrompted = new Set<string>()
+  private promptedNow = new Set<string>()
+
+  /** 员工增删 / 改能力后调用；配置有变化时下次空闲回合前重启 dsh（patch 在启动时决定） */
+  updateSessions(o: { sessionTools?: Record<string, string[]>; sessionBuiltins?: Record<string, string[]> }) {
+    const before = JSON.stringify([this.opts.sessionTools ?? null, this.opts.sessionBuiltins ?? null])
+    if ('sessionTools' in o) this.opts.sessionTools = o.sessionTools
+    if ('sessionBuiltins' in o) this.opts.sessionBuiltins = o.sessionBuiltins
+    if (JSON.stringify([this.opts.sessionTools ?? null, this.opts.sessionBuiltins ?? null]) !== before) this.dirty = true
+  }
+
+  /** 会话 → 已授予的内置工具名（BuiltinPolicy 用） */
+  builtinsOf(sessionId: string): string[] {
+    return this.opts.sessionBuiltins?.[sessionId] ?? []
+  }
+
+  /** dsh 内置工具管控：本地桥 /tools/precheck 调它（未设置时内置工具一律拒绝） */
+  set builtinGate(g: BuiltinGate | undefined) {
+    this.bridge.builtinGate = g
+  }
+  get builtinGate() {
+    return this.bridge.builtinGate
+  }
+
+  /** dsh 进程（workspace-write 沙箱）的根目录 */
+  get workspaceRoot() {
+    return resolve(this.opts.workspace ?? join(this.ctx.dataDir, 'workspaces'))
+  }
+
+  private async ensureRunning() {
+    await this.starting?.catch(() => {})
+    if (!this.rpc?.alive || (this.dirty && this.active === 0)) {
+      await this.teardown()
+      await this.start(this.tools)
+    }
+  }
 
   constructor(private ctx: PluginContext, private opts: DshOptions = {}) {
     this.bridge = new DshBridge(ctx, opts.llm ?? { kind: 'cloud' })
@@ -99,6 +166,7 @@ export class DshAdapter implements AgentAdapter {
 
   async start(tools: ToolDefinition[] = this.tools) {
     this.tools = tools
+    this.dirty = false
     this.bridge.setTools(tools)
     this.toolKey = toolKeyOf(tools)
     this.starting = this.boot()
@@ -112,7 +180,7 @@ export class DshAdapter implements AgentAdapter {
 
   private async boot() {
     const home = resolve(this.opts.home ?? join(this.ctx.dataDir, 'dsh'))
-    const workspace = resolve(this.opts.workspace ?? this.ctx.dataDir)
+    const workspace = this.workspaceRoot
     mkdirSync(join(home, 'toolbox'), { recursive: true })
     mkdirSync(workspace, { recursive: true })
     const entry = this.resolveEntry()
@@ -130,7 +198,9 @@ export class DshAdapter implements AgentAdapter {
       contextWindow: this.opts.contextWindow ?? 64_000,
       maxTokens: this.opts.maxTokens ?? 8192,
       toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
-      builtinTools: this.opts.builtinTools ?? false,
+      ...(this.opts.sessionBuiltins && Object.values(this.opts.sessionBuiltins).some((l) => l.length)
+        ? { builtin: { workspaceRoot: workspace, allow: this.opts.sessionBuiltins } }
+        : {}),
       ...(this.opts.sessionTools
         ? {
             restrict: Object.fromEntries(Object.entries(this.opts.sessionTools).map(([sid, names]) => [sid, names.map(toWireName)])),
@@ -144,15 +214,13 @@ export class DshAdapter implements AgentAdapter {
       command: node,
       args: [entry, '--profile', 'sdk-minimal', '--patch', patchPath],
       cwd: workspace,
-      env: {
-        ...process.env,
+      // 主进程环境只按白名单传（登录令牌 / 各种 Key / ELECTRON_* / NODE_OPTIONS 都不给），dsh 只认本地桥口令
+      env: dshChildEnv(process.env, {
         ...this.opts.env,
         DSH_HOME: home,
         DSH_SYSTEM_PROMPT: this.opts.systemPrompt ?? DEFAULT_PERSONA,
         TOOLBOX_BRIDGE_KEY: this.bridge.secret,
-        // 防止宿主里的 ELECTRON_RUN_AS_NODE 等变量干扰独立 node
-        ELECTRON_RUN_AS_NODE: undefined,
-      },
+      }),
     })
     this.rpc = rpc
     rpc.start()
@@ -205,6 +273,8 @@ export class DshAdapter implements AgentAdapter {
     const rpc = this.rpc
     this.rpc = undefined
     this.sessions.clear()
+    this.cwds.clear()
+    this.promptedNow.clear()
     await rpc?.close().catch(() => {})
     await this.bridge.stop().catch(() => {})
   }
@@ -212,12 +282,17 @@ export class DshAdapter implements AgentAdapter {
   async chat(messages: ChatMessage[], tools: ToolDefinition[], onEvent: (e: AgentEvent) => void) {
     try {
       await this.starting?.catch(() => {})
-      // 工具集合变了（运行中又装了插件）就带着新工具重启 dsh
-      if (!this.rpc?.alive || toolKeyOf(tools) !== this.toolKey) {
+      // 工具集合变了（运行中又装了插件）或会话配置变了就带着新工具重启 dsh
+      if (!this.rpc?.alive || toolKeyOf(tools) !== this.toolKey || (this.dirty && this.active === 0)) {
         await this.teardown()
         await this.start(tools)
       }
-      await this.runTurn(messages, onEvent)
+      this.active++
+      try {
+        await this.runTurn(messages, onEvent)
+      } finally {
+        this.active--
+      }
     } catch (e: any) {
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     }
@@ -248,13 +323,24 @@ export class DshAdapter implements AgentAdapter {
    * 办公室：对固定会话（office-<员工>）发一条提示，等会话空闲后返回本轮最后一条助手文本。
    * 工具子集由 sessionTools 决定；dsh 没有 cancel，signal 中止只是不再等待（工具调用由 ToolGate 拒绝）。
    */
-  async promptSession(sessionId: string, text: string, onEvent: (e: AgentEvent) => void = () => {}, signal?: AbortSignal) {
-    await this.starting?.catch(() => {})
-    if (!this.rpc?.alive) {
-      await this.teardown()
-      await this.start(this.tools)
+  async promptSession(sessionId: string, text: string, onEvent: (e: AgentEvent) => void = () => {}, signal?: AbortSignal, opts: { cwd?: string; intro?: string } = {}) {
+    await this.ensureRunning()
+    this.active++
+    try {
+      // dsh 进程重启过（崩溃 / 会话配置变化）：会话状态没了，补上人设（第一次 prompt 时调用方自己带了）
+      if (opts.intro && this.everPrompted.has(sessionId) && !this.promptedNow.has(sessionId) && !text.includes(opts.intro)) text = `${opts.intro}\n\n${text}`
+      this.everPrompted.add(sessionId)
+      this.promptedNow.add(sessionId)
+      // 会话工作目录切到任务工作区：相对路径 / shell 的 cwd 都落在这里（沙箱根仍是 workspaceRoot，越界由 BuiltinPolicy 拦）
+      if (opts.cwd && this.cwds.get(sessionId) !== opts.cwd) {
+        mkdirSync(opts.cwd, { recursive: true })
+        await this.rpc!.request('session/working-directory/set', { sessionId, path: opts.cwd }, 30_000)
+        this.cwds.set(sessionId, opts.cwd)
+      }
+      return await this.turn(sessionId, text, onEvent, signal)
+    } finally {
+      this.active--
     }
-    return this.turn(sessionId, text, onEvent, signal)
   }
 
   private async turn(sessionId: string, text: string, onEvent: (e: AgentEvent) => void, signal?: AbortSignal) {

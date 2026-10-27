@@ -2,7 +2,7 @@ import { ipcMain, type BrowserWindow } from 'electron'
 import { basename } from 'node:path'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import {
-  DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, ToolActivity,
+  BuiltinPolicy, builtinToolsFor, DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, taskWorkspaceDir, ToolActivity,
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
@@ -45,6 +45,26 @@ export const officeBusinessTools = (tools: ToolDefinition[]): OfficeTool[] => to
 /** dsh 会话 → 允许的工具（启动 dsh 前写进 patch；restrict 前插件会再过滤成已注册的工具） */
 export function officeSessionTools(experts: ExpertLike[] = [], custom?: unknown) {
   return Object.fromEntries(mergeEmployees(custom, experts).map((e: Employee) => [e.sessionId, [...e.tools, HANDOFF_TOOL]]))
+}
+
+/**
+ * dsh 会话 → 开放的内置工具（read / write / edit / read_image / pwsh|bash），按员工能力（创作类内置员工默认有，自建员工要老板勾选）。
+ * 没有能力的员工、经理、获客、客服、AI 助手 / 专家团会话都不在这里，拿不到任何内置工具。
+ */
+export function officeSessionBuiltins(experts: ExpertLike[] = [], custom?: unknown) {
+  return Object.fromEntries(
+    mergeEmployees(custom, experts)
+      .map((e: Employee) => [e.sessionId, builtinToolsFor(e.capabilities)] as const)
+      .filter(([, names]) => names.length),
+  )
+}
+
+/** 员工名单变了：同步给 dsh（工具子集 / 内置工具在 patch 里，dsh 会在空闲时重启生效） */
+function syncDshSessions(h: OfficeHost) {
+  h.dsh?.updateSessions({
+    sessionTools: officeSessionTools(h.experts(), h.customEmployees()),
+    sessionBuiltins: officeSessionBuiltins(h.experts(), h.customEmployees()),
+  })
 }
 
 /**
@@ -94,9 +114,20 @@ export function initOffice(host: OfficeHost) {
     const directEngine = new DirectOfficeEngine(direct, host.tools, { onEvent: sink, guard, extraTools: [HANDOFF_TOOL] })
     let engine: OfficeEngine = directEngine
     if (host.dsh) {
-      host.dsh.gate = hostGate
+      const dsh = host.dsh
+      dsh.gate = hostGate
+      // dsh 内置工具：每个任务一个工作区 <userData>/workspaces/<taskId>；读写只能在本任务工作区，命令每条都走同一个审批闸门
+      const workspaceOf = (taskId: string) => taskWorkspaceDir(dsh.workspaceRoot, taskId)
+      dsh.builtinGate = new BuiltinPolicy({
+        allowed: (sid) => dsh.builtinsOf(sid),
+        workspaceOf: (sid) => {
+          const taskId = svc?.contextOf(sid)?.taskId
+          return taskId ? workspaceOf(taskId) : undefined
+        },
+        gate: hostGate,
+      })
       const usable = () => host.dshUsable?.() ?? Boolean(host.dsh?.healthy)
-      engine = new FallbackOfficeEngine(new DshOfficeEngine(host.dsh, { onEvent: sink, guard }), directEngine, {
+      engine = new FallbackOfficeEngine(new DshOfficeEngine(dsh, { onEvent: sink, guard, workspaceOf }), directEngine, {
         usable,
         activity,
         onFailure: (reason) => {
@@ -145,6 +176,7 @@ export function registerOfficeIpc() {
     const saved = sanitizeEmployee(input, team, officeBusinessTools(host().tools()).map((t) => t.name))
     const i = custom.findIndex((e) => e.id === saved.id)
     host().updateCustomEmployees(i >= 0 ? custom.map((e, j) => (j === i ? saved : e)) : [...custom, saved])
+    syncDshSessions(host())
     const next = mergedEmployees()
     ;(await svc()).updateEmployees(next)
     return next.find((e) => e.id === saved.id)!
@@ -155,6 +187,7 @@ export function registerOfficeIpc() {
     if (target && !isCustomEmployee(target)) throw new Error('内置员工不能删除')
     if (target) {
       host().updateCustomEmployees(team.filter(isCustomEmployee).filter((e) => e.id !== id))
+      syncDshSessions(host())
       const next = mergedEmployees()
       ;(await svc()).updateEmployees(next)
       return next

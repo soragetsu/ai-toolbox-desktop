@@ -35,7 +35,7 @@ Electron 主进程（AgentCore）
 
 叠加在官方 `sdk-minimal` profile 之上：
 
-1. 默认禁用 `persistent-bash` / `persistent-pwsh` / `tool-fs` / `tool-working-directory`（`sdk-minimal` 的 sandbox 是 `danger-full-access`，营销工具不需要让模型操作 shell 和文件；`DshOptions.builtinTools = true` 可保留）。
+1. 内置工具**按会话**开放（`DshOptions.sessionBuiltins`，取代原来的全局 `builtinTools`）：没有会话需要时禁用 `persistent-bash` / `persistent-pwsh` / `tool-fs`；`tool-working-directory` 永远禁用；开了读写时把 `filesystem` 换成 `dsh-fs-sandbox`、`sandbox-policy` 改成 `workspace-write`。详见文末「D0 实测结论」。
 2. 插入 `toolbox-llm`：`@deepseek-ai/dsh-llm-pi-ai`，provider `toolbox`，`api: openai-completions`，`models: [{ id: deepseek-chat, contextWindow, maxTokens, reasoningEfforts: false }]`，重试 2 次。
 3. 插入 `toolbox-bridge`：本地插件（绝对路径），config 里是工具列表（名字中的 `.` 换成 `__`，与 DirectAdapter 一致，例如 `image.generate` → `image__generate`）、桥地址、工具超时（默认 30 分钟）。
 4. 人设通过 `DSH_SYSTEM_PROMPT` 环境变量注入（`sdk-minimal` 的 `system-prompt` 行读取它）。
@@ -263,3 +263,55 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 - 没有 DeepSeek Key，未用真实 Search API / 真实模型跑过；本节所有 dsh 行为均基于本地假模型。
 - 组件产物未上传 CDN、未接 CI（Windows 产物必须在 Windows runner 上打）；mac 产物未做、未真机验证。
 - 进程内 `agent.cancel()` 做员工级取消、用 Electron 内置 Node 跑 dsh，均未实测。
+
+## D0 实测结论（2026-10-27，创作类员工启用 dsh 内置工具）
+
+> 分支 `feat/dsh-creative-tools`。dsh 0.2.1-rc.3 由 `pnpm install`（`packages/agent` 依赖，锁文件里的版本）装好后读源码 + 本机实测（Windows 11 x64，Node 22.23）。
+> 复现：`pnpm --filter @toolbox/agent dsh:probe:sandbox`（沙箱 / 工具名 / skill 探针，输出 JSON）、`pnpm --filter @toolbox/agent test:dsh:builtins`（按员工开放的端到端冒烟）。两者都用本地假模型，不需要 Key。
+> 用户已拍板：创作员工用 dsh 自带的 fs / shell，不自建 workspace 工具集；创作员工**给 shell**；创作员工都能写文件，自建员工可以勾选。范围只含创作类（复刻 / 导演 / 剪辑 / 生图 / 生视频 / 动效），不含获客、计费。
+
+### 设计稿里「未核」的问题
+
+| 问题 | 实测结论 |
+| --- | --- |
+| 内置工具名 | `sdk-minimal` + `tool-fs` 全开（`read/readImage/write/edit: true`）后，模型看到的内置工具是 `read`、`write`、`edit`、`read_image`、`pwsh`（Windows；其他平台是 `bash`）、`working_directory`；插入 skill 插件后多一个 `skill`。`sdk-minimal` 默认 `tool-fs` 只开 `read_image` |
+| `sdk-minimal` 的文件沙箱 | **默认没有围栏**：`filesystem` 行是 `dsh-fs-local`（不检查任何路径），`sandbox-policy` 是 `danger-full-access`。要围栏必须禁用 `filesystem` 行、另插 `@deepseek-ai/dsh-fs-sandbox`（patch 不能改已有行的 `name`，同名改名会被跳过），再把 `sandbox-policy` 的 config 改成 `{ mode: 'workspace-write', workspaceRoot }` |
+| workspace-write 的 fs 写 | 实测：工作区内写 / 编辑成功；工作区外写返回 `[sandbox: file access denied under workspace-write mode]`；**系统临时目录也能写**（`writableRoots` = 工作区根 + `/tmp` + `os.tmpdir()`）；带 `sandbox_permissions` 申请提权时报 `requires approval, but no approval service is composed`（没有 approval 服务就失败关闭） |
+| workspace-write 的 fs 读 | **不受限**：`read` 读到了工作区外的文件内容（`dsh-fs-sandbox` 只围写，源码注释写明 reads pass through） |
+| 按会话的工作区根 | 沙箱根 = 会话创建时的 `header.cwd`，而 SDK 会话的 cwd 统一取 `initialize` 的 `cwd`（进程级）；`session/working-directory/set` 只改「当前目录」（相对路径、shell 起始目录），**不改沙箱根**。所以没法按任务换沙箱根，只能「沙箱根 = 所有任务的上级目录 + 宿主自己按任务拦」 |
+| Windows shell 沙箱（pwsh） | 走 `dsh-sandbox-windows-acl`（受限令牌 + 能力 SID 写白名单 + Low 完整性标签）。实测：工作区内写成功；工作区外写 `PermissionDenied`；**工作区外读成功**（读到 secret 内容）；**能联网**（`Invoke-WebRequest` 打到了本机 HTTP 服务）；`TEMP` 被换成每会话私有的 `%TEMP%\dsh-xxxx` |
+| Windows ACL 沙箱的前提 | 工作区目录必须让当前用户有**完全控制**（要改 DACL 和写 SACL 完整性标签，需要 WRITE_OWNER）。放在 `C:\cc\...` 这种只给 Authenticated Users「修改」权限的目录时，每条命令都失败：`SetNamedSecurityInfoW failed (Win32 5): grantWrite(...)`（失败关闭，不会无沙箱执行）。放在 `%APPDATA%` / 用户目录下正常——`<userData>/workspaces` 满足 |
+| `TEMP` 能不能指到工作区里 | **不能**：`sandbox-local` 会 `assertTempRootOutsideWorkspace(workspaceRoot, tmpdir())`，临时目录在工作区里时拒绝。设计稿 §2.4 的「TEMP 指向 `<workspace>/.tmp`」作废 |
+| 环境变量 / HOME | 只传系统变量白名单（`DSH_ENV_ALLOW`，无任何 Key / Token / 代理 / `ELECTRON_*` / `NODE_OPTIONS`）时 dsh、pwsh 都正常启动；**没有把 HOME / USERPROFILE 改到工作区**（pwsh 与 dsh home-paths 依赖真实用户目录，且收益不大：读本来就不受限）。另实测 pwsh 子进程看不到 dsh 进程环境里的自定义变量（受限令牌用的是用户默认环境块），但 dsh 进程本身和插件能看到，所以白名单仍然必要 |
+| 原生 skill 机制 | 有，格式与 Claude 风格一致：`<root>/<名字>/SKILL.md`（或扁平 `<名字>.md`），YAML frontmatter 必须有 `name`、`description`（可选 `disable-model-invocation` / `user-invocable`）。根目录依次为 `<项目>/.dsh/skills`、`<项目>/.agents/skills`、`customSkillDirs`、`$DSH_HOME/skills`、`~/.agents/skills`（`includeDefaultRoots: true` 时；会读到用户自己的 skill，嵌入时应设 `false`）。`sdk-minimal` **不带** skill；要用就插 `@deepseek-ai/dsh-skill` + `@deepseek-ai/dsh-skill-filesystem`（`{ includeDefaultRoots: false, customSkillDirs: [...], watch: false }`）+ `@deepseek-ai/dsh-tool-skill`。实测：会话里出现 `<available_skills>` 目录，`skill({ name })` 返回 `<skill_content>` 正文。本分支**没有**接入（只记录格式，留给模板 / 工作流经验那一步） |
+| `pwsh` 工具的错误语义 | 命令失败（如 `PermissionDenied`）时 `tool/result` 的 `isError` 仍是 `false`，错误只在输出文本里 |
+
+### 本分支的做法（`feat/dsh-creative-tools`）
+
+- **按员工 / 能力开放，不再是全局开关**：`Employee.capabilities?: ('writeFiles' | 'shell')[]`。内置员工里导演、文案、画师、剪辑师默认两项都有；经理、获客、客服没有。自建员工默认没有，老板在成员编辑器「高级能力」里勾选（带风险说明），`sanitizeEmployee` 只认这两个值。`writeFiles` → `read / write / edit / read_image`，`shell` → `pwsh / bash`（`builtin-policy.ts` 的 `DSH_BUILTIN_TOOLS`）。主进程把它算成 `sessionBuiltins` 传给 `DshAdapter`；改员工后 `updateSessions()`，dsh 在没有进行中的回合时带新 patch 重启（重启后第一次 prompt 自动补人设）。因此去掉了「有自建员工就不走 dsh」的限制。
+- **`buildPatch`**：没有会话需要时 `tool-fs`、两个 shell 行整行禁用；`tool-working-directory` 永远禁用；开了读写时换 `dsh-fs-sandbox` + `workspace-write`，根是 `<userData>/workspaces`（dsh 的 `initialize` cwd，不再是 `dataDir`）。
+- **修 E2（员工白名单滤掉内置工具名）与反向泄漏**：`toolbox-bridge` 插件对**每个**会话 restrict：桥接工具按员工子集（非办公室会话 = 全部桥接工具），内置工具只给 `builtin.allow[sid]` 里的会话；restrict 失败退回「只给桥接工具」。AI 助手 / 专家团会话现在一个内置工具都拿不到（冒烟实测）。
+- **pre-execute 兜底 + 本地桥 `/tools/precheck`**：桥接工具以外的任何调用都先问宿主 `BuiltinPolicy`，宿主不可达 / 出错一律拒绝：会话没授予 → 拒绝；带 `sandbox_permissions` → 拒绝；读 / 写 / 编辑 / 读图的路径必须在**本任务工作区** `<userData>/workspaces/<taskId>`（相对路径按工作区解析；realpath 解开软链接 / junction / 8.3；拒绝 UNC、`\\?\`、备用数据流、设备名）——这一层把「读不受限」和「沙箱根是所有任务的上级」都收紧到单个任务；shell 每条命令都经同一个 `ApprovalGate` 请老板审批（审批卡工具名 `dsh.shell`「执行命令」，归类为对外发送，因为能联网）。
+- **按任务的 cwd**：`DshOfficeEngine` 对有能力的员工在每步前 `session/working-directory/set` 到任务工作区（同一目录不重复设），并在提示前加一段「任务工作区在哪、能做什么、不能越界」。
+- **环境变量白名单**：`dshChildEnv()` 只传 `DSH_ENV_ALLOW` 里的系统变量 + `DSH_HOME` / `DSH_SYSTEM_PROMPT` / `TOOLBOX_BRIDGE_KEY`。
+- 直连模式（DirectAdapter，默认）不变：没有这些内置工具。
+
+### 残余风险（必须如实告知老板）
+
+1. **Windows 上 shell 只限制写，不限制读、不隔离网络**：批准一条命令 = 这条命令能读到用户能读的任何文件（浏览器资料、SSH 密钥、其他文档），并能把内容发到任何网址。唯一的防线是老板逐条审批（「本任务内同类都批准」会放行之后所有命令）。成员编辑器的勾选说明里写了这一条。
+2. **shell 的写围栏是所有任务的上级目录**：ACL 写授权给的是沙箱根 `<userData>/workspaces`，一条被批准的命令可以改别的任务的工作区，也可以写系统临时目录。fs 工具不受影响（宿主按任务拦）。
+3. **fs 工具的 TOCTOU**：宿主 precheck 与 dsh 实际写盘之间若工作区内的目录被换成指向外面的 junction，理论上可能越界；dsh-fs-sandbox 自己也会在写前重新 canonicalize（但它的根是上级目录）。
+4. **审批等待的超时没有实测**：shell 审批挂在 `tools/pre-execute` 钩子里等待；dsh 对 pre-execute 是否有超时、老板很久不批会怎样，没有测。
+5. **只在 Windows 实测**：macOS（Seatbelt）/ Linux（bwrap / Landlock）的读与网络行为没有实测；按源码 Seatbelt / bwrap 也只围写。
+6. 任务工作区目前不自动清理（每个任务一个目录，留着方便老板找产出）。
+
+### 测试结果（本分支）
+
+| 命令 | 结果 |
+| --- | --- |
+| `pnpm -r --no-bail typecheck` / `pnpm build` | 通过 |
+| `pnpm --filter @toolbox/agent test` | 65 项里 64 通过；`dsh-install.test.ts` 在 Git Bash 下失败（PATH 里的 GNU tar 把 `C:` 当远程主机，main 上同样失败），在 PowerShell 下 4/4 通过 |
+| `pnpm --filter @toolbox/office test` | 57 / 57 通过 |
+| `pnpm test:dsh` | 通过 |
+| `pnpm --filter @toolbox/agent test:dsh:builtins` | 12 / 12 通过（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
+| `pnpm --filter @toolbox/agent dsh:probe:sandbox` | 结论见上表 |
