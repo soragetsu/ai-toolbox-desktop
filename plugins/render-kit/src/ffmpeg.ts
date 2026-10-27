@@ -36,19 +36,36 @@ export function overlayArgs(o: {
   baseHasAudio: boolean
   crf?: number
   preset?: string
+  /** 自定义层（各自一条透明层，局部帧 0 起）：按 z 排，z < 50 压在内置层下面，z ≥ 50 压在上面；setpts 对齐到全片的 startFrame */
+  customs?: { layer: string; startFrame: number; z: number }[]
 }): string[] {
+  const customs = [...(o.customs ?? [])].map((c, k) => ({ ...c, input: 2 + k })).sort((a, b) => a.z - b.z || a.startFrame - b.startFrame)
   const args = ['-y', '-hide_banner', '-loglevel', 'error', '-i', o.base, ...layerInputArgs(o.layer)]
+  for (const c of o.customs ?? []) args.push(...layerInputArgs(c.layer))
+  const sfxIn = 2 + customs.length
   if (o.sfx) args.push('-i', o.sfx)
   const fc = [
     `[0:v]scale=${o.width}:${o.height}:force_original_aspect_ratio=increase,crop=${o.width}:${o.height},setsar=1,fps=${fpsArg(o.fps)}[base]`,
     `[1:v]format=rgba[layer]`,
-    `[base][layer]overlay=0:0:eof_action=pass:format=auto,format=yuv420p[v]`,
   ]
+  // overlay 链：base → custom(z<50) → 内置层 → custom(z≥50)
+  const chain = [...customs.filter((c) => c.z < 50), { input: 1, layer: '', startFrame: 0, z: 50 }, ...customs.filter((c) => c.z >= 50)]
+  let prev = 'base'
+  chain.forEach((c, k) => {
+    let src = 'layer'
+    if (c.input !== 1) {
+      src = `c${c.input}`
+      fc.push(`[${c.input}:v]format=rgba,setpts=PTS-STARTPTS+${Math.max(0, Math.round(c.startFrame))}/(${fpsArg(o.fps)}*TB)[${src}]`)
+    }
+    const out = k === chain.length - 1 ? 'v' : `o${k}`
+    fc.push(`[${prev}][${src}]overlay=0:0:eof_action=pass:format=auto${out === 'v' ? ',format=yuv420p' : ''}[${out}]`)
+    prev = out
+  })
   let audio: string[] = []
   if (o.sfx && o.baseHasAudio) {
-    fc.push(`[0:a][2:a]amix=inputs=2:normalize=0:duration=first:dropout_transition=0[a]`)
+    fc.push(`[0:a][${sfxIn}:a]amix=inputs=2:normalize=0:duration=first:dropout_transition=0[a]`)
     audio = ['-map', '[a]']
-  } else if (o.sfx) audio = ['-map', '2:a']
+  } else if (o.sfx) audio = ['-map', `${sfxIn}:a`]
   else if (o.baseHasAudio) audio = ['-map', '0:a']
   args.push('-filter_complex', fc.join(';'), '-map', '[v]', ...audio)
   args.push('-c:v', 'libx264', '-preset', o.preset ?? 'veryfast', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p',

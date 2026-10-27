@@ -1,0 +1,16 @@
+{
+  "kind": "render-kit.custom",
+  "version": 1,
+  "name": "柱状图生长",
+  "description": "DOM：按 params 里的数据逐根长出横向柱状图，数值跟着滚动",
+  "durationFrames": 75,
+  "params": {
+    "title": "三款手机续航（小时）",
+    "unit": "h",
+    "items": [
+      { "label": "A 款", "value": 9 },
+      { "label": "B 款", "value": 14 },
+      { "label": "C 款", "value": 21 }
+    ]
+  }
+}

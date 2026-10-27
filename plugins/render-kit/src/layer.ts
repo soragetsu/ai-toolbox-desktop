@@ -7,6 +7,7 @@ import type { ResolvedEvent, ResolvedTimeline } from '@toolbox/plugin-clone'
 import { COMPONENTS, COMPONENT_IDS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
 import { toHtml } from './html'
 import { clone, isNum } from './params'
+import { CUSTOM_LIMITS, checkParams, customHash, loadCustomLayer, type LoadedCustom } from './custom'
 import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from './types'
 
 export const RENDER_KIT_VERSION = '0.1.0'
@@ -25,6 +26,36 @@ export const TEMPLATE_COMPONENT: Record<string, ComponentId | undefined> = {
 
 /** 合法但不在动画层的组件名（素材 / 音乐 / 人物 / 其他；sfx 另有音效通道） */
 const NON_LAYER = ['broll', 'music', 'person', 'other', 'sfx']
+
+/** 自定义层（智能体写的 HTML/JS，见 custom.ts）：motion / overlay-ui（读片识别出的小动效 / 片内界面）也走这里 */
+export const CUSTOM_COMPONENTS = ['custom', 'motion', 'overlay-ui'] as const
+/** 自定义层默认叠在字幕（z=50）下面 */
+export const CUSTOM_Z = 40
+
+/** 一个自定义层实例：dir 是工作区里的目录（加载 / 校验在 prepareCustoms，计划阶段只排窗口） */
+export interface CustomInstance {
+  id: string
+  dir: string
+  startFrame: number
+  /** 不含；没给时 = startFrame + layer.json 的 durationFrames（prepareCustoms 填上） */
+  endFrame?: number
+  z: number
+  params: Record<string, unknown>
+  events?: string[]
+  /** 源码 + 资源 + params 的哈希（prepareCustoms 填上，planId 用它） */
+  hash?: string
+}
+
+/** render.layer / clone.build 的 layer.custom：直接指定一个自定义层（at = 模板事件 id，取它的窗口） */
+export interface CustomSpec {
+  id?: string
+  dir: string
+  startFrame?: number
+  at?: string
+  endFrame?: number
+  z?: number
+  params?: Record<string, unknown>
+}
 
 /** 整场组件：文字从 params 来（模板事件 params / LayerOptions.params），缺了按事件文字推导；推不出来的必须给 params */
 const SCENE: ComponentId[] = ['steps', 'breakdown', 'balance', 'points', 'chat', 'stat', 'quote', 'compare']
@@ -73,6 +104,8 @@ export interface LayerOptions {
   progressBar?: boolean
   /** 额外实例（审阅页手加的组件） */
   extra?: { id?: string; component: ComponentId; startFrame: number; endFrame: number; params?: Record<string, unknown> }[]
+  /** 自定义层（工作区里的目录，契约见 render.templates） */
+  custom?: CustomSpec[]
 }
 
 export interface LayerPlan {
@@ -82,6 +115,8 @@ export interface LayerPlan {
   fps: number
   totalFrames: number
   instances: Instance[]
+  /** 自定义层（单独渲成透明层，按 z 叠进成片） */
+  customs: CustomInstance[]
   /** 音效事件（榜单揭晓 / 落位 + 模板 sfx 事件）：与画面共用同一张排期 */
   sfx: SfxEvent[]
   skipped: { event: string; component: string; reason: string }[]
@@ -189,7 +224,20 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
   const skipped: LayerPlan['skipped'] = []
   const unknownComponents: LayerPlan['unknownComponents'] = []
   const instances: Instance[] = []
+  const customs: CustomInstance[] = []
   const sfx: SfxEvent[] = []
+
+  /** 自定义层：params.dir 是目录，params.z 是叠放次序，其余原样作为 window.__params 的覆盖 */
+  const addCustom = (id: string, raw: Record<string, unknown>, start: number, end: number | undefined, events?: string[]) => {
+    const { dir, z, ...params } = raw as Record<string, any>
+    if (typeof dir !== 'string' || !dir.trim()) return false
+    if (z !== undefined && !(isNum(z) && z >= 0 && z <= 100)) { errors.push(`${id}（自定义层）：z 要是 0–100 的数（默认 ${CUSTOM_Z}，字幕是 50）`); return true }
+    const s = Math.max(0, Math.min(total, Math.round(start)))
+    const e = end === undefined ? undefined : Math.max(s, Math.min(total, Math.round(end)))
+    if (s >= total || (e !== undefined && e <= s)) { warnings.push(`${id}（自定义层）：窗口为空，跳过`); return true }
+    customs.push({ id, dir: dir.trim(), startFrame: s, ...(e !== undefined ? { endFrame: e } : {}), z: z ?? CUSTOM_Z, params, ...(events ? { events } : {}) })
+    return true
+  }
 
   const add = (id: string, component: ComponentId, start: number, end: number, raw: Record<string, unknown>, events?: string[]) => {
     const s = Math.max(0, Math.min(total, Math.round(start)))
@@ -215,10 +263,18 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
       sfx.push({ frame: e.startFrame, kind: 'hit', source: e.id })
       continue
     }
+    if ((CUSTOM_COMPONENTS as readonly string[]).includes(e.component)) {
+      if (!addCustom(e.id, own, e.startFrame, e.endFrame, [e.id])) {
+        const why = `事件 ${e.id}（${e.component}）需要一个自定义层才能渲染：在任务工作区写自定义层目录（layer.json + main.js，render.templates 有契约和示例），先 render.preview 预览，再把事件的 params.dir（或 layer.params["${e.id}"].dir）指向它；这次没有渲染`
+        skipped.push({ event: e.id, component: e.component, reason: why })
+        warnings.push(why)
+      }
+      continue
+    }
     if (!component) {
       const name = e.component
       if (NON_LAYER.includes(name)) { skipped.push({ event: e.id, component: name, reason: '不属于动画层（素材 / 音乐 / 人物在主轨，C5 合成接线）' }); continue }
-      const known = [...COMPONENT_IDS, ...Object.keys(COMPONENT_ALIAS)]
+      const known = [...COMPONENT_IDS, ...Object.keys(COMPONENT_ALIAS), ...CUSTOM_COMPONENTS]
       const suggest = known.filter((k) => editDistance(k, name.toLowerCase()) <= 2)
       unknownComponents.push({ event: e.id, component: name, suggest })
       warnings.push(`事件 ${e.id} 的 component「${name}」动画层不认识，这个事件没有渲染${suggest.length ? `；是不是想写 ${suggest.join(' / ')}` : ''}。可用：${known.join('、')}；是素材 / 音乐 / 人物就写 broll / music / person`)
@@ -291,11 +347,30 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
     if (!COMPONENTS[x.component]) { errors.push(`extra[${k}]：没有组件 ${x.component}`); continue }
     add(x.id || `extra-${k + 1}`, x.component, x.startFrame, x.endFrame, x.params ?? {})
   }
+  for (const [k, x] of (Array.isArray(o.custom) ? o.custom : []).entries()) {
+    const id = typeof x?.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : `custom-${k + 1}`
+    if (!x || typeof x.dir !== 'string' || !x.dir.trim()) { errors.push(`custom[${k}]：缺少 dir（工作区里自定义层目录的相对路径，如 "motion/price-burst"）`); continue }
+    let start = x.startFrame
+    let end = x.endFrame
+    if (x.at !== undefined) {
+      const ev = events.find((e) => e.id === x.at)
+      if (!ev) { errors.push(`custom[${k}]：at「${x.at}」不是时间线里的事件 id（可用：${events.slice(0, 12).map((e) => e.id).join('、')}${events.length > 12 ? ' …' : ''}）`); continue }
+      start ??= ev.startFrame
+      end ??= ev.endFrame
+    }
+    if (!(isNum(start) && Number.isInteger(start) && start >= 0)) { errors.push(`custom[${k}]：要给 startFrame（整数帧）或 at（事件 id）`); continue }
+    if (end !== undefined && !(isNum(end) && end > start)) { errors.push(`custom[${k}]：endFrame 要大于 startFrame`); continue }
+    if (customs.some((c) => c.id === id)) { errors.push(`custom[${k}]：id「${id}」重复`); continue }
+    if (x.params !== undefined && (!x.params || typeof x.params !== 'object' || Array.isArray(x.params))) { errors.push(`custom[${k}]：params 要是对象`); continue }
+    addCustom(id, { ...(x.params ?? {}), dir: x.dir, ...(x.z !== undefined ? { z: x.z } : {}) }, start, end)
+  }
+  if (customs.length > CUSTOM_LIMITS.maxLayers) errors.push(`自定义层有 ${customs.length} 个，一次最多 ${CUSTOM_LIMITS.maxLayers} 个：合并几个层，或拆成几段出片`)
 
   if (errors.length) throw new LayerError(errors)
   instances.sort((a, b) => a.z - b.z || a.startFrame - b.startFrame || a.id.localeCompare(b.id))
   sfx.sort((a, b) => a.frame - b.frame || a.source.localeCompare(b.source))
-  return { version: RENDER_KIT_VERSION, width, height, fps, totalFrames: total, instances, sfx: sfx.filter((x) => x.frame >= 0 && x.frame < total), skipped, unknownComponents, warnings: [...new Set(warnings)] }
+  customs.sort((a, b) => a.z - b.z || a.startFrame - b.startFrame || a.id.localeCompare(b.id))
+  return { version: RENDER_KIT_VERSION, width, height, fps, totalFrames: total, instances, customs, sfx: sfx.filter((x) => x.frame >= 0 && x.frame < total), skipped, unknownComponents, warnings: [...new Set(warnings)] }
 }
 
 // ---------- 逐帧 ----------
@@ -337,7 +412,34 @@ export function frameHtml(plan: LayerPlan, frame: number, stage: Stage = makeSta
 
 /** 构建 id：计划内容的哈希（同一计划 = 同一 id，可复用 / 比对） */
 export function planId(plan: LayerPlan): string {
-  return createHash('sha1').update(JSON.stringify({ v: plan.version, w: plan.width, h: plan.height, fps: plan.fps, n: plan.totalFrames, i: plan.instances })).digest('hex').slice(0, 12)
+  const customs = (plan.customs ?? []).map((c) => ({ id: c.id, s: c.startFrame, e: c.endFrame, z: c.z, h: c.hash ?? c.dir }))
+  return createHash('sha1').update(JSON.stringify({ v: plan.version, w: plan.width, h: plan.height, fps: plan.fps, n: plan.totalFrames, i: plan.instances, ...(customs.length ? { c: customs } : {}) })).digest('hex').slice(0, 12)
+}
+
+/**
+ * 把加载好的自定义层挂到计划上：params = layer.json 的 params 被实例 params 覆盖；hash = 源码 + 资源 + params；
+ * 没给 endFrame 的按 durationFrames 补上；层比窗口长时提示会被截断。返回 warnings。
+ */
+export function attachCustoms(plan: LayerPlan, loaded: Map<string, LoadedCustom>): string[] {
+  const warnings: string[] = []
+  for (const c of plan.customs) {
+    const l = loaded.get(c.id)
+    if (!l) throw new LayerError([`自定义层 ${c.id}（${c.dir}）没有加载`])
+    warnings.push(...l.warnings)
+    c.params = checkParams(l.label, c.params)
+    c.hash = customHash(l, { ...(l.manifest.params ?? {}), ...c.params })
+    const n = l.manifest.durationFrames
+    if (c.endFrame === undefined) c.endFrame = Math.min(plan.totalFrames, c.startFrame + n)
+    if (n > c.endFrame - c.startFrame) warnings.push(`自定义层 ${c.id}（${c.dir}）有 ${n} 帧，窗口只有 ${c.endFrame - c.startFrame} 帧，超出部分不会出现`)
+  }
+  return warnings
+}
+
+/** 从任务工作区加载计划里的全部自定义层（路径围栏 / 上限 / lint 都在这一步，失败抛 CustomLayerError） */
+export function prepareCustoms(plan: LayerPlan, workspace: string | undefined): { loaded: Map<string, LoadedCustom>; warnings: string[] } {
+  const loaded = new Map<string, LoadedCustom>()
+  for (const c of plan.customs) loaded.set(c.id, loadCustomLayer(c.dir, workspace))
+  return { loaded, warnings: attachCustoms(plan, loaded) }
 }
 
 /** 全部帧的 HTML 与去重：相同内容只截一次（静止的榜单 / 空白帧很多） */

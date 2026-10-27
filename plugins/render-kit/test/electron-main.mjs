@@ -2,4 +2,5 @@
 import { register } from 'tsx/esm/api'
 
 register()
-await import('./electron-job.ts')
+const job = JSON.parse(process.env.RK_JOB ?? '{}')
+await import(job.script === 'custom' ? './custom-electron-job.ts' : './electron-job.ts')

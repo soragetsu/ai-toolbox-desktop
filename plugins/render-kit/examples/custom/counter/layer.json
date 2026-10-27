@@ -1,0 +1,8 @@
+{
+  "kind": "render-kit.custom",
+  "version": 1,
+  "name": "数字滚动 + 粒子",
+  "description": "canvas：数字从 from 滚到 to，到位时炸开一圈粒子（粒子用 __rk.random 固定种子，每帧重算）",
+  "durationFrames": 60,
+  "params": { "from": 0, "to": 39.9, "decimals": 1, "prefix": "¥", "suffix": "", "label": "到手价", "color": "#FFE14D" }
+}
