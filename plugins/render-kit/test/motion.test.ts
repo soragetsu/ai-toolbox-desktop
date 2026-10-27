@@ -1,5 +1,5 @@
 /**
- * 动效数学与两个整场图解组件（steps 流程步骤 / breakdown 拆解收拢）：纯函数、离线，含确定性。
+ * 动效数学与三个整场图解组件（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比）：纯函数、离线，含确定性。
  */
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
 import {
-  COMPONENTS, back, bezier, bezierPath, breakdownSchedule, cardFontSize, cardSlots, expo, frameHtml, frameTable, labelFontSize, linkPoints, makeStage, out5, pageHtml, planLayer, settle,
+  COMPONENTS, back, balanceLayout, balanceSchedule, beamAngle, bezier, bezierPath, breakdownSchedule, cardFontSize, cardSlots, expo, frameHtml, frameTable, labelFontSize, linkPoints, makeStage, out5, pageHtml, planLayer, settle,
   smooth5, spring, stepsSchedule, strokeDash, toHtml, vis, type FrameCtx,
 } from '../src/index'
 import { makeTimeline } from './fixture'
@@ -142,6 +142,44 @@ test('拆解图：校验；卡片落位不越界；概念 → 拆解 → 收拢�
   assert.equal(at(199), '')
 })
 
+// ---------- balance ----------
+
+test('天平排期：三阶段放得下，窗口过短中文报错', () => {
+  const s = balanceSchedule([0, 200], 0.35, 0.7, true)
+  assert.equal(s.tilt[0], 70)
+  assert.ok(s.panel![1] <= 200)
+  assert.equal(balanceSchedule([0, 200], 0.35, 0.7, false).panel, null)
+  assert.throws(() => balanceSchedule([0, 200], 0.7, 0.35, true), /tiltAt/)
+  assert.throws(() => balanceSchedule([0, 60], 0.35, 0.7, true), /立起与落盘阶段/)
+  assert.throws(() => balanceSchedule([0, 100], 0.35, 0.7, true), /倾斜阶段/)
+  assert.throws(() => balanceSchedule([0, 200], 0.35, 0.95, true), /结论阶段/)
+})
+
+test('天平：横梁倾角方向 / 过冲 / 落定 / 打平回零；校验；逐帧状态；横竖屏不越界', () => {
+  assert.equal(beamAngle('right', 0, 11), 0)
+  assert.ok(Math.abs(beamAngle('right', 1, 11) - 11) < 1e-9)
+  assert.ok(Math.abs(beamAngle('left', 1, 11) + 11) < 1e-9)
+  assert.ok(Math.max(...Array.from({ length: 41 }, (_, i) => beamAngle('right', i / 40, 11))) > 11) // 过冲
+  assert.ok(Math.abs(beamAngle('even', 1, 11)) < 1e-9)
+  assert.match(COMPONENTS.balance.normalize({ left: '买', right: '' }, stage, [0, 200]).errors.join(), /左右两边/)
+  assert.match(COMPONENTS.balance.normalize({ left: '买', right: '租' }, stage, [0, 50]).errors.join(), /立起与落盘/)
+  const r = COMPONENTS.balance.normalize({ title: '买还是租', left: '买房', right: '租房', win: 'right', verdict: '先租后买', note: '看现金流' }, stage, [0, 200])
+  assert.deepEqual(r.errors, [])
+  const at = (f: number, st = stage) => { const n = COMPONENTS.balance.renderFrame(r.params, 0, ctxAt(f, 0, 200, st)); return n ? toHtml(n) : '' }
+  assert.doesNotMatch(at(2), /买房/)
+  assert.match(at(60), /买房/)
+  assert.doesNotMatch(at(60), /更胜一筹/)
+  assert.match(at(110), /更胜一筹/)
+  assert.doesNotMatch(at(110), /先租后买/)
+  assert.match(at(190), /先租后买/)
+  assert.equal(at(199), '')
+  for (const st of [stage, makeStage(1920, 1080, 30, 200), makeStage(540, 960, 30, 200)]) {
+    const L = balanceLayout(st)
+    assert.ok(L.pivot[0] - L.half - L.panW / 2 >= 0 && L.pivot[0] + L.half + L.panW / 2 <= st.width, `${st.width}`)
+    assert.ok(L.verdictY < st.height && L.baseY < L.verdictY)
+  }
+})
+
 // ---------- 确定性 ----------
 
 test('确定性：两个图解逐帧 HTML 与渲染顺序无关、两次计划一致，且全部走静态可序列化', () => {
@@ -150,6 +188,7 @@ test('确定性：两个图解逐帧 HTML 与渲染顺序无关、两次计划�
     width: 540, height: 960, captions: false,
     extra: [
       { id: 'flow', component: 'steps', startFrame: 10, endFrame: 190, params: { steps: ['写文案', '生画面', '配音'], done: '搞定' } },
+      { id: 'bal', component: 'balance', startFrame: 5, endFrame: 205, params: { left: '买房', right: '租房', win: 'even', verdict: '看情况' } },
       { id: 'bd', component: 'breakdown', startFrame: 20, endFrame: 200, params: { concept: '蒸馏', parts: ['字效', '排版', '路径'], conclusion: '方法' } },
     ],
   })

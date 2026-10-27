@@ -12,6 +12,7 @@
 - `src/easing.ts`：缓动（五次平滑、五次缓出、指数缓出、回弹、弹簧、衰减落定）、可见度包络、三次贝塞尔、描边生长，改写自各模板包 `motion.js` / `lib.js` 的动效函数，用 TypeScript 重写，改为帧号驱动的纯函数；描边生长改用 `pathLength` 归一化。
 - `src/components/steps.ts`：改写自 vibrant-color-performance「四步骤 → 完成确认」的演出思路。
 - `src/components/breakdown.ts`：改写自 stage-performance「概念 → 分解 → 收拢」的演出思路。
+- `src/components/balance.ts`：改写自 paper-balance「天平先倾斜再回稳」的演出思路（横梁倾斜过冲回摆落定、托盘随端点悬挂）；未使用其插图、人物与字体。
 - `src/page.ts` 的图片解码等待与重试一次：参考其 `scripts/render_project.mjs` 的图片解码防护。
 
 以下为该项目的许可全文：
