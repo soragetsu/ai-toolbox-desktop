@@ -3,7 +3,22 @@
 > 交接文档。2026-10-28 由一条真实任务（办公室「帮我复刻一下这条视频的动效…」）的实测报错整理而成。
 > 目标读者：接手修 bug 的人。每条都带可复查的证据位置，不需要重跑就能核对。
 
-## 0. 怎么复现 / 去哪儿看
+## 0. 本地跑起来（第一次接手）
+
+```bash
+corepack enable                                  # pnpm 9.12.0；Node 22+（本机实测 Node 24 也可）
+pnpm install
+pnpm --filter @toolbox/agent dsh:prepare:win      # 强烈建议：把 dsh 运行时装进 resources/bin/dsh
+                                                  # 约 790 MB（产物已 gitignore），不装则走直连、本文件一半问题复现不了
+pnpm dev                                          # 桌面端；首次是登录页，没有云端服务就点「离线体验（跳过登录）」
+```
+
+- 设置 → 高级：打开「高级 Agent 模式」；同一页的「免费模式」默认开（不计积分、不弹付费审批）
+- **换模型 / 换提供方要重启应用**才生效（dsh 的 patch 在启动时决定）
+- 打包：`pnpm dist:win:dsh` 内嵌运行时；不带 dsh 的 `pnpm dist:win` 需要先发布组件清单，见 `docs/DEPLOY.md`
+- 若在 Electron 宿主环境（某些 IDE / Agent 终端）里跑，先 `Remove-Item Env:ELECTRON_RUN_AS_NODE`，否则 Electron 会以纯 Node 模式启动并崩在 `electron.app.setPath`
+
+## 1. 怎么复现 / 去哪儿看
 
 | 看什么 | 位置 |
 | --- | --- |
@@ -14,7 +29,7 @@
 
 关键前提：**只有走 dsh 的回合才有 per-tool 日志**。走直连（direct）的回合，工具失败只留在 agent 的 step `summary` 文字里，没有结构化记录 —— 这本身是个可改进点（见 P2-9）。
 
-## 1. 本分支已修（别再重复修）
+## 2. 本分支已修（别再重复修）
 
 | 问题 | 修法 | 位置 |
 | --- | --- | --- |
@@ -25,7 +40,7 @@
 | 高级模式开着却静默显示「直连」，看不出原因 | `agentStatus()` 增加 `kernelNote`，设置页直接显示原因 | `main/index.ts`、`preload`、`pages/Settings.tsx` |
 | 积分计费挡住开发实测 | 全局免费模式（server `BILLING_MODE=free` + 桌面 `billingFree`），见 `CLAUDE.md` 顶部与 `docs/DEPLOY.md` §6 | — |
 
-## 2. 待修（按优先级）
+## 3. 待修（按优先级）
 
 ### P0 · 会让任务直接判死，改动都很小
 
@@ -54,7 +69,7 @@
 | P2-11 | 模型输出长度上限 | `「官方云端」还没输出正文就到了长度上限` 4 次（读图 / 长输出）。`clone.script` / `editor.copywrite` 已有「换更大预算重试一次」的自适应，**读图这条没有**；补的时候要配合回执避免重复扣费 |
 | P2-12 | 取消后的连锁报错 | `任务已取消，不再执行工具` ×5，属噪音，可在取消后直接停掉工具入口 |
 
-## 3. 已知取舍（别当成 bug 再报）
+## 4. 已知取舍（别当成 bug 再报）
 
 - 免费模式（`BILLING_MODE=free` / `billingFree`）只免「积分」，**上游 Key 额度照烧**；自动重试可能重复消耗。见 `CLAUDE.md` 顶部。
 - 恢复后的 `office-<员工>` 会话会带着上一轮对话历史（dsh 持久化）。要「每次启动干净开始」得改会话轮换策略。
