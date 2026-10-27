@@ -51,7 +51,7 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 
 ## 5. 预览与报错
 
-`render.preview { dir: "motion/price-burst", frames?: [0, 20, 44], params? }`：渲几帧 PNG，并做**确定性自检**（首 / 中 / 尾 + 约 12 个抽样帧换窗口倒序再渲一遍，必须逐字节一致）和**全透明检查**。失败时返回 `{ ok: false, report }`，不算工具失败：
+`render.preview { dir: "motion/price-burst", frames?: [0, 20, 44], params? }`：渲几帧 PNG，并做**确定性自检**（首 / 中 / 尾 + 约 12 个抽样帧换窗口倒序再渲一遍，必须逐像素一致）和**全透明检查**。失败时返回 `{ ok: false, report }`，不算工具失败：
 
 | stage | 含义 | 常见改法 |
 | --- | --- | --- |
@@ -60,7 +60,8 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 | timeout / setup-timeout / budget | 太慢或死循环 | 减少计算量 / DOM 数 |
 | dom-limit | 元素太多 | 改用 canvas |
 | blank | 抽样帧全透明 | 元素是否在 #stage 里、尺寸 / 颜色 / 位置 |
-| nondeterministic | 同一帧两次不一样 | 去掉跨帧状态，随机数用 `__rk.random` |
+| nondeterministic | 同一帧两次不一样（`report.diffs` 给每帧的像素差异比例、差异范围、两次截图 `…/nondeterministic/f<帧>-a.png` / `-b.png`，以及同窗口重渲是否又变） | 打开两张截图看差在哪；「重渲又变了」= 每调一次就累积（计数器 / 不清空的 canvas）；「重渲不变」= 依赖之前渲过哪些帧；随机数用 `__rk.random` |
+| load（编码） | main.js / layer.json 不是 UTF-8（报错写明 UTF-16LE / GBK 等） | 用写文件工具重写；命令行别用 PowerShell 5.1 的 `>` / Out-File / 默认 Set-Content |
 | blocked | 请求被拦（附 URL）/ 建了 iframe 等 | 不能联网、不能嵌套页面；图片放 assets/ |
 | memory / crashed | 内存超限 / 渲染进程退出 | canvas 别超画布、别每帧建大数组 |
 

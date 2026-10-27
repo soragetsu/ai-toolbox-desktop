@@ -392,3 +392,37 @@ D1 ─> C2（custom 的 dir 路径检查复用 D1 的函数）
 3. 若本机有进程监听 127.0.0.1:9，被拦的流量会发到它（只在本机）。
 4. 内存看门狗是 500ms 轮询 working set，快速分配可能先触发 V8 / 系统 OOM（进程崩溃，返回 crashed）。
 5. 没有 V8 堆上限兜底（已移除全局 `--max-old-space-size`），内存只靠 1.5 GB working set 看门狗与 canvas 尺寸上限。
+## 自定义层确定性自检：不一致从哪来（2026-10-28，TASK-CUSTOM-LAYER-DETERMINISM）
+
+本节覆盖 §3.3「比较 PNG 的哈希」的说法；冲突时以本节为准。
+
+背景：任务 `task_mvr3ptut_1` 里 `motion/ai-temp` 被判「第 263、293、302 帧两次渲染不一致（共比了 15 帧）」，成片失败；同一目录的 `main.js` 随后被读成 `invalid UTF-8 text`。
+
+**两类来源的区别**（报错里要能分开）：
+
+| | (a) 脚本有跨帧状态 | (b) 自检本身的比较有 bug |
+| --- | --- | --- |
+| 例子 | 模块级计数器 / 累加变量、`__frame` 里记「上一帧」或「第一次到达某帧」的值、不 `clearRect` 的 canvas、每帧 append 元素、画进 canvas 的 `new Image()` 没等加载 | 两遍窗口尺寸 / DPI 不同、滚动位置不同、PNG 编码参数不同（像素相同字节不同）、字体 / 图片没 settle、局部重绘让抗锯齿差 1 |
+| 同一窗口紧接着重渲同一帧 | 计数器类：**又变了**；顺序依赖类：不变 | 不变 |
+| 新窗口、**同样顺序**再渲 | 与第一遍**一致**（状态只取决于渲过哪些帧） | 窗口 / 编码类问题：仍可能不一致 |
+| 像素差异 | 差异集中在某个元素的范围里，最大通道差通常很大（255） | 零星像素、最大通道差 1–2（抗锯齿），或整幅（尺寸 / DPI） |
+
+**证据（本机 Chrome 156 headless，按 `host.ts` 的截帧参数：`setDeviceMetricsOverride` 1 倍、透明底、`captureScreenshot fromSurface + optimizeForSpeed`、每帧前 `__rk.blank()`；1080×1920、303 帧、15 个抽样帧；窗口 A 顺序、新窗口 B 倒序、第三个新窗口 A2 与 A 同序）：**
+
+- 纯函数层（文字 + 阴影 + 旋转缩放、渐变圆角盒 + box-shadow、canvas 80 个 `__rk.random` 粒子、SVG）：A / B / A2 三遍 **PNG 字节与像素全部相同**——换窗口、换顺序、尺寸 / DPI、PNG 编码在 Chromium 上都不产生假差异；
+- 元素写在 `#stage` 外（`document.body`）或子元素显式 `visibility: visible`（`blank()` 藏不住）：同样全部相同，没观察到局部重绘抖动；
+- 模块级计数器、不清空的 canvas：A vs B **全部不同**（最大通道差 255），A vs A2 **全部相同**——差异来自渲染顺序（脚本状态），与换窗口无关；
+- 只在后段生效的计数器（`f > 250` 才显示 `n`）：303 帧的层只有最后几个抽样帧（268、282、302）判不一致，**与实测「15 帧里只有 263、293、302 不一致」的形态一致**。
+
+**结论**：现有证据指向 (a)。`ai-temp/main.js` 原件在另一台机器上（而且当时已经读不出来），本机拿不到，所以**这一条没有用原脚本复核**；(b) 里只找到一个理论缺陷——旧版比 PNG 字节哈希，像素相同而编码不同时会误判——实测 Chromium 下字节是稳定的，不是这次的成因，但已改掉。Electron 内置 Chromium 版本不同，A/B/A2 实验还没在 Electron 上跑过（本机没有 Electron 二进制）。
+
+**改动**（`plugins/render-kit/src/custom-render.ts`、`png.ts`、`custom.ts`）：
+
+- 比较改为「先比字节，不同再解码逐像素比」，判定仍是**像素完全相同**（没有容差、抽样帧数不变、不降级为告警）；
+- 不一致时在窗口 B 里紧接着再渲一次这一帧做定性（`repeat: changed | stable`），A / B（以及变化了的 B2）截图写到渲染目录旁的 `nondeterministic/f<帧>-a.png`、`-b.png`、`-b2.png`；
+- `report.diffs` 给每帧的像素差异比例、差异像素数、最大通道差、差异外接框与「在画面哪个角」，`message` 里也带同样的摘要与路径；`hint` 按定性给出不同改法（每调一次就变 / 依赖渲染顺序 / 零星 1–2 级像素像抗锯齿，交给开发者）；
+- `render.preview` 的 `report.diffs` 保留绝对路径（同 `snapshot`，是结果）；`render.layer` / `clone.build` 的抛错文本照旧去本机路径，截图路径显示为 `<data>/render/…/nondeterministic/f263-a.png`。
+
+**main.js 编码**：`invalid UTF-8 text` 是读文件工具的报错，不在 render-kit；最常见的成因是智能体用 Windows PowerShell 5.1 写文件（`>` / `Out-File` 默认 UTF-16LE 带 BOM，`Set-Content` 默认本地 ANSI = GBK）。render-kit 加载自定义层时现在检测 UTF-16LE / BE（带或不带 BOM）、UTF-32、非法 UTF-8（多半 GBK，附行号），报 `load` 错误写明具体编码，并给出改法（用写文件工具重写；命令行用 `Set-Content -Encoding utf8` 或 `[IO.File]::WriteAllText(…, UTF8Encoding($false))`）。不自动转码：工作区里的文件本身要改对，读文件工具才读得了。UTF-8 带 BOM 照常加载。
+
+回归：`plugins/render-kit/test/custom-determinism.test.ts`（假宿主 + 本机 Chrome CDP 真截图，`test/chromium.ts` 的 `chromiumHost`）。

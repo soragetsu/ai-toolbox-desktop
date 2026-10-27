@@ -149,12 +149,32 @@ export interface LoadedCustom {
 export type CustomStage =
   | 'path' | 'load' | 'lint' | 'setup' | 'setup-timeout' | 'frame' | 'timeout' | 'dom-limit' | 'blank' | 'nondeterministic' | 'budget' | 'blocked' | 'host' | 'memory' | 'crashed'
 
+/** 一帧不一致的证据：像素差异、差异框、两次截图路径，以及「同一窗口连着重渲」的结果（区分累积状态 / 依赖渲染顺序） */
+export interface FrameDiffEvidence {
+  frame: number
+  /** 差异像素比例（0–1）；PNG 无法解码时没有 */
+  ratio?: number
+  changedPixels?: number
+  totalPixels?: number
+  maxDelta?: number
+  box?: { x: number; y: number; w: number; h: number }
+  region?: string
+  /** 窗口 A（顺序渲）与窗口 B（新窗口倒序渲）的截图 */
+  a: string
+  b: string
+  /** 窗口 B 里紧接着把这一帧再渲一次：和第一次 B 相同 = 'stable'，不同 = 'changed'（路径见 b2） */
+  repeat?: 'stable' | 'changed'
+  b2?: string
+}
+
 export interface CustomReport {
   layer: string
   stage: CustomStage
   frame?: number
   /** nondeterministic：不一致的帧号 */
   frames?: number[]
+  /** nondeterministic：每帧的像素差异与两次截图路径（路径是结果，报错去路径时保留） */
+  diffs?: FrameDiffEvidence[]
   message: string
   where?: string
   console?: string[]
@@ -223,6 +243,49 @@ function readPlain(label: string, path: string, name: string, max: number): Buff
   return readFileSync(path)
 }
 
+/**
+ * 源码文本必须是 UTF-8（可带 BOM）。智能体用命令行写文件时常见的坑：Windows PowerShell 5.1 的 `>` / Out-File 默认写 UTF-16LE（带 BOM），
+ * Set-Content 默认写本地 ANSI（中文系统是 GBK）——这些按 UTF-8 读出来是乱码，之前只会得到「invalid UTF-8 text」或莫名其妙的 lint 报错。
+ * 这里认出具体编码，报 load 错误并给出可执行的改法（不自动转码：工作区里的文件本身也要改对，别的读文件工具才读得了）。
+ */
+export function detectTextEncoding(buf: Buffer): { ok: true } | { ok: false; encoding: string; detail?: string } {
+  if (buf.length >= 4 && buf[0] === 0xff && buf[1] === 0xfe && buf[2] === 0 && buf[3] === 0) return { ok: false, encoding: 'UTF-32LE（带 BOM）' }
+  if (buf.length >= 4 && buf[0] === 0 && buf[1] === 0 && buf[2] === 0xfe && buf[3] === 0xff) return { ok: false, encoding: 'UTF-32BE（带 BOM）' }
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) return { ok: false, encoding: 'UTF-16LE（带 BOM）' }
+  if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) return { ok: false, encoding: 'UTF-16BE（带 BOM）' }
+  // 没有 BOM 的 UTF-16：ASCII 为主的代码里，每两个字节就有一个 0
+  const n = Math.min(buf.length, 4096)
+  if (n >= 4) {
+    let even = 0
+    let odd = 0
+    for (let i = 0; i < n; i++) if (buf[i] === 0) (i % 2 ? odd++ : even++)
+    if (odd > n / 4 && even < n / 50) return { ok: false, encoding: 'UTF-16LE（无 BOM）' }
+    if (even > n / 4 && odd < n / 50) return { ok: false, encoding: 'UTF-16BE（无 BOM）' }
+  }
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(buf)
+  } catch {
+    // 找第一个非法字节的位置（行号），给智能体定位
+    let bad = 0
+    for (let lo = 0, hi = buf.length; lo < hi;) {
+      const mid = (lo + hi) >> 1
+      try { new TextDecoder('utf-8', { fatal: true }).decode(buf.subarray(0, mid)); lo = mid + 1; bad = mid } catch { hi = mid }
+    }
+    const line = buf.subarray(0, bad).toString('latin1').split('\n').length
+    return { ok: false, encoding: '不是合法 UTF-8（多半是 GBK / ANSI 本地编码）', detail: `第 ${line} 行附近（第 ${bad} 字节）` }
+  }
+  return { ok: true }
+}
+
+const ENCODING_HINT = '用写文件工具（write / edit）重新写入这个文件——它们写 UTF-8；用命令行写时：PowerShell 5.1 不要用 > / Out-File / 不带参数的 Set-Content（分别写 UTF-16LE 和 GBK），改用 Set-Content -Encoding utf8 或 [IO.File]::WriteAllText(路径, 内容, (New-Object Text.UTF8Encoding $false))；已经写坏的文件可以 Get-Content 读出后用上面的方式按 UTF-8 另存'
+
+/** 按 UTF-8 解码源码 / 清单；别的编码报 load 错误并说明是哪种编码、怎么改 */
+export function decodeText(label: string, name: string, buf: Buffer): string {
+  const enc = detectTextEncoding(buf)
+  if (!enc.ok) fail(label, 'load', `${name} 的编码是 ${enc.encoding}${enc.detail ? `，${enc.detail}` : ''}，不是 UTF-8：请用 UTF-8 保存`, ENCODING_HINT, { where: name })
+  return buf.toString('utf8').replace(/^﻿/, '')
+}
+
 export function parseManifest(label: string, text: string): CustomManifest {
   let m: any
   try {
@@ -258,7 +321,7 @@ export function loadCustomDir(abs: string, label: string): LoadedCustom {
   const entries = readdirSync(abs, { withFileTypes: true })
   if (!entries.some((e) => e.name === 'layer.json')) fail(label, 'load', '缺少 layer.json', '每个自定义层目录都要有 layer.json（见 render.templates 的最小示例）')
   if (!entries.some((e) => e.name === 'main.js')) fail(label, 'load', '缺少 main.js', 'main.js 里定义 window.__frame = (f, ctx) => { ... }')
-  const manifest = parseManifest(label, readPlain(label, join(abs, 'layer.json'), 'layer.json', 64 * 1024).toString('utf8'))
+  const manifest = parseManifest(label, decodeText(label, 'layer.json', readPlain(label, join(abs, 'layer.json'), 'layer.json', 64 * 1024)))
   const sources: Partial<Record<SourceName, string>> = {}
   let sourceBytes = 0
   const assets: { name: string; data: Buffer }[] = []
@@ -268,7 +331,7 @@ export function loadCustomDir(abs: string, label: string): LoadedCustom {
     if ((SOURCE_FILES as readonly string[]).includes(e.name)) {
       const buf = readPlain(label, join(abs, e.name), e.name, CUSTOM_LIMITS.sourceBytes)
       sourceBytes += buf.length
-      sources[e.name as SourceName] = buf.toString('utf8').replace(/^﻿/, '')
+      sources[e.name as SourceName] = decodeText(label, e.name, buf)
       continue
     }
     if (e.name === 'assets') {

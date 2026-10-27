@@ -1,19 +1,19 @@
 /**
  * 自定义层渲染（docs/AGENT-DRIVEN-CREATION.md §3.3–§3.5）：
  * - 拼装：页面 + assets 写到渲染目录（不再回读工作区），经 rk-layer: 协议只伺服这个目录 + 字体（不用 file:）；
- * - 确定性自检：抽首 / 中 / 尾 + 均匀 8 帧 + 按层 hash 定种子挑 4 帧（限时，超时后只保证首中尾），窗口 A 顺序、新窗口 B 倒序，比较 PNG 哈希；同时判「全透明」；
+ * - 确定性自检：抽首 / 中 / 尾 + 均匀 8 帧 + 按层 hash 定种子挑 4 帧（限时，超时后只保证首中尾），窗口 A 顺序、新窗口 B 倒序，逐像素比较（必须完全相同）；
+ *   不一致时给每帧的像素差异比例 / 差异范围 / 两次截图路径，并在同一窗口重渲一次做定性；同时判「全透明」；
  * - 正式渲染：分批、每批开头一张空白帧（同 render.ts）、每帧 ≤ 2 秒、整层 ≤ max(60 秒, 帧数 × 0.5 秒)，PNG 序列 → 透明层；
  * - 预览：只渲指定的几帧 + 自检，失败返回 { ok: false, report }（不抛异常，免得智能体改三版就被连续失败刹车）。
  */
-import { createHash } from 'node:crypto'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { CUSTOM_LIMITS, CustomLayerError, assertInside, customHash, safeRmDir, type CustomReport, type CustomStage, type LoadedCustom } from './custom'
+import { CUSTOM_LIMITS, CustomLayerError, assertInside, customHash, safeRmDir, type CustomReport, type CustomStage, type FrameDiffEvidence, type LoadedCustom } from './custom'
 import { customPageHtml, whereInMain } from './custom-page'
 import { LAYER_EXT, alphaEncodeArgs, runFfmpeg, type LayerCodec } from './ffmpeg'
 import type { CustomStep, CustomSurface, RenderHost } from './host'
-import { pngFullyTransparent } from './png'
+import { boxRegion, pngDiff, pngFullyTransparent, type PngDiff } from './png'
 import { frameBatches, runBatches, shardCount } from './shard'
 
 export interface CustomEnv {
@@ -33,7 +33,6 @@ export interface Assembled {
 }
 
 const pad = (n: number) => String(n).padStart(6, '0')
-const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex')
 
 /** 拼装渲染目录：dir 必须在 parent 里（任何 rm / 写入之前断言） */
 export async function assembleCustom(c: LoadedCustom, params: Record<string, unknown>, env: CustomEnv, dir: string, parent: string): Promise<Assembled> {
@@ -126,10 +125,46 @@ export interface CheckOptions {
   /** 两遍合计的时间预算（毫秒）：超出后不再加抽样帧（首 / 中 / 尾和要保存的帧总会渲） */
   budgetMs?: number
   now?: () => number
+  /** 不一致时两次截图写到哪里（默认渲染目录旁的 nondeterministic/） */
+  evidenceDir?: string
+}
+
+/** 两次截图是否一致：先比字节，字节不同再逐像素比（同样的像素换个 PNG 编码参数字节就不同，那不是渲染差异）；判定仍是「像素完全相同」，没有容差 */
+function samePixels(x: Buffer, y: Buffer): { same: boolean; diff?: PngDiff } {
+  if (x.equals(y)) return { same: true }
+  const diff = pngDiff(x, y)
+  if (!diff) return { same: false } // 读不了的 PNG 格式：退回字节比较
+  return { same: diff.changed === 0, diff }
+}
+
+const pct = (r: number) => (r === 0 ? '0%' : r >= 0.001 ? `${(r * 100).toFixed(2)}%` : `${(r * 100).toPrecision(2)}%`)
+
+/** 一帧证据的中文摘要（报错 message 用） */
+export function evidenceText(e: FrameDiffEvidence): string {
+  const px = e.ratio === undefined ? '像素差异未知（PNG 格式无法逐像素比较，只比了字节）'
+    : `像素差异 ${pct(e.ratio)}（${e.changedPixels} / ${e.totalPixels} 像素，最大通道差 ${e.maxDelta}${e.box ? `，差异范围 x=${e.box.x} y=${e.box.y} ${e.box.w}×${e.box.h}，在画面${e.region}` : ''}）`
+  const rep = e.repeat === 'changed' ? `；同一窗口紧接着重渲这一帧又变了（${e.b2}）` : e.repeat === 'stable' ? '；同一窗口紧接着重渲这一帧结果不变' : ''
+  return `第 ${e.frame} 帧 ${px}，截图 A=${e.a} B=${e.b}${rep}`
 }
 
 /**
- * 确定性自检 + 全透明判定：窗口 A 顺序渲「要保存的帧 ∪ 抽样帧」、新窗口 B 倒序渲抽样帧（每帧前一张空白帧），PNG 哈希必须一致。
+ * 不一致的定性（docs/AGENT-DRIVEN-CREATION.md「自定义层确定性自检：不一致从哪来」）：
+ * - 同一窗口连着渲两次同一帧都不一样 → __frame 每调一次就累积一次状态（模块级计数器、不清空的 canvas、不断 append 的元素），一定是脚本的问题；
+ * - 同一窗口重渲稳定、但和顺序渲的窗口 A 不同 → 画面取决于之前渲过哪些帧（记住了上一帧 / 第一次到达某帧时的值、按需创建后不复位），
+ *   或画进 canvas 的图片没挂进 DOM、没等加载完；
+ * - 只有零星像素、最大通道差 ≤ 2 → 像抗锯齿 / 局部重绘抖动（宿主侧），仍判失败，但提示把截图交给开发者。
+ */
+export function nondeterministicHint(ev: FrameDiffEvidence[]): string {
+  const base = hintFor('nondeterministic', '')
+  if (ev.some((e) => e.repeat === 'changed')) return `同一窗口里连着渲两次同一帧结果都不同：__frame 每被调用一次就改变一次状态（模块级计数器 / 累加变量、没 clearRect 的 canvas、每帧 append 新元素）。改成每帧只由 f 算出画面：canvas 先 clearRect，元素在 __setup 建好、__frame 只改属性。${base}`
+  if (ev.length && ev.every((e) => e.maxDelta !== undefined && e.maxDelta <= 2 && (e.ratio ?? 1) < 0.001)) return `只差零星几个像素、每个通道最多差 ${Math.max(...ev.map((e) => e.maxDelta ?? 0))}：像抗锯齿 / 局部重绘抖动，可能不是脚本的问题——把报告里的两张截图交给开发者；同时检查是否有亚像素位移（transform 的小数）叠加阴影 / 模糊。`
+  return `画面取决于之前渲过哪些帧（顺序渲和倒序渲结果不同，但同一窗口重渲稳定）：__frame 里不要记「上一帧」「第一次到达某帧」的值，不要按需创建元素后不复位；画进 canvas 的图片要在 __setup 里建好并挂进 DOM（或等它 decode 完）。对照报告里两张截图的差异范围找对应元素。${base}`
+}
+
+/**
+ * 确定性自检 + 全透明判定：窗口 A 顺序渲「要保存的帧 ∪ 抽样帧」、新窗口 B 倒序渲抽样帧（每帧前一张空白帧），两次截图的像素必须完全相同。
+ * 不一致时：在窗口 B 里紧接着再渲一次这一帧（定性用），把 A / B 两张截图写到 evidenceDir（f<帧>-a.png / f<帧>-b.png），
+ * 报告里给每帧的像素差异比例、最大通道差、差异范围与截图路径。抽样帧数与「完全相同」的判定都不放宽。
  * keep 里的帧回调 onShot（预览写 PNG）。返回窗口 A 的截图与实际比较过的帧。
  */
 export async function checkCustom(c: LoadedCustom, a: Assembled, env: CustomEnv, keep: number[], onShot?: (f: number, png: Buffer) => Promise<void>, o: CheckOptions = {}): Promise<{ shots: Map<number, Buffer>; compared: number[] }> {
@@ -140,28 +175,70 @@ export async function checkCustom(c: LoadedCustom, a: Assembled, env: CustomEnv,
   const core = new Set(coreFrames(n))
   const keepSet = new Set(keep)
   const out = new Map<number, Buffer>()
-  const pass = async (order: number[], save: boolean, limit: number) => {
+  const probes = probeFrames(n, c.hash)
+  const probeSet = new Set(probes)
+  const pngA = new Map<number, Buffer>()
+  const pngB = new Map<number, Buffer>()
+  const diffs = new Map<number, { diff?: PngDiff; again?: Buffer }>()
+  // 窗口 A：顺序渲，保存抽样帧的截图
+  {
     const s = await openReady(c, a, env)
-    const hashes = new Map<number, string>()
     try {
-      for (const f of order) {
-        if (!core.has(f) && !(save && keepSet.has(f)) && now() - t0 > limit) continue
+      for (const f of [...new Set([...keep, ...probes])].sort((x, y) => x - y)) {
+        if (!core.has(f) && !keepSet.has(f) && now() - t0 > budget / 2) continue
         await s.blank()
         const png = await shot(c, a, s, f)
-        hashes.set(f, sha(png))
-        if (save) { out.set(f, png); if (keepSet.has(f)) await onShot?.(f, png) }
+        out.set(f, png)
+        if (probeSet.has(f)) pngA.set(f, png)
+        if (keepSet.has(f)) await onShot?.(f, png)
       }
     } finally {
       await s.close().catch(() => {})
     }
-    return hashes
   }
-  const probes = probeFrames(n, c.hash)
-  const ha = await pass([...new Set([...keep, ...probes])].sort((x, y) => x - y), true, budget / 2)
-  const hb = await pass(probes.filter((f) => ha.has(f)).reverse(), false, budget)
-  const compared = probes.filter((f) => ha.has(f) && hb.has(f))
-  const bad = compared.filter((f) => ha.get(f) !== hb.get(f))
-  if (bad.length) throw new CustomLayerError({ layer: c.label, stage: 'nondeterministic', frames: bad, message: `第 ${bad.join('、')} 帧两次渲染结果不一致（换窗口、倒序渲染；共比了 ${compared.length} 帧）`, hint: hintFor('nondeterministic', '') })
+  // 窗口 B：新窗口倒序渲；不一致的帧紧接着在同一窗口再渲一次（区分「每调一次就变」与「取决于渲染顺序」）
+  {
+    const s = await openReady(c, a, env)
+    try {
+      for (const f of probes.filter((x) => pngA.has(x)).reverse()) {
+        if (!core.has(f) && now() - t0 > budget) continue
+        await s.blank()
+        const png = await shot(c, a, s, f)
+        pngB.set(f, png)
+        const cmp = samePixels(pngA.get(f)!, png)
+        if (cmp.same) continue
+        await s.blank()
+        diffs.set(f, { diff: cmp.diff, again: await shot(c, a, s, f) })
+      }
+    } finally {
+      await s.close().catch(() => {})
+    }
+  }
+  const compared = probes.filter((f) => pngA.has(f) && pngB.has(f))
+  const bad = compared.filter((f) => diffs.has(f))
+  if (bad.length) {
+    const dir = o.evidenceDir ?? join(dirname(a.dir), 'nondeterministic')
+    await safeRmDir(dir, dirname(dir))
+    await mkdir(dir, { recursive: true })
+    const evidence: FrameDiffEvidence[] = []
+    for (const f of bad) {
+      const { diff, again } = diffs.get(f)!
+      const e: FrameDiffEvidence = { frame: f, a: join(dir, `f${f}-a.png`), b: join(dir, `f${f}-b.png`) }
+      await writeFile(e.a, pngA.get(f)!)
+      await writeFile(e.b, pngB.get(f)!)
+      if (diff) Object.assign(e, { ratio: diff.ratio, changedPixels: diff.changed, totalPixels: diff.total, maxDelta: diff.maxDelta, ...(diff.box ? { box: diff.box, region: boxRegion(diff.box, diff.width, diff.height) } : {}) })
+      if (again) {
+        if (samePixels(pngB.get(f)!, again).same) e.repeat = 'stable'
+        else { e.repeat = 'changed'; e.b2 = join(dir, `f${f}-b2.png`); await writeFile(e.b2, again) }
+      }
+      evidence.push(e)
+    }
+    throw new CustomLayerError({
+      layer: c.label, stage: 'nondeterministic', frames: bad, diffs: evidence,
+      message: `第 ${bad.join('、')} 帧两次渲染结果不一致（窗口 A 顺序渲、新窗口 B 倒序渲，两边同尺寸 / 1 倍缩放 / 每帧前空白帧；共比了 ${compared.length} 帧）：${evidence.map(evidenceText).join('；')}`,
+      hint: nondeterministicHint(evidence),
+    })
+  }
   if (compared.length && compared.every((f) => pngFullyTransparent(out.get(f)!) === true))
     throw new CustomLayerError({ layer: c.label, stage: 'blank', frames: compared, message: `抽样的第 ${compared.join('、')} 帧全部透明`, hint: hintFor('blank', '') })
   return { shots: out, compared }
