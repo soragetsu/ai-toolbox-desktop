@@ -381,7 +381,7 @@ D1 ─> C2（custom 的 dir 路径检查复用 D1 的函数）
 - **新 realm**：宿主收到子 frame 的 `frame-created` 立即杀渲染进程；页面运行时拦 `createElement(NS)`、所有节点插入与 HTML 字符串入口（插入前扫描 + 插入后用 `window.length` 复核）、`contentWindow`、`document.write` / `execCommand` / `setHTMLUnsafe`，closed shadow root 一律开成 open；lint 也拦。
 - **时钟 / 随机**：`Date.prototype.constructor` 指向安全构造器（堵 `new (new Date(0).constructor)()`），Performance.prototype、`crypto.getRandomValues` / `randomUUID` / `subtle`、`Event.timeStamp`、`document.lastModified`、Intl 无参格式化、Temporal 都处理；`document.timeline.currentTime` 返回当前帧时间；调用原件一律走预先取到的 `Reflect.apply`，`Function.prototype` 与 `Reflect` 冻结；任何一处锁失败 `ready()` 报错。
 - **路径穿越**：实例 id 必须匹配 `^[\w-]{1,40}$` 且不是设备名（`addCustom`、`custom[].id`、`attachCustoms` / `prepareCustoms`），每个拼接点（`render.ts` 的 `custom/<id>` 与 `custom-<id>`、`writeCustomSnapshot`、`assembleCustom`、`seq`）在 rm / 写入前断言在父目录内；要清理的目录是链接时拒绝。
-- **资源**：settle 额外等 CSS 背景 / 遮罩图（样式表与 style 属性里的 `url()`）、SVG `<image>`，只认本层 `assets/`，失败明确报错；字体加载失败也报错。canvas 单边 ≤ 8192、面积 ≤ 4096²（lint + 运行时）；渲染进程 working set 超 1.5 GB 由看门狗杀进程；主进程给渲染进程加 `--max-old-space-size=2048`（用户自己传了 js-flags 不覆盖）；超时用 `forcefullyCrashRenderer`（没有就按 pid 杀）再 destroy；同时最多 3 个自定义层窗口。
+- **资源**：settle 额外等 CSS 背景 / 遮罩图（样式表与 style 属性里的 `url()`）、SVG `<image>`，只认本层 `assets/`，失败明确报错；字体加载失败也报错。canvas 单边 ≤ 8192、面积 ≤ 4096²（lint + 运行时）；渲染进程 working set 超 1.5 GB 由看门狗杀进程；不再给渲染进程加全局 `--max-old-space-size`（会连主界面一起限制，收益只是兜底，已移除）；超时用 `forcefullyCrashRenderer`（没有就按 pid 杀）再 destroy；同时最多 3 个自定义层窗口。
 - **确定性自检**：首 / 中 / 尾 + 均匀 8 帧 + 按层 hash 定种子 4 帧，两遍合计 30 秒预算，超出后只保证首 / 中 / 尾。
 - **报错去路径**：`render.preview` / `render.layer` / `clone.build` 的报错里工作区、数据目录、字体目录换成 `<workspace>` / `<data>` / `<fonts>`（帧截图路径是结果，保留）。
 
@@ -391,4 +391,4 @@ D1 ─> C2（custom 的 dir 路径检查复用 D1 的函数）
 2. 页面运行时只在本机 Chrome（headless，file: 加载）里验证过；Electron 内置 Chromium 版本不同，新增的 DOM 插入入口（例如以后的新 API）可能绕过 JS 层守卫——此时靠 `frame-created` 杀进程、CSP（about:blank 继承）与进程层网络隔离兜底，最坏结果是读到真实时间（不确定）而不是外传数据。
 3. 若本机有进程监听 127.0.0.1:9，被拦的流量会发到它（只在本机）。
 4. 内存看门狗是 500ms 轮询 working set，快速分配可能先触发 V8 / 系统 OOM（进程崩溃，返回 crashed）。
-5. `--max-old-space-size=2048` 作用于全部渲染进程（含主界面）。
+5. 没有 V8 堆上限兜底（已移除全局 `--max-old-space-size`），内存只靠 1.5 GB working set 看门狗与 canvas 尺寸上限。

@@ -37,8 +37,6 @@ app.setPath('userData', join(app.getPath('appData'), BRAND.legacyName))
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
 // rk-layer：render-kit 自定义层页面专用（只在各自的独立分区上 handle，默认分区上没有处理函数）
 protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme, { ...RK_SCHEME_PRIVILEGES, privileges: { ...RK_SCHEME_PRIVILEGES.privileges } }])
-// 渲染进程 V8 堆上限（主要防智能体写的自定义层吃光内存；自定义层窗口另有 working set 看门狗）。用户自己传了 js-flags 就不覆盖
-if (!app.commandLine.hasSwitch('js-flags')) app.commandLine.appendSwitch('js-flags', '--max-old-space-size=2048')
 
 let win: BrowserWindow
 let core: AgentCore
