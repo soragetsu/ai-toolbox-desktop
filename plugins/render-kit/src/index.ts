@@ -6,6 +6,7 @@ import { resolveTemplate, type ResolvedTimeline, type SlotVoice, type TargetScri
 import { COMPONENT_IDS } from './components/index'
 import { planId, planLayer, prepareCustoms, type LayerOptions } from './layer'
 import { CUSTOM_EXAMPLES } from './custom-examples.gen'
+import { scrubError } from './custom'
 import { runPreview, runTemplates, type PreviewToolInput, type TemplatesToolInput } from './custom-tools'
 import { renderHost } from './host'
 import { renderLayer, type RenderResult } from './render'
@@ -25,6 +26,7 @@ export * from './render'
 export * from './png'
 export * from './custom'
 export * from './custom-page'
+export * from './custom-protocol'
 export * from './custom-render'
 export * from './custom-tools'
 export { CUSTOM_EXAMPLES, CUSTOM_GUIDE, CUSTOM_GUIDE_NAME } from './custom-examples.gen'
@@ -71,6 +73,18 @@ export async function timelineOf(i: LayerInput): Promise<ResolvedTimeline> {
 }
 
 export async function runLayer(i: LayerInput, ctx: PluginContext): Promise<LayerResult> {
+  try {
+    return await runLayerInner(i, ctx)
+  } catch (e) {
+    // 给智能体看的报错 / 堆栈里不带本机绝对路径
+    throw scrubError(e, agentRoots(ctx))
+  }
+}
+
+/** 报错里要替换掉的本机路径前缀 */
+export const agentRoots = (ctx: PluginContext): [string | undefined, string][] => [[ctx.workspace, '<workspace>'], [ctx.dataDir, '<data>'], [ctx.settings?.fontsDir as string | undefined, '<fonts>']]
+
+async function runLayerInner(i: LayerInput, ctx: PluginContext): Promise<LayerResult> {
   const host = renderHost()
   if (!host) throw new Error('动画层渲染需要桌面端的离屏窗口（当前宿主没有注入渲染器）')
   const timeline = await timelineOf(i)

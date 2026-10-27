@@ -338,14 +338,19 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         if (plan.customs.length) {
           customs = new Map()
           record.snapshots.custom = {}
-          for (const c of plan.customs) {
-            const loaded = kit.loadCustomLayer(c.dir, ctx.workspace)
-            const path = join(inputDir, 'custom', c.id)
-            await kit.writeCustomSnapshot(loaded, path)
-            customs.set(c.id, loaded)
-            record.snapshots.custom[c.id] = { dir: c.dir, path, hash: loaded.hash }
+          try {
+            for (const c of plan.customs) {
+              const loaded = kit.loadCustomLayer(c.dir, ctx.workspace)
+              // id 校验 + 越界断言在 kit.writeCustomSnapshot 里（rm / 写入之前）
+              const path = await kit.writeCustomSnapshot(loaded, join(inputDir, 'custom'), c.id)
+              customs.set(c.id, loaded)
+              record.snapshots.custom[c.id] = { dir: c.dir, path, hash: loaded.hash }
+            }
+            record.warnings.push(...kit.attachCustoms(plan, customs))
+          } catch (e) {
+            // 给智能体看的报错里不带本机绝对路径
+            throw kit.scrubError(e, [[ctx.workspace, '<workspace>'], [ctx.dataDir, '<data>']])
           }
-          record.warnings.push(...kit.attachCustoms(plan, customs))
         }
       }
     })

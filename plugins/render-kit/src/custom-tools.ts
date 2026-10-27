@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path'
 import { outsideWorkspace, workspaceTampered, type PluginContext } from '@toolbox/plugin-sdk'
 import { resolveFont } from '@toolbox/plugin-analyze'
 import { COMPONENTS, COMPONENT_IDS } from './components/index'
-import { CUSTOM_LIMITS, CustomLayerError, loadCustomLayer, type CustomReport } from './custom'
+import { CUSTOM_LIMITS, CustomLayerError, loadCustomLayer, scrubError, scrubReport, type CustomReport } from './custom'
 import { CUSTOM_EXAMPLES, CUSTOM_GUIDE, CUSTOM_GUIDE_NAME } from './custom-examples.gen'
 import { previewCustom, type PreviewResult } from './custom-render'
 import { renderHost } from './host'
@@ -25,6 +25,18 @@ export interface PreviewToolInput {
 const bad = (layer: string, message: string, hint: string): { ok: false; report: CustomReport; frames: []; warnings: [] } => ({ ok: false, report: { layer, stage: 'load', message, hint }, frames: [], warnings: [] })
 
 export async function runPreview(i: PreviewToolInput, ctx: PluginContext): Promise<PreviewResult> {
+  const roots: [string | undefined, string][] = [[ctx.workspace, '<workspace>'], [ctx.dataDir, '<data>'], [ctx.settings?.fontsDir as string | undefined, '<fonts>']]
+  let r: PreviewResult
+  try {
+    r = await previewInner(i, ctx)
+  } catch (e) {
+    throw scrubError(e, roots)
+  }
+  // 报错里的本机路径换成占位（帧截图的路径是结果，保留）
+  return r.ok ? r : { ...r, report: { ...scrubReport(r.report, roots), ...(r.report.snapshot ? { snapshot: r.report.snapshot } : {}) } }
+}
+
+async function previewInner(i: PreviewToolInput, ctx: PluginContext): Promise<PreviewResult> {
   const label = typeof i?.dir === 'string' ? i.dir : String(i?.dir)
   const width = Math.round(i?.width ?? 1080)
   const height = Math.round(i?.height ?? 1920)

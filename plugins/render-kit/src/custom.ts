@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { outsideWorkspace, workspaceTampered } from '@toolbox/plugin-sdk'
 
 export const CUSTOM_KIND = 'render-kit.custom'
@@ -31,7 +31,92 @@ export const CUSTOM_LIMITS = {
   minBudgetMs: 60_000,
   /** 预览一次最多几帧 */
   previewFrames: 12,
+  /** 确定性自检（两遍）总预算：首 / 中 / 尾三帧总会比；其余抽样帧超出预算就不再加 */
+  checkBudgetMs: 30_000,
+  /** canvas 单边 / 面积上限（静态检查 + 页面运行时 + 宿主内存看门狗） */
+  canvasSide: 8192,
+  canvasPixels: 4096 * 4096,
+  /** 渲染进程内存上限（working set，宿主每 500ms 查一次，超了直接杀进程） */
+  rendererMemoryMB: 1536,
+  /** 同时存在的自定义层离屏窗口上限 */
+  maxWindows: 3,
 } as const
+
+/** 自定义层实例 id：只允许 [A-Za-z0-9_-]，1–40 个字符（会拼进渲染目录名），且不能是 Windows 保留设备名 */
+export const CUSTOM_ID_RE = /^[\w-]{1,40}$/
+const WIN_RESERVED = /^(con|prn|aux|nul|com\d|lpt\d|conin\$|conout\$)$/i
+export const validCustomId = (id: unknown): id is string => typeof id === 'string' && CUSTOM_ID_RE.test(id) && !WIN_RESERVED.test(id)
+
+/** target 必须严格在 parent 里面（resolve 之后比较；不认 ..、其他盘符、UNC） */
+export function assertInside(target: string, parent: string, what = '路径'): string {
+  const p = resolve(parent)
+  const t = resolve(target)
+  const rel = relative(p, t)
+  if (!rel || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel) || /^[\\/]{2}/.test(t)) throw new Error(`${what}不在预期目录里，拒绝读写`)
+  return t
+}
+
+/** parent 下以实例 id 命名的子目录：id 不合法或解析后越界都抛错（在任何 rm / 写入之前调用） */
+export function customChildPath(parent: string, id: unknown, prefix = ''): string {
+  if (!validCustomId(id)) throw new Error(`自定义层 id「${String(id).slice(0, 60)}」不合法：只能用字母、数字、_、-（1–40 个字符）`)
+  const t = assertInside(join(parent, `${prefix}${id}`), parent, `自定义层 ${id} 的目录`)
+  if (relative(resolve(parent), t).includes(sep)) throw new Error(`自定义层 ${id} 的目录不在预期目录里`)
+  return t
+}
+
+/** 递归删除前的围栏：必须在 parent 里，且自身不是链接 / junction（链接只能删链接本身，这里直接拒绝） */
+export async function safeRmDir(target: string, parent: string): Promise<void> {
+  const t = assertInside(target, parent, '要清理的目录')
+  let st
+  try { st = lstatSync(t) } catch (e: any) { if (e?.code === 'ENOENT') return; throw e }
+  if (st.isSymbolicLink()) throw new Error('要清理的目录是链接 / junction，拒绝删除')
+  const { rm } = await import('node:fs/promises')
+  await rm(t, { recursive: true, force: true })
+}
+
+/**
+ * 给智能体看的报错里去掉本机绝对路径：数据目录 / 工作区等前缀换成占位（<data> / <workspace>），
+ * 同时处理 \ 与 /、大小写（Windows）和 file:/// 形式。
+ */
+export function scrubPaths(text: string, roots: [string | undefined, string][]): string {
+  let out = text
+  const list = roots.filter((r): r is [string, string] => !!r[0] && r[0].length > 3).sort((a, b) => b[0].length - a[0].length)
+  for (const [root, label] of list) {
+    const variants = new Set<string>()
+    const r = root.replace(/[\\/]+$/, '')
+    for (const v of [r, r.replace(/\\/g, '/'), r.replace(/\//g, '\\')]) {
+      variants.add(v)
+      variants.add(`file:///${v.replace(/\\/g, '/').replace(/^\//, '')}`)
+      variants.add(encodeURI(`file:///${v.replace(/\\/g, '/').replace(/^\//, '')}`))
+    }
+    for (const v of [...variants].sort((a, b) => b.length - a.length)) {
+      const re = new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), process.platform === 'win32' ? 'gi' : 'g')
+      out = out.replace(re, label)
+    }
+  }
+  return out
+}
+
+export function scrubReport(r: CustomReport, roots: [string | undefined, string][]): CustomReport {
+  const s = (x: string) => scrubPaths(x, roots)
+  return {
+    ...r, layer: s(r.layer), message: s(r.message), hint: s(r.hint), ...(r.where ? { where: s(r.where) } : {}),
+    ...(r.console ? { console: r.console.map(s) } : {}), ...(r.blocked ? { blocked: r.blocked.map(s) } : {}),
+  }
+}
+
+/** 工具边界：把任何错误里的本机路径去掉（CustomLayerError 保留结构） */
+export function scrubError(e: unknown, roots: [string | undefined, string][]): Error {
+  if (e instanceof CustomLayerError) return new CustomLayerError(scrubReport(e.report, roots))
+  if (e instanceof Error) {
+    try {
+      e.message = scrubPaths(e.message, roots)
+      if (e.stack) e.stack = scrubPaths(e.stack, roots)
+      return e
+    } catch {}
+  }
+  return new Error(scrubPaths(String((e as any)?.message ?? e), roots))
+}
 
 const ASSET_EXT = /\.(png|jpe?g|webp|svg|gif)$/i
 const SOURCE_FILES = ['main.js', 'style.css', 'index.html'] as const
@@ -61,7 +146,7 @@ export interface LoadedCustom {
 }
 
 export type CustomStage =
-  | 'path' | 'load' | 'lint' | 'setup' | 'setup-timeout' | 'frame' | 'timeout' | 'dom-limit' | 'blank' | 'nondeterministic' | 'budget' | 'blocked' | 'host'
+  | 'path' | 'load' | 'lint' | 'setup' | 'setup-timeout' | 'frame' | 'timeout' | 'dom-limit' | 'blank' | 'nondeterministic' | 'budget' | 'blocked' | 'host' | 'memory' | 'crashed'
 
 export interface CustomReport {
   layer: string
@@ -85,7 +170,7 @@ export class CustomLayerError extends Error {
 
 const STAGE_LABEL: Record<CustomStage, string> = {
   path: '路径', load: '加载', lint: '静态检查', setup: '__setup', 'setup-timeout': '__setup 超时', frame: '逐帧渲染', timeout: '单帧超时',
-  'dom-limit': 'DOM 节点超限', blank: '画面全透明', nondeterministic: '不确定（同一帧两次渲染不一致）', budget: '整层渲染超时', blocked: '请求被拦截', host: '渲染宿主',
+  'dom-limit': 'DOM 节点超限', blank: '画面全透明', nondeterministic: '不确定（同一帧两次渲染不一致）', budget: '整层渲染超时', blocked: '请求被拦截', host: '渲染宿主', memory: '内存超限', crashed: '渲染进程退出',
 }
 
 /** 一行中文摘要（正式 render.layer / clone.build 抛错时用） */
@@ -113,16 +198,17 @@ export function resolveCustomDir(dir: unknown, workspace: string | undefined): s
   const tampered = workspaceTampered(ws)
   if (tampered) fail(label, 'path', tampered, '工作区被换成了链接，联系老板检查')
   const why = outsideWorkspace(dir as string, ws)
-  if (why) fail(label, 'path', why, `只能用本任务工作区（${ws}）里的目录，写相对路径即可，不要用 .. 或其他盘符`)
+  if (why) fail(label, 'path', why, '只能用本任务工作区里的目录，写相对路径即可，不要用 .. 或其他盘符')
   const abs = resolve(ws, (dir as string).trim())
+  const shown = relative(ws, abs).replace(/\\/g, '/') || '.'
   let st
   try {
     st = lstatSync(abs)
   } catch {
-    return fail(label, 'path', `目录不存在：${abs}`, '先用写文件工具在工作区里建好目录和 layer.json / main.js；参考 render.templates 的示例')
+    return fail(label, 'path', `目录不存在：${shown}`, '先用写文件工具在工作区里建好目录和 layer.json / main.js；参考 render.templates 的示例')
   }
   if (st.isSymbolicLink()) fail(label, 'path', '自定义层目录是链接 / junction', '把文件直接写进工作区里的普通目录')
-  if (!st.isDirectory()) fail(label, 'path', `${abs} 不是目录`, 'dir 指向自定义层所在的目录，而不是 main.js 文件本身')
+  if (!st.isDirectory()) fail(label, 'path', `${shown} 不是目录`, 'dir 指向自定义层所在的目录，而不是 main.js 文件本身')
   return abs
 }
 
@@ -214,13 +300,15 @@ export function loadCustomLayer(dir: unknown, workspace: string | undefined): Lo
 }
 
 /** 把加载好的层原样写成快照目录（clone.build 的 input/custom/<id>/：之后改工作区不影响这次构建，重跑哈希一致） */
-export async function writeCustomSnapshot(c: LoadedCustom, dir: string): Promise<void> {
-  const { mkdir, rm, writeFile } = await import('node:fs/promises')
-  await rm(dir, { recursive: true, force: true })
+export async function writeCustomSnapshot(c: LoadedCustom, parent: string, id: string): Promise<string> {
+  const { mkdir, writeFile } = await import('node:fs/promises')
+  const dir = customChildPath(parent, id)
+  await safeRmDir(dir, parent)
   await mkdir(c.assets.length ? join(dir, 'assets') : dir, { recursive: true })
   await writeFile(join(dir, 'layer.json'), JSON.stringify(c.manifest, null, 2), 'utf8')
   for (const n of SOURCE_FILES) if (c.sources[n] !== undefined) await writeFile(join(dir, n), c.sources[n]!, 'utf8')
-  for (const a of c.assets) await writeFile(join(dir, 'assets', a.name), a.data)
+  for (const a of c.assets) await writeFile(assertInside(join(dir, 'assets', a.name), join(dir, 'assets'), `assets/${a.name}`), a.data)
+  return dir
 }
 
 /** 层的最终 hash：源码 hash + 这次实际用的 params（覆盖后） */
@@ -237,16 +325,23 @@ const JS_RULES: [RegExp, string, string][] = [
   [/\beval\s*\(|\bnew\s+Function\s*\(/, '用了 eval / new Function', '直接写代码，不要动态求值（页面禁止 eval）'],
   [/\bimport\s*\(|^\s*import\s+[\w{*]/m, '用了 import', '不能加载外部模块：所有代码写在 main.js 里'],
   [/\bnew\s+(Shared)?Worker\s*\(/, '用了 Worker', '不能开 Worker：在 __frame 里同步算'],
+  [/\bcrypto\s*\.\s*(getRandomValues|randomUUID|subtle)\b/, '用了 crypto 随机数', '随机数用 __rk.random(种子)'],
+  [/\b(RTCPeerConnection|webkitRTCPeerConnection|RTCDataChannel|WebTransport|WebSocketStream)\b/, '用了 WebRTC / WebTransport', '自定义层不能联网：数据写进 layer.json 的 params'],
+  [/\bperformance\s*\.\s*(timeOrigin|timing|getEntries\w*|mark|measure)\b|\bPerformanceObserver\b/, '读了性能计时（performance）', '画面只能由帧号决定：用 f 或 ctx.t（秒）'],
+  [/<\s*(iframe|frame|frameset|object|embed|portal|fencedframe)\b|\bcreateElement(NS)?\s*\([^)]*['"`](iframe|frame|frameset|object|embed|portal|fencedframe|script|link|meta|base)['"`]/i, '创建了 iframe / object / embed / script 等元素', '自定义层不能嵌套页面或加载外部资源：只用普通 DOM / SVG / canvas'],
+  [/\bdocument\s*\.\s*(write|writeln|execCommand)\s*\(|\bdesignMode\b|\b(setHTMLUnsafe|parseHTMLUnsafe)\b/, '用了 document.write / execCommand / setHTMLUnsafe', '用 DOM 方法或 innerHTML 改 #stage'],
 ]
 const HTML_RULES: [RegExp, string, string][] = [
   [/<script\b/i, 'index.html 里有 <script>', '脚本都写在 main.js 里（index.html 只放 DOM 结构）'],
-  [/<(iframe|object|embed|link|base)\b/i, 'index.html 里有 iframe / object / embed / link / base', '只用普通 DOM / SVG；样式写进 style.css'],
-  [/\b(src|href|xlink:href|action|poster)\s*=\s*["']?\s*(https?:|\/\/|file:|ftp:)/i, 'index.html 引用了外部地址', '图片放进 assets/，用相对路径 assets/xxx.png'],
+  [/<(iframe|frame|frameset|object|embed|portal|fencedframe|link|base|meta)\b/i, 'index.html 里有 iframe / object / embed / link / base / meta', '只用普通 DOM / SVG；样式写进 style.css'],
+  [/\b(src|href|xlink:href|action|poster|srcset)\s*=\s*["']?\s*(https?:|\/\/|file:|ftp:|[a-z]:|\\\\)/i, 'index.html 引用了外部地址', '图片放进 assets/，用相对路径 assets/xxx.png'],
+  [/\b(src|href|xlink:href|poster|srcset)\s*=\s*["']?\s*(?!assets\/|data:image\/|#)[^\s"'>]/i, 'index.html 引用了本层 assets/ 之外的地址', '图片放进本层 assets/，用相对路径 assets/xxx.png（不要用 ../）'],
   [/\son[a-z]+\s*=/i, 'index.html 里有 onxxx= 事件属性', '不需要交互；脚本写在 main.js 里'],
 ]
 const CSS_RULES: [RegExp, string, string][] = [
   [/@import\b/i, 'style.css 里有 @import', '样式全部写在 style.css 里'],
-  [/url\(\s*["']?\s*(https?:|\/\/|file:)/i, 'style.css 引用了外部地址', '图片放进 assets/，用 url(assets/xxx.png)'],
+  [/url\(\s*["']?\s*(https?:|\/\/|file:|[a-z]:|\\\\)/i, 'style.css 引用了外部地址', '图片放进 assets/，用 url(assets/xxx.png)'],
+  [/url\(\s*["']?\s*(?!assets\/|data:image\/|#)[^\s"')]/i, 'style.css 引用了本层 assets/ 之外的地址', '图片放进本层 assets/，用 url(assets/xxx.png)（不要用 ../）'],
   [/@font-face\b/i, 'style.css 里自定义了字体', '字体只能用内置得意黑（font-family: var(--rk-font)）'],
 ]
 
@@ -270,6 +365,20 @@ export function lintCustom(s: Partial<Record<SourceName, string>>): { message: s
     if (!src) continue
     const code = stripComments(src, css)
     for (const [re, message, hint] of rules) if (re.test(code)) return { message, hint, where: `${name}:${lineOf(code, re)}` }
+  }
+  // canvas 尺寸：写死的数字超过上限直接拦（运行时还有一道）
+  const side = CUSTOM_LIMITS.canvasSide
+  const big = (code: string, re: RegExp) => { for (const m of code.matchAll(re)) if (m.slice(1).some((x) => x !== undefined && /^\d+$/.test(x) && Number(x) > side)) return m[0]; return undefined }
+  const canvasHint = `canvas 单边最多 ${side}、面积最多 ${CUSTOM_LIMITS.canvasPixels} 像素：按 ctx.width / ctx.height 设尺寸`
+  if (s['main.js']) {
+    const code = stripComments(s['main.js'])
+    const hit = big(code, /\.(?:width|height)\s*=\s*(\d+)/g) ?? big(code, /new\s+OffscreenCanvas\s*\(\s*(\d+)\s*,\s*(\d+)/g)
+    if (hit) return { message: `canvas 尺寸太大（${hit.slice(0, 60)}）`, hint: canvasHint, where: `main.js:${lineOf(code, new RegExp(hit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))}` }
+  }
+  if (s['index.html']) {
+    const code = stripComments(s['index.html'])
+    const hit = [...code.matchAll(/<canvas\b[^>]*>/gi)].some((t) => big(t[0], /\b(?:width|height)\s*=\s*["']?(\d+)/gi))
+    if (hit) return { message: 'index.html 里的 canvas 尺寸太大', hint: canvasHint, where: `index.html:${lineOf(code, /<canvas\b/i)}` }
   }
   if (s['main.js'] !== undefined && !/__frame/.test(s['main.js'])) return { message: 'main.js 没有定义 window.__frame', hint: '写 window.__frame = (f, ctx) => { /* 按帧号 f 改 DOM / SVG / canvas */ }', where: 'main.js:1' }
   return undefined

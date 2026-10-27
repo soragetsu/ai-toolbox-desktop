@@ -12,7 +12,7 @@ import { defaultConcurrency, frameBatches, runBatches, shardCount } from './shar
 import { LAYER_EXT, alphaEncodeArgs, hasAudio, overlayArgs, runFfmpeg, sfxTrackArgs, type LayerCodec } from './ffmpeg'
 import type { CaptureSurface, RenderHost } from './host'
 import type { SfxEvent } from './components/ranking'
-import { CustomLayerError, type LoadedCustom } from './custom'
+import { CustomLayerError, customChildPath, type LoadedCustom } from './custom'
 import { renderCustom } from './custom-render'
 
 export interface RenderOptions {
@@ -79,9 +79,11 @@ export async function renderLayer(plan: LayerPlan, o: RenderOptions): Promise<Re
     const loaded = o.customs?.get(c.id)
     if (!loaded) throw new CustomLayerError({ layer: c.dir, stage: 'host', message: `自定义层 ${c.id} 没有加载`, hint: '先调用 prepareCustoms（render.layer / clone.build 会自动做）' })
     const end = c.endFrame ?? Math.min(plan.totalFrames, c.startFrame + loaded.manifest.durationFrames)
+    // id 校验 + 越界断言在任何 rm / 写入之前（id 来自智能体给的时间线）
+    const customRoot = join(dir, 'custom')
     const r = await renderCustom({
       layer: loaded, params: { ...(loaded.manifest.params ?? {}), ...c.params }, env: { host: o.host, fontPath: o.fontPath, width: plan.width, height: plan.height, fps: plan.fps },
-      dir: join(dir, 'custom', c.id), out: join(dir, `custom-${c.id}`), frames: end - c.startFrame, ffmpeg: o.ffmpeg, codec,
+      dir: customChildPath(customRoot, c.id), root: customRoot, out: customChildPath(dir, c.id, 'custom-'), frames: end - c.startFrame, ffmpeg: o.ffmpeg, codec,
       ...(o.concurrency ? { concurrency: o.concurrency } : {}), keepFrames: o.keepFrames,
       onProgress: (d, n) => { if (d % 10 === 0 || d === n) o.onProgress?.(d, n, `自定义层 ${c.id}：${d} / ${n}`) },
     })

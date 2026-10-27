@@ -7,7 +7,7 @@ import type { ResolvedEvent, ResolvedTimeline } from '@toolbox/plugin-clone'
 import { COMPONENTS, COMPONENT_IDS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
 import { toHtml } from './html'
 import { clone, isNum } from './params'
-import { CUSTOM_LIMITS, checkParams, customHash, loadCustomLayer, type LoadedCustom } from './custom'
+import { CUSTOM_LIMITS, checkParams, customHash, loadCustomLayer, validCustomId, type LoadedCustom } from './custom'
 import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from './types'
 
 export const RENDER_KIT_VERSION = '0.1.0'
@@ -231,6 +231,8 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
   const addCustom = (id: string, raw: Record<string, unknown>, start: number, end: number | undefined, events?: string[]) => {
     const { dir, z, ...params } = raw as Record<string, any>
     if (typeof dir !== 'string' || !dir.trim()) return false
+    // id 会拼进渲染目录（custom/<id>、custom-<id>.mov、input/custom/<id>）：事件 id 来自智能体给的时间线，必须先校验
+    if (!validCustomId(id)) { errors.push(`事件 id「${String(id).slice(0, 60)}」不能用作自定义层：只能用字母、数字、_、-（1–40 个字符），不能含 .. / \\ 或盘符`); return true }
     if (z !== undefined && !(isNum(z) && z >= 0 && z <= 100)) { errors.push(`${id}（自定义层）：z 要是 0–100 的数（默认 ${CUSTOM_Z}，字幕是 50）`); return true }
     const s = Math.max(0, Math.min(total, Math.round(start)))
     const e = end === undefined ? undefined : Math.max(s, Math.min(total, Math.round(end)))
@@ -348,7 +350,8 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
     add(x.id || `extra-${k + 1}`, x.component, x.startFrame, x.endFrame, x.params ?? {})
   }
   for (const [k, x] of (Array.isArray(o.custom) ? o.custom : []).entries()) {
-    const id = typeof x?.id === 'string' && /^[\w-]{1,40}$/.test(x.id) ? x.id : `custom-${k + 1}`
+    if (x?.id !== undefined && !validCustomId(x.id)) { errors.push(`custom[${k}]：id「${String(x.id).slice(0, 60)}」不合法（只能用字母、数字、_、-，1–40 个字符）`); continue }
+    const id = x?.id !== undefined ? (x.id as string) : `custom-${k + 1}`
     if (!x || typeof x.dir !== 'string' || !x.dir.trim()) { errors.push(`custom[${k}]：缺少 dir（工作区里自定义层目录的相对路径，如 "motion/price-burst"）`); continue }
     let start = x.startFrame
     let end = x.endFrame
@@ -423,6 +426,7 @@ export function planId(plan: LayerPlan): string {
 export function attachCustoms(plan: LayerPlan, loaded: Map<string, LoadedCustom>): string[] {
   const warnings: string[] = []
   for (const c of plan.customs) {
+    if (!validCustomId(c.id)) throw new LayerError([`自定义层 id「${String(c.id).slice(0, 60)}」不合法`])
     const l = loaded.get(c.id)
     if (!l) throw new LayerError([`自定义层 ${c.id}（${c.dir}）没有加载`])
     warnings.push(...l.warnings)
@@ -438,7 +442,10 @@ export function attachCustoms(plan: LayerPlan, loaded: Map<string, LoadedCustom>
 /** 从任务工作区加载计划里的全部自定义层（路径围栏 / 上限 / lint 都在这一步，失败抛 CustomLayerError） */
 export function prepareCustoms(plan: LayerPlan, workspace: string | undefined): { loaded: Map<string, LoadedCustom>; warnings: string[] } {
   const loaded = new Map<string, LoadedCustom>()
-  for (const c of plan.customs) loaded.set(c.id, loadCustomLayer(c.dir, workspace))
+  for (const c of plan.customs) {
+    if (!validCustomId(c.id)) throw new LayerError([`自定义层 id「${String(c.id).slice(0, 60)}」不合法`])
+    loaded.set(c.id, loadCustomLayer(c.dir, workspace))
+  }
   return { loaded, warnings: attachCustoms(plan, loaded) }
 }
 
