@@ -13,16 +13,16 @@ function fakeAdapter() {
   const ctx: PluginContext = { dataDir: mkdtempSync(join(tmpdir(), 'dsh-life-')), settings: {}, log: () => {}, progress: () => {}, cloud: async () => ({}) }
   const a = new DshAdapter(ctx, { sessionBuiltins: { 'office-editor': ['write'] } }) as any
   const stats = { starts: 0, teardowns: 0, alive: 0, maxAlive: 0, turns: 0 }
-  a.start = async function (tools = this.tools) {
+  a.start = async function (this: any, tools?: unknown) {
     stats.starts++
-    this.tools = tools
+    this.tools = tools ?? this.tools
     this.dirty = false
     await sleep(20) // 启动耗时：并发的调用者在这段时间里都会到达
     stats.alive++
     stats.maxAlive = Math.max(stats.maxAlive, stats.alive)
     this.rpc = { alive: true }
   }
-  a.teardown = async function () {
+  a.teardown = async function (this: any) {
     stats.teardowns++
     if (this.rpc) stats.alive--
     this.rpc = undefined
@@ -68,7 +68,7 @@ test('DshAdapter：启动失败不卡死后续调用', async () => {
   const { a, stats } = fakeAdapter()
   const ok = a.start
   let fail = true
-  a.start = async function (tools: unknown) {
+  a.start = async function (this: any, tools: unknown) {
     if (fail) { stats.starts++; throw new Error('boom') }
     return ok.call(this, tools)
   }
