@@ -16,6 +16,7 @@ import { SettingRow, SettingsGroup, SettingsSection } from '../components/settin
 import { BRAND } from '../../../shared/brand'
 import { ShellSettingsSection } from '../components/settings/ShellSettings'
 import { CustomLayerSettingsSection } from '../components/settings/CustomLayerSettings'
+import { FullAccessSettingsSection } from '../components/settings/FullAccessSettings'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -217,7 +218,7 @@ export function SettingsPage() {
         </SettingsSection>
       )
       case 'about': return <AboutSection />
-      case 'shell': return <div className="space-y-12"><ShellSettingsSection /><CustomLayerSettingsSection /></div>
+      case 'shell': return <div className="space-y-12"><ShellSettingsSection /><CustomLayerSettingsSection /><FullAccessSettingsSection /></div>
     }
   }
 

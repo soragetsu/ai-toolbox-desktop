@@ -44,6 +44,8 @@ export interface Settings {
   advancedAgent: boolean
   /** 免费模式（试用期不扣积分，默认开）：不弹计费审批、付费工具失败按普通失败重试。关掉即恢复积分审批 */
   billingFree?: boolean
+  /** 完全权限模式（默认关）：只能经 creative.setFullAccess 修改，settings.set 不接受这个字段 */
+  'creative.fullAccess'?: boolean
   /** 旧版 AI 助手 / 智能客服使用的模型：只读，已迁移到 llmDefault / llmFeatures */
   llmAssistant?: LlmSelection
   llmService?: LlmSelection
@@ -342,6 +344,16 @@ const api = {
       ipcRenderer.on('creative:shell', l)
       return () => {
         ipcRenderer.removeListener('creative:shell', l)
+      }
+    },
+    /** 完全权限模式（默认关）：跳过办公室全部审批，含命令行与对外发送 */
+    getFullAccess: (): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:getFullAccess'),
+    setFullAccess: (enabled: boolean): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:setFullAccess', enabled),
+    onFullAccessChange(cb: (s: { enabled: boolean }) => void) {
+      const l = (_: unknown, s: { enabled: boolean }) => cb(s)
+      ipcRenderer.on('creative:fullAccess', l)
+      return () => {
+        ipcRenderer.removeListener('creative:fullAccess', l)
       }
     },
   },

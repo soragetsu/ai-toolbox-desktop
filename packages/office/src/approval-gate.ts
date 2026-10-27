@@ -23,6 +23,11 @@ export interface ApprovalGateOptions {
    * 「对外发送 / 命令行」这两类照旧必须老板点头（那是安全边界，与计费无关）。
    */
   freeMode?: () => boolean
+  /**
+   * 完全权限模式（settings['creative.fullAccess']，默认关）：跳过**全部**审批，
+   * 含对外发送与命令行。默认关闭，只有老板在设置页显式打开；面向客户的版本不要开。
+   */
+  fullAccess?: () => boolean
 }
 
 /** 对外发送类工具；其余需要审批的按「扣积分 / 付费 API」处理 */
@@ -76,6 +81,8 @@ export class ApprovalGate {
   /** opts.signal 中止时撤掉这条待批项（按拒绝处理） */
   async check(req: ApprovalCheck, opts: { signal?: AbortSignal } = {}): Promise<ApprovalResult> {
     if (!needsApproval(req.tool, req.input)) return { ok: true }
+    // 完全权限模式：一律放行（含命令行 / 对外发送），不再记入 approvalTools（失败按普通工具处理）
+    if (this.opts.fullAccess?.()) return { ok: true }
     // 免费模式：扣积分类审批直接放行；对外发送 / 命令行仍然要审
     if (this.opts.freeMode?.() && approvalKindOf(req.tool.name) === 'credits') return { ok: true }
     this.approvalTools.add(req.tool.name)

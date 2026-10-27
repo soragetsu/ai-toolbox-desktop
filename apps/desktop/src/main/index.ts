@@ -28,6 +28,7 @@ import { registerDshInstallIpc } from './dsh-install'
 import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
 import { customLayerGate, initCreativeCustomLayer, registerCreativeCustomLayerIpc } from './creative-custom-layer'
 import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
+import { initCreativeFullAccess, registerCreativeFullAccessIpc } from './creative-full-access'
 import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
 
@@ -282,6 +283,8 @@ registerCreativeShellIpc({ win: () => win, save: (patch) => void updateSettings(
 // 自定义动效层总闸：同一套做法（值在主进程，settings:set 改不了，只认主窗口专用 IPC）；render-kit 只拿到只读查询函数
 setCustomLayerGate(customLayerGate)
 registerCreativeCustomLayerIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
+// 完全权限模式：同一套做法（值在主进程、settings:set 改不了、只认主窗口专用 IPC）
+registerCreativeFullAccessIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
@@ -318,6 +321,7 @@ app.whenReady().then(async () => {
   userSettings = loadSettings()
   initCreativeShell(userSettings)
   initCreativeCustomLayer(userSettings)
+  initCreativeFullAccess(userSettings)
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()

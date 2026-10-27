@@ -318,7 +318,7 @@ export function installMock() {
       get: async () => settings,
       set: async (patch: Partial<Settings>) => {
         // 与主进程一致：命令行能力总开关不能经 settings.set 修改（走 creative.setShell）
-        const { 'creative.shell': _ignored, 'creative.customLayer': _ignored2, ...rest } = patch
+        const { 'creative.shell': _ignored, 'creative.customLayer': _ignored2, 'creative.fullAccess': _ignored3, ...rest } = patch
         settings = { ...settings, ...rest }
         reselect()
         return settings
@@ -430,6 +430,15 @@ export function installMock() {
       return () => {
         shellSubs.delete(cb)
       }
+    },
+    // 完全权限模式（mock 当默认关闭）
+    getFullAccess: async () => ({ enabled: settings['creative.fullAccess'] === true }),
+    setFullAccess: async (enabled: boolean) => {
+      settings = { ...settings, 'creative.fullAccess': enabled === true }
+      return { enabled: settings['creative.fullAccess'] === true }
+    },
+    onFullAccessChange() {
+      return () => {}
     },
   }
   ;(window as any).toolbox = api

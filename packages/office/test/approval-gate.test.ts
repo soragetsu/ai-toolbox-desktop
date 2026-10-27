@@ -158,3 +158,28 @@ test('命令审批（dsh.shell）：没有完整命令、不在办公室任务�
   assert.equal((await gate.check({ tool: shell, input: { command: 'echo', cwd: '/w' }, sessionId: 'expert-chat-1', route: 'local' })).ok, false)
   assert.equal(events.length, 0)
 })
+
+test('完全权限模式：全部审批放行（含命令行与对外发送），且不记入 approvalTools', async () => {
+  const events: OfficeEvent[] = []
+  const gate = new ApprovalGate({
+    emit: (e) => events.push(e),
+    lookup: () => ({ taskId: 't1', stepId: 's1', employeeId: 'editor' }),
+    fullAccess: () => true,
+  })
+  // 扣积分类
+  assert.deepEqual(await gate.check({ tool, input: {}, sessionId: 'office-editor', route: 'cloud' }), { ok: true })
+  // 对外发送类
+  assert.deepEqual(await gate.check({ tool: { name: 'douyin.reply', description: '回复', requiresApproval: true }, input: {}, sessionId: 'office-editor' }), { ok: true })
+  // 命令行类（本来永远要逐条审）
+  assert.deepEqual(await gate.check({ tool: { name: 'dsh.shell', description: '命令', requiresApproval: true }, input: { command: 'dir', cwd: 'C:\\' }, sessionId: 'office-editor' }), { ok: true })
+  assert.equal(gate.pending().length, 0, '一张审批卡都没发')
+  assert.equal(gate.approvalTools.size, 0, '没有把工具记成付费工具（失败按普通工具处理）')
+  assert.equal(events.length, 0)
+})
+
+test('完全权限模式关闭时，命令行与对外发送仍然要审批', async () => {
+  const gate = new ApprovalGate({ lookup: () => ({ taskId: 't1', stepId: 's1', employeeId: 'editor' }), fullAccess: () => false })
+  void gate.check({ tool: { name: 'dsh.shell', description: '命令', requiresApproval: true }, input: { command: 'dir', cwd: 'C:\\' }, sessionId: 'office-editor' })
+  await tick()
+  assert.equal(gate.pending().length, 1)
+})

@@ -8,6 +8,7 @@ import {
 import { FileTaskStore } from '@toolbox/office/node'
 import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool } from '@toolbox/office'
 import { bindShellAccess, shellAccess, shellGlobal } from './creative-shell'
+import { fullAccessOn } from './creative-full-access'
 
 /**
  * AI 办公室主进程接线（docs/OFFICE-P1-PLAN.md §4）：
@@ -98,9 +99,9 @@ export function initOffice(host: OfficeHost) {
     const employees = mergeEmployees(host.customEmployees(), host.experts(), officeBusinessTools(host.tools()).map((t) => t.name))
     const router = new CostRouter({ settings: () => host.ctx().settings })
     // 免费模式（试用期不扣积分，settings.billingFree，默认开）：不弹计费审批、付费工具失败按普通失败重试。
-    // 关掉这个设置就恢复原来的积分审批 + 一次失败即停步。
+    // 完全权限模式（settings['creative.fullAccess']，默认关）：连对外发送与命令行的审批也跳过。
     const freeMode = () => (host.ctx().settings as { billingFree?: boolean } | undefined)?.billingFree !== false
-    const gate = new ApprovalGate({ freeMode })
+    const gate = new ApprovalGate({ freeMode, fullAccess: fullAccessOn })
     const store = new FileTaskStore(host.userData)
     const guard = new SessionGuard()
     const activity = new ToolActivity()

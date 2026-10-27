@@ -22,6 +22,8 @@
 
 仍保留的边界（与计费无关，不要一起关）：对外发送类（`douyin.*` / `leads.sendReply` / `service.reply` / `analyze.fetchRef`）与命令行（`dsh.shell`）的审批照旧必须老板点头 —— 见 `packages/office/src/approval-gate.ts`。
 
+例外：设置 → 命令行与动效层 →「**完全权限**」（`settings['creative.fullAccess']`，默认关闭）会跳过**全部**审批（含上面这些），只给本机调试用；它和 `creative.shell` / `creative.customLayer` 一样只能经主窗口专用 IPC 修改，`settings:set` 改不了。
+
 免费模式只免「积分」，**上游真实额度照旧消耗**（DeepSeek / grsai / 火山），自动重试也可能重复消耗，核算成本请看厂商账单。细节见 [docs/DEPLOY.md](./docs/DEPLOY.md) §6。
 
 ## 分工（谁负责哪块）
