@@ -91,3 +91,27 @@ test('clone 与 render-kit 的组件名提示一致；validateTemplate 对未知
   assert.ok(r.notes.some((n) => /headine.*headline/.test(n)))
   assert.ok(r.notes.some((n) => /colour/.test(n)))
 })
+
+test('compare 版式：长文本字号缩小到卡内；left == right 仍可排期与渲染', () => {
+  const short = compareLayout(stage, '短', '词', 72)
+  const long = compareLayout(stage, '字'.repeat(8), '词', 72)
+  assert.ok(long.fs < short.fs, '长主词字号应缩小')
+  assert.ok(long.fs < short.fs && long.fs * 8 * 0.8 <= long.cardW, '缩小后放得进卡')
+  const same = { left: '一样|注', right: '一样|注', labels: '之前|之后', winner: 'left' }
+  const r = COMPONENTS.compare.normalize(same, stage, [0, 300])
+  assert.deepEqual(r.errors, [])
+  const html = toHtml(COMPONENTS.compare.renderFrame(r.params, 0, ctxAt(compareSchedule([0, 300]).done + 2))!)
+  assert.ok(html.split('一样').length >= 3)
+})
+
+test('榜单读事件 params（优先级 layer.params > 事件 params）', () => {
+  const t = makeTimeline(10)
+  const base = t.events[0]
+  const ev = (id: string, k: number, params?: object) => ({ ...base, id, track: 'r', component: 'ranking', startFrame: 10 + k * 40, endFrame: 130, text: `项${k + 1}`, style: undefined, ...(params ? { params } : {}) })
+  const events = [ev('r1', 0, { title: '事件标题' }), ev('r2', 1)]
+  const a = planLayer({ ...t, events } as any, { captions: false })
+  assert.equal(JSON.stringify(a.instances.find((x) => x.component === 'ranking')!.params).includes('事件标题'), true)
+  const b = planLayer({ ...t, events } as any, { captions: false, params: { r1: { title: '层标题' } } })
+  const s = JSON.stringify(b.instances.find((x) => x.component === 'ranking')!.params)
+  assert.ok(s.includes('层标题') && !s.includes('事件标题'))
+})

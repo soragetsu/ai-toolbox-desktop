@@ -256,7 +256,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
 
   // 榜单：同一轨的事件 = 一个榜单的逐条揭晓；揭晓窗口 = 念到这一条的那几个字（语义标记），没有标记就最多 1 秒
   for (const [track, list] of rankingGroups) {
-    const own = Object.assign({}, ...list.map((e) => o.params?.[e.id] ?? {}))
+    const own = Object.assign({}, ...list.map((e) => deep(deep({}, e.params as any), o.params?.[e.id])))
     const outer: [number, number] = [list[0].startFrame, Math.max(...list.map((e) => e.endFrame))]
     const items: RankingItem[] = list.map((e, k) => {
       const m = markNear(timeline, e)
