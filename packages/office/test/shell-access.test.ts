@@ -119,3 +119,21 @@ test('提示卡归约：shell.request 进 shellPrompts，shell.resolved 或任�
   assert.deepEqual(reduceAll(s1, [{ type: 'task.status', at: 6, taskId: 't1', status: 'done' }]).shellPrompts, {})
   assert.deepEqual(reduceAll(s1, [{ type: 'task.status', at: 6, taskId: 't1', status: 'running' }]).shellPrompts, s1.shellPrompts)
 })
+
+test('ShellAccess：只对进行中的任务接受提示卡选择，过期的授予被忽略、不残留', () => {
+  const events: OfficeEvent[] = []
+  let changes = 0
+  const running = new Set(['task-1'])
+  const access = new ShellAccess({ global: () => false, lookup: () => undefined, emit: (ev) => events.push(ev), onChange: () => changes++, isRunning: (id) => running.has(id), now: () => 1 })
+  assert.equal(access.resolve('task-gone', 'task'), false)
+  assert.equal(access.taskEnabled('task-gone'), false)
+  assert.equal(access.exposed(), false)
+  assert.equal(changes, 0)
+  assert.equal(access.resolve('task-gone', 'deny'), false)
+  assert.equal(access.resolve('task-1', 'task'), true)
+  assert.equal(access.taskEnabled('task-1'), true)
+  // 任务结束后再点（过期卡）：不会重新授予
+  access.endTask('task-1'); running.delete('task-1')
+  assert.equal(access.resolve('task-1', 'task'), false)
+  assert.equal(access.exposed(), false)
+})

@@ -107,6 +107,7 @@ export function initOffice(host: OfficeHost) {
       global: shellGlobal,
       lookup: (sid) => svc?.contextOf(sid),
       emit: (ev) => svc?.emit(ev),
+      isRunning: (id) => { const st = svc?.getTask(id)?.status; return st === 'running' || st === 'waiting_approval' },
       onChange: () => syncDshSessions(host),
     })
     bindShellAccess(shell, () => syncDshSessions(host))

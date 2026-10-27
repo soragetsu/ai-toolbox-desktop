@@ -36,6 +36,8 @@ export interface ShellAccessOptions {
   emit?: (ev: OfficeEvent) => void
   /** 是否需要把命令工具暴露给 dsh 的状态变了（按任务授予 / 失效），宿主据此更新 patch（dsh 空闲时重启） */
   onChange?: () => void
+  /** 任务是否仍在进行（running / waiting_approval）；给了就只对进行中的任务接受提示卡选择，避免过期授予残留到重启 */
+  isRunning?: (taskId: string) => boolean
   now?: () => number
 }
 
@@ -108,8 +110,13 @@ export class ShellAccess {
    * 老板在提示卡上的选择（只由主进程的专用 IPC 调用）。
    * 'always' 只关掉提示卡：总开关由主进程自己写，这里改不了。
    */
-  resolve(taskId: string, choice: ShellChoice) {
+  resolve(taskId: string, choice: ShellChoice): boolean {
     if (!SHELL_CHOICES.includes(choice)) throw new Error(`未知的选择：${String(choice)}`)
+    if (this.o.isRunning && !this.o.isRunning(taskId)) {
+      // 任务已结束或不存在：忽略，并清掉可能残留的提示卡
+      this.close(taskId, 'expired')
+      return false
+    }
     if (choice === 'task') {
       const had = this.grants.has(taskId)
       this.grants.add(taskId)
@@ -118,6 +125,7 @@ export class ShellAccess {
     } else if (choice === 'deny') this.declined.add(taskId)
     this.prompted.add(taskId)
     this.close(taskId, choice)
+    return true
   }
 
   /** 总开关被老板切换后调用：开 → 所有提示卡按「一直开启」收起；状态变化交给宿主更新 patch */
