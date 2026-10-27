@@ -324,6 +324,11 @@ export interface PatchOptions {
   platform?: NodeJS.Platform
   /** 按基础员工会话限制工具：office-<employeeId> → 允许的线上名；任务会话回退到同一规则 */
   restrict?: Record<string, string[]>
+  /**
+   * 声明该模型可读图（默认 true）：dsh 的 read_image 会查模型的 inputModalities，
+   * 没声明 'image' 就拒绝读图。模型实际不支持图片时置 false。
+   */
+  vision?: boolean
   /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
   restrictPrefix?: string
 }
@@ -384,7 +389,9 @@ export function buildPatch(o: PatchOptions) {
                 baseURL: `${o.bridgeUrl}/v1`,
                 apiKeyEnv: 'TOOLBOX_BRIDGE_KEY',
                 retryPolicy: { mode: 'normal', maxRetries: 2 },
-                models: [{ id: o.model, contextWindow: o.contextWindow, maxTokens: o.maxTokens, reasoningEfforts: false }],
+                // input 必须显式声明：dsh 的 read_image 先查模型的 inputModalities，没写 'image' 就直接拒绝
+                // （报 'model ... does not declare image input'）。默认按可读图声明，可用 vision: false 关掉。
+                models: [{ id: o.model, contextWindow: o.contextWindow, maxTokens: o.maxTokens, input: o.vision === false ? ['text'] : ['text', 'image'], reasoningEfforts: false }],
               },
             },
           },

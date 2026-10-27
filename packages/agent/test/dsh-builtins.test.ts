@@ -604,3 +604,16 @@ test('同一员工同时接两个任务：带内置能力的步骤排队，审�
     assert.deepEqual(c.files, [{ path: 'run.ps1', content: `'${c.taskId}'` }], '卡上的脚本是本任务写的')
   }
 })
+
+test('buildPatch：模型显式声明可读图（dsh 的 read_image 查 inputModalities），可用 vision: false 关掉', () => {
+  const rows = buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: [], model: 'deepseek-flash', contextWindow: 1_000_000, maxTokens: 8192, toolTimeoutMs: 1 })
+  const llm = (rows as any[]).find((r) => r?.insert)?.insert.find((x: any) => x.id === 'toolbox-llm')
+  const model = llm.config.providers.toolbox.models[0]
+  assert.deepEqual(model.input, ['text', 'image'], '默认声明可读图')
+  assert.equal(model.id, 'deepseek-flash')
+  assert.equal(model.contextWindow, 1_000_000)
+
+  const off = buildPatch({ bridgeUrl: 'http://127.0.0.1:1', pluginPath: '/p.mjs', tools: [], model: 'm', contextWindow: 1, maxTokens: 1, toolTimeoutMs: 1, vision: false })
+  const llm2 = (off as any[]).find((r) => r?.insert)?.insert.find((x: any) => x.id === 'toolbox-llm')
+  assert.deepEqual(llm2.config.providers.toolbox.models[0].input, ['text'], 'vision: false 只声明文本')
+})

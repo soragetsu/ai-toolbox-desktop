@@ -43,6 +43,8 @@ export interface DshOptions {
   /** 模型上游，默认经云端中转 */
   llm?: LlmUpstream
   model?: string
+  /** 声明模型可读图（默认 true）；模型实际不支持图片时置 false，见 dsh/bridge.ts 的 PatchOptions.vision */
+  vision?: boolean
   contextWindow?: number
   maxTokens?: number
   /** 系统提示词（dsh persona） */
@@ -229,6 +231,7 @@ export class DshAdapter implements AgentAdapter {
       tools: this.bridge.wireTools(),
       model: this.model,
       contextWindow: this.contextWindow,
+      vision: this.opts.vision !== false,
       maxTokens: this.opts.maxTokens ?? 8192,
       toolTimeoutMs: this.opts.toolTimeoutMs ?? 30 * 60_000,
       ...(this.opts.sessionBuiltins && Object.values(this.opts.sessionBuiltins).some((l) => l.length)
