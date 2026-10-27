@@ -135,6 +135,8 @@ export interface ResolvedEvent {
   word?: { slot: string; index: number; show: string }
   text?: string
   style?: Record<string, unknown>
+  /** 模板事件的动画层组件参数 */
+  params?: Record<string, unknown>
   serves: string
 }
 export interface ResolvedTimeline {
@@ -278,7 +280,7 @@ export function resolveTemplate(templateInput: Template | unknown, script: Targe
     return {
       id: e.id, system: e.system, track: e.track, kind: e.kind, component: e.component,
       startFrame, endFrame: u ? u.frame : -1, startMs: 0, endMs: 0, approx: a.approx || !!u?.approx,
-      ...(e.text ? { text: e.text } : {}), ...(e.style ? { style: e.style as Record<string, unknown> } : {}), serves: e.serves,
+      ...(e.text ? { text: e.text } : {}), ...(e.style ? { style: e.style as Record<string, unknown> } : {}), ...(e.params ? { params: e.params } : {}), serves: e.serves,
       order, slotEnd: slotOf(a.slot).endFrame, hasUntil: !!u,
     }
   })

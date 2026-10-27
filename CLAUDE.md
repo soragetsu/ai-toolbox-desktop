@@ -73,6 +73,7 @@
 | `fix/paid-stop-persona` | 付费失败停步后重开会话不注入人设：`packages/office/src/task-service.ts` 按 sessionId 清除 `introduced`、`task-service.test.ts` 回归断言 | 已合并（#86） |
 | `feat/render-kit-motion` | render-kit 动效模板移植：`plugins/render-kit` 的 `easing.ts`、steps / breakdown / balance 等整场图解组件、`TEMPLATES.md`、`THIRD-PARTY-NOTICES.md`、`page.ts` 图片解码等待 | 进行中，已推送、未开 PR，待真机 / Electron 端到端联调 |
 | `feat/image-workflow-templates` | 生图工作流模板库：`plugins/image/src/templates.ts`（内置模板 + 变量填充）、`image.templates` / `image.applyTemplate` 工具、`pages/Image.tsx` 模板库面板、`lib/mock.ts` 与 `ToolCard.tsx` 追加、`packages/office` 设计师工具追加 | 已完成，待开 PR |
+| `feat/clone-motion-wiring` | 爆款复刻整场组件接线：`plugins/clone`（读解格式字段清理 / 截断、模板 `params` 大小深度上限、motion / overlay-ui 未渲染告警）、`plugins/render-kit/src/layer.ts`（chat / balance / breakdown / compare 等接进模板事件，榜单读事件 `params`）、`compare` 前后对比组件。**与旧版行为差异**：captions / progress / steps 等事件以前被跳过，现在会渲染；captions 现在会填充 captionWindows；chat / balance / breakdown / compare 缺 params 现在直接报可行动的中文错误（成片前失败，不再静默跳过） | 开发中，待合并 |
 
 开始新任务或做完时，更新这张表（单独一个小提交即可）。
 

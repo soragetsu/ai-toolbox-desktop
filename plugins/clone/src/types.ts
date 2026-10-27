@@ -5,7 +5,7 @@ export interface OpenQuestion { q: string; atMs?: number; evidence?: string[] }
 export interface Analysis {
   schemaVersion: 1
   structure: string
-  format: { id: string; confidence: number; why: string }
+  format: { id: string; confidence: number; why: string; def?: string }
   thesis: string
   hook: { mechanism: string[]; words: string[]; visual: string; evidence: string[]; confidence?: Confidence }
   systems: { id: string; kind: string; role: string; behavior: string; evidence: string[]; confidence?: Confidence }[]

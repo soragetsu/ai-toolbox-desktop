@@ -3,7 +3,7 @@ import { EVENT_KINDS, FRAMINGS, HOOK_MECHANISMS, SYSTEM_KINDS, TEXT_ROLES, forma
 /**
  * 读片提示词（C1-C2-BRIEF §4.4 骨架，我们自己写）。改动提示词 / 词表 / Schema 时把版本号加一：它进缓存键，旧结果自动失效。
  */
-export const PROMPT_VERSION = 'clone-read/1'
+export const PROMPT_VERSION = 'clone-read/2'
 
 export const SYSTEM_PROMPT = [
   '你是短视频拆片师，为一位要「照着爆款做自己的片子」的老板工作。',
@@ -18,11 +18,11 @@ export const SYSTEM_PROMPT = [
 
 export const r1Prompt = (n: number) => [
   `这是整条视频的概览拼图（共 ${n} 页）和逐字转写。请回答：`,
-  '- format：它属于哪种格式（从格式列表选一个 id），给置信度 0–1 和理由；',
+  '- format：它属于哪种格式（从格式列表选一个 id；都不像就写 custom，并在 def 里用一句话定义），给置信度 0–1 和理由；',
   '- thesis：一句话，观众为什么会看完；',
   `- hook：开头 3 秒用了什么手法让人停下（mechanism 从手法词表选，可多选，也可补充自己的说法），words 写起止两个字 id，visual 写画面上发生了什么，evidence 写格号；`,
   '- arc：整条片分几个阶段，每段 phase（阶段名）、start / end（秒）、words（起止字 id，无口播可省略）、detail（这段值不值得放大细看）、why（为什么）；',
-  `- systems：片中有哪些持续存在的「系统」，id 用 sys-英文短名，kind 从 ${SYSTEM_KINDS.join(' / ')} 选，role 写它负责什么，behavior 写它怎么表现；`,
+  `- systems：片中有哪些持续存在的「系统」，id 用 sys-英文短名，kind 优先从 ${SYSTEM_KINDS.join(' / ')} 选（榜单用 ranking，转场用 transition，数据图表用 chart，小动效 / 装饰动画用 motion，片内界面用 overlay-ui；词表里真没有才写自己的词），role 写它负责什么，behavior 写它怎么表现；`,
   '- textMoments：画面上出现大字 / 花字 / 贴纸的时刻（秒），供下一轮逐格读字；',
   '- pacingNote：一句话说节奏特点；',
   '- openQuestions：拿不准的地方。',

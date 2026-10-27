@@ -149,6 +149,7 @@ export default definePlugin({
           bg: { type: 'object', description: '{color:"#ffffff"}，同 background 的对象写法；两个都给时以 background 为准' },
           bgm: { type: 'string' }, buildId: { type: 'string' },
           width: { type: 'number' }, height: { type: 'number' }, fit: { type: 'string', enum: ['crop', 'pad', 'blur'] }, codec: { type: 'string', enum: ['qtrle', 'vp9'] }, concurrency: { type: 'number' }, keepFrames: { type: 'boolean' }, render: { type: 'boolean', description: 'false 只出主轨（调试用），默认 true' },
+          layer: { type: 'object', description: '动画层选项，原样传给 render.layer：{captions?: false|对象, params?: {事件id: 组件参数}, defaults?: {组件id: 默认参数}, progressBar?: boolean, extra?: [{id?, component, startFrame, endFrame, params?}]}。steps / breakdown / balance / points / chat / stat / quote / compare 这些整场组件的文字走这里（params 按模板事件 id）或模板事件自带的 params' },
         },
         required: ['project', 'script', 'voice'],
       },

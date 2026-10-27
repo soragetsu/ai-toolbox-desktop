@@ -23,7 +23,7 @@ const textOf = (req: LlmCallRequest) => {
 const pagesOf = (req: LlmCallRequest) => [...textOf(req).matchAll(/拼图页 (p-[\w.-]+?)[（：]/g)].map((m) => m[1])
 const roundOf = (t: string) => (/概览拼图/.test(t) ? 'r1' : /这一段/.test(t) ? 'r2' : /逐格读出/.test(t) ? 'r3' : /之前得出的结论/.test(t) ? 'r4' : /老板要用自己/.test(t) ? 'r5' : '?')
 
-interface FakeOpts { badR2?: 'always' | 'once'; r4?: (ids: string[], text: string) => any[] }
+interface FakeOpts { format?: any; badR2?: 'always' | 'once'; r4?: (ids: string[], text: string) => any[] }
 
 /** 假模型：按轮返回固定 JSON；记录每次调用 */
 function fakeLlm(o: FakeOpts = {}) {
@@ -41,7 +41,7 @@ function fakeLlm(o: FakeOpts = {}) {
     let body: any
     if (round === 'r1') {
       body = {
-        format: { id: 'listicle', confidence: 0.8, why: '三段换色' }, thesis: '颜色切换制造节奏',
+        format: o.format ?? { id: 'listicle', confidence: 0.8, why: '三段换色' }, thesis: '颜色切换制造节奏',
         hook: { mechanism: ['否定式断言'], words: ['w1', 'w4'], visual: '红色满屏', evidence: [`${pg[0]}#1`] },
         arc: [{ phase: '开场', start: 0, end: 2, words: ['w1', 'w4'], detail: true, why: '钩子' }, { phase: '主体', start: 2, end: 6, detail: true, why: '换色' }],
         systems: [
@@ -214,4 +214,16 @@ test('clone.read：额度不够直接报中文错误，不调用模型', { skip:
   await assert.rejects(readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm)), (e: any) => e instanceof VisionQuotaError && /达到上限/.test(e.message))
   assert.equal(f.calls.length, 0)
   await assert.rejects(readClone({}, ctxOf(task.dataDir, f.llm)), /taskId/)
+})
+
+test('clone.read：格式 id / def / why 超长或含特殊字符 → 清理截断，原值进 warnings', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-fmt-'))
+  const task = await makeTask(root)
+  const f = fakeLlm({ format: { id: '列表体<script>' + 'x'.repeat(80), confidence: 0.7, def: 'd'.repeat(900), why: 'w'.repeat(900) } })
+  const r = await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm))
+  const a = JSON.parse(readFileSync(r.outputs[0], 'utf8'))
+  assert.match(a.format.id, /^[A-Za-z0-9一-鿿_-]{1,40}$/)
+  assert.ok(a.format.def.length <= 300 && a.format.why.length <= 300)
+  assert.ok(r.warnings.some((w) => /格式的 id.*原值/.test(w)))
+  assert.ok(r.warnings.some((w) => /格式的 def/.test(w)))
 })

@@ -24,7 +24,7 @@ export class ZeroEventsError extends Error {
 
 /** analysis.systems[].kind → L4 组件 */
 const COMPONENT_OF: Record<string, string> = {
-  caption: 'caption', headline: 'headline', sticker: 'sticker', graphic: 'graphic', broll: 'broll', sfx: 'sfx', music: 'music', person: 'person', other: 'other',
+  caption: 'caption', headline: 'headline', sticker: 'sticker', graphic: 'graphic', ranking: 'ranking', transition: 'transition', chart: 'stat', broll: 'broll', sfx: 'sfx', music: 'music', person: 'person', other: 'other',
 }
 
 const charsOf = (text: string) => lexicalUnits(text).reduce((n, u) => n + u.weight, 0)
@@ -190,6 +190,8 @@ export function templateFromAnalysis(i: GenerateInput): { template: Template; wa
   for (const e of all) {
     const kind = systemKind.get(e.system) ?? (COMPONENT_OF[e.system] ? e.system : 'other')
     const component = COMPONENT_OF[kind] ?? 'other'
+    if (!COMPONENT_OF[kind] && kind !== 'other' && !(['motion', 'overlay-ui'] as string[]).includes(kind)) warnings.push(`系统种类「${kind}」不认识，事件 ${e.system} 按 other 处理（动画层不会渲染）`)
+    if ((kind === 'motion' || kind === 'overlay-ui') && !warnings.includes(`系统种类「${kind}」已识别，但动画层暂未支持渲染，按 other 保留（不会出现在成片里）`)) warnings.push(`系统种类「${kind}」已识别，但动画层暂未支持渲染，按 other 保留（不会出现在成片里）`)
     const anchored = 'word' in e.anchor ? words[wordIndex.get(e.anchor.word) ?? -1] : undefined
     const edge: Edge = 'edge' in e.anchor && e.anchor.edge === 'end' ? 'end' : 'start'
     if (e.kind === 'exit') {
@@ -245,7 +247,7 @@ export function templateFromAnalysis(i: GenerateInput): { template: Template; wa
   const template = loadTemplate({
     schemaVersion: 1,
     kind: 'clone.template',
-    format: fmt ? { id: fmt.id, name: fmt.name, def: fmt.def } : { id: a.format?.id || 'custom', name: '自定义', def: '' },
+    format: fmt ? { id: fmt.id, name: fmt.name, def: fmt.def } : { id: a.format?.id || 'custom', name: '自定义', def: a.format?.def ?? '' },
     fps,
     slots,
     marks,

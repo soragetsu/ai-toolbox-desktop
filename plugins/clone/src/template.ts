@@ -7,6 +7,19 @@
  * - 参考片的秒数只放在 events[].source 里作证据，不参与目标时间（SPEC Q3）。
  */
 
+/**
+ * 动画层认识的 component 名（render-kit 的 13 个组件 id + compare + 别名）。clone 不能 import render-kit（render-kit 依赖 clone），
+ * 所以这里放一份；render-kit 测试校验两边一致（LAYER_COMPONENT_HINTS === TEMPLATE_COMPONENT 的键）。
+ */
+export const LAYER_COMPONENT_HINTS = [
+  'captions', 'headline', 'ranking', 'sticker', 'progress', 'transition', 'steps', 'breakdown', 'balance', 'points', 'chat', 'stat', 'quote', 'compare',
+  'caption', 'graphic', 'chart', 'list', 'flow', 'dialog',
+] as const
+/** 不属于动画层的合法组件名（素材 / 音乐 / 音效 / 人物 / 其他） */
+export const NON_LAYER_COMPONENTS = ['broll', 'music', 'sfx', 'person', 'other'] as const
+/** 模板 style 认识的取值（其余值会被动画层忽略，所以校验时给提示） */
+export const STYLE_KEYS = ['position', 'sizeTier', 'color', 'motion', 'box', 'stroke'] as const
+
 export const TEMPLATE_SCHEMA_VERSION = 1
 export const TEMPLATE_FILE = 'template.json'
 export const DEFAULT_FPS = 30
@@ -78,6 +91,8 @@ export interface TemplateEvent {
   /** 参考片上的文字（L3 按新文案改写） */
   text?: string
   style?: { position?: string; sizeTier?: string; color?: string; motion?: string; box?: [number, number, number, number]; stroke?: boolean }
+  /** 动画层组件参数（整场组件 steps / breakdown / balance / points / chat / stat / quote / compare 的文字都从这里取；见 render.layer 的组件说明） */
+  params?: Record<string, unknown>
   /** 服务哪句话 / 什么作用 */
   serves: string
   /** 参考片证据（源片时间只作证据） */
@@ -106,6 +121,16 @@ export class TemplateError extends Error {
 
 const ID = /^[\w-]{1,40}$/
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+const PARAMS_MAX_DEPTH = 4
+const PARAMS_MAX_BYTES = 8000
+/** params 的深度 / 序列化大小是否超限 */
+function paramsTooBig(v: unknown): string {
+  const depth = (x: unknown, d: number): number => (x && typeof x === 'object' ? Math.max(d, ...Object.values(x as object).map((y) => depth(y, d + 1))) : d)
+  if (depth(v, 1) > PARAMS_MAX_DEPTH) return `嵌套超过 ${PARAMS_MAX_DEPTH} 层`
+  let n = 0
+  try { n = JSON.stringify(v).length } catch { return '无法序列化' }
+  return n > PARAMS_MAX_BYTES ? `序列化后 ${n} 字符，超过 ${PARAMS_MAX_BYTES}` : ''
+}
 const s = (v: unknown, max = 400) => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
 /** 槽位引用的别名（模型常写 slot / slotId / segment）：按顺序取第一个非空值，归一到 cue */
@@ -230,11 +255,25 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
     const until = x.until === undefined || x.until === null ? undefined : anchor(x.until, `事件 ${id}.until`)
     if (x.until && !until) continue
     const system = s(x.system, 40) || s(x.component, 40) || 'other'
+    const comp = s(x.component, 40) || 'other'
+    if (!(LAYER_COMPONENT_HINTS as readonly string[]).includes(comp) && !(NON_LAYER_COMPONENTS as readonly string[]).includes(comp)) {
+      const near = LAYER_COMPONENT_HINTS.filter((c) => editDistance(c, comp.toLowerCase()) <= 2)
+      notes.push(`事件 ${id} 的 component「${comp}」动画层不认识${near.length ? `，是不是想写 ${near.join(' / ')}` : ''}；可用：${LAYER_COMPONENT_HINTS.join('、')}；是素材 / 音乐 / 人物就写 ${NON_LAYER_COMPONENTS.join(' / ')}`)
+    }
+    if (x.style && typeof x.style === 'object') {
+      const bad = Object.keys(x.style).filter((k) => !(STYLE_KEYS as readonly string[]).includes(k))
+      if (bad.length) notes.push(`事件 ${id} 的 style 里有不认识的字段 ${bad.join('、')}，动画层会忽略；可用：${STYLE_KEYS.join('、')}`)
+    }
+    if (x.params !== undefined && (!x.params || typeof x.params !== 'object' || Array.isArray(x.params))) notes.push(`事件 ${id} 的 params 要是对象，已忽略`)
+    const okParams = x.params && typeof x.params === 'object' && !Array.isArray(x.params)
+    const big = okParams ? paramsTooBig(x.params) : ''
+    if (big) notes.push(`事件 ${id} 的 params ${big}，已忽略`)
     events.push({
       id, system, track: s(x.track, 40) || system, kind: s(x.kind, 20) || 'enter', component: s(x.component, 40) || 'other',
       at, ...(until ? { until } : {}),
       ...(s(x.text, 400) ? { text: s(x.text, 400) } : {}),
       ...(x.style && typeof x.style === 'object' ? { style: x.style } : {}),
+      ...(okParams && !big ? { params: x.params } : {}),
       serves: s(x.serves),
       ...(x.source && typeof x.source === 'object' ? { source: x.source } : {}),
     })
@@ -283,6 +322,17 @@ function safeParse(text: string, errors: string[]) {
     errors.push(`template.json 不是合法 JSON：${String(e?.message ?? e).slice(0, 120)}`)
     return null
   }
+}
+export function editDistance(a: string, b: string): number {
+  const m = [...a]
+  const n = [...b]
+  let prev = Array.from({ length: n.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= m.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= n.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (m[i - 1] === n[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return prev[n.length]
 }
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v))
 const strList = (v: unknown) => (Array.isArray(v) ? v.map((x) => s(x, 200)).filter(Boolean) : [])
