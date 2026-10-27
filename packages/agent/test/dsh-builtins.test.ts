@@ -426,8 +426,9 @@ const rules = (command: string, opts: { dialect?: 'pwsh' | 'bash'; mode?: 'comma
 const rejects = (command: string, msg: RegExp | string, opts?: Parameters<typeof rules>[1]) => {
   const v = rules(command, opts)
   assert.equal(v.ok, false, `应拒绝：${command}`)
-  if (typeof msg === 'string') assert.equal((v as any).error, msg, command)
+  if (typeof msg === 'string') assert.ok((v as any).error.startsWith(msg), command)
   else assert.match((v as any).error, msg, command)
+  assert.match((v as any).error, /✅ 正确写法/, command)
 }
 const allows = (command: string, opts?: Parameters<typeof rules>[1]) => {
   const v = rules(command, opts)
@@ -498,6 +499,65 @@ test('规则：普通命令照常放行', () => {
     allows(c)
   }
   allows('ls -la && echo ok', { dialect: 'bash' })
+})
+
+test('BuiltinPolicy：ffprobe / ffmpeg / Get-Content 只读检查本任务已知产物，系统文件仍拒', async () => {
+  const dataDir = join(tmp, 'data')
+  mkdirSync(join(dataDir, 'clone', 'demo'), { recursive: true })
+  mkdirSync(join(dataDir, 'render'), { recursive: true })
+  const artifact = join(dataDir, 'clone', 'demo', 'composite.mp4')
+  writeFileSync(artifact, 'offline-video')
+  const p = policy({ check: async () => ({ ok: true }) })
+  const run = (command: string) => p.check({ name: 'pwsh', args: { command }, sessionId: 'office-editor' })
+  for (const command of [
+    `& ffprobe -v error -show_entries format=duration -of csv=p=0 '${artifact}'`,
+    `ffmpeg -i '${artifact}'`,
+    `Get-Item -LiteralPath '${artifact}'`,
+    `Get-ChildItem -LiteralPath '${artifact}'`,
+    `Test-Path -LiteralPath '${artifact}'`,
+    `Get-Content -TotalCount 5 '${artifact}'`,
+  ]) assert.deepEqual(await run(command), { ok: true }, command)
+
+  const systemFile = join(outside, 'system.mp4')
+  writeFileSync(systemFile, 'not-a-task-artifact')
+  const outsideResult = await run(`ffprobe '${systemFile}'`)
+  assert.equal(outsideResult.ok, false)
+  assert.match((outsideResult as any).error, /不是本任务用 write \/ edit 写的|不是本任务已知产物/)
+
+  const large = join(dataDir, 'render', 'large.txt')
+  writeFileSync(large, 'x'.repeat(20_001))
+  assert.equal((await run(`Get-Content '${large}'`)).ok, false, '大文件不带 TotalCount 仍拒')
+  assert.deepEqual(await run(`Get-Content -TotalCount 5 '${large}'`), { ok: true })
+
+  mkdirSync(join(tmp, 'exports'), { recursive: true })
+  const registeredFile = join(tmp, 'exports', 'frame.png')
+  writeFileSync(registeredFile, 'png')
+  const registered = new BuiltinPolicy({
+    shellSwitch: SHELL_ON,
+    allowed: () => ['pwsh'],
+    workspaceOf: () => ws,
+    knownArtifacts: () => new Set([registeredFile]),
+    gate: { check: async () => ({ ok: true }) },
+  })
+  assert.deepEqual(await registered.check({ name: 'pwsh', args: { command: `ffprobe '${registeredFile}'` }, sessionId: 'office-editor' }), { ok: true })
+})
+
+test('BuiltinPolicy：产物当脚本执行仍拒；双语句 / iex / EncodedCommand / 空白规则不放松且给正确示例', async () => {
+  const p = policy({ check: async () => ({ ok: true }) })
+  writeFileSync(join(ws, 'output.mp4'), 'video')
+  const execute = await p.check({ name: 'pwsh', args: { command: '& .\\output.mp4' }, sessionId: 'office-editor' })
+  assert.equal(execute.ok, false)
+  assert.match((execute as any).error, /不是本任务用 write \/ edit 写的|不是本任务已知产物/)
+  assert.match((execute as any).error, /✅ 正确写法/)
+
+  assert.equal((await p.check({ name: 'write', args: { file_path: 'run.ps1', content: 'Get-Date' }, sessionId: 'office-editor' })).ok, true)
+  writeFileSync(join(ws, 'run.ps1'), 'Get-Date')
+  for (const command of ['& .\\run.ps1; Get-Date', "iex (Get-Content '.\\output.mp4')", 'pwsh -EncodedCommand SQBFAFgA']) {
+    const v = await p.check({ name: 'pwsh', args: { command }, sessionId: 'office-editor' })
+    assert.equal(v.ok, false, command)
+    assert.match((v as any).error, /✅ 正确写法/, command)
+  }
+  assert.match(layoutProblem(`echo a${' '.repeat(41)}; Remove-Item x`, 40, '命令')!, /连续空白[\s\S]*✅ 正确写法/)
 })
 
 test('规则（脚本内容）：脚本里不许再执行别的脚本 / 起解释器 / iex / 后台进程', () => {

@@ -3,7 +3,7 @@ import { basename, dirname, relative, resolve, win32 } from 'node:path'
 import { outsideWorkspace, workspaceTampered, type ToolDefinition } from '@toolbox/plugin-sdk'
 import { SHELL_DISABLED_CODE, SHELL_DISABLED_MESSAGE } from '@toolbox/office'
 import type { ToolGate } from '../core'
-import { checkShellRules, type ShellDialect } from './shell-rules'
+import { checkShellRules, withShellExample, type KnownArtifact, type ShellDialect } from './shell-rules'
 
 /**
  * dsh 内置工具（tool-fs / persistent-pwsh|bash）的宿主侧管控（docs/DSH.md「D0 实测结论」）。
@@ -52,6 +52,8 @@ export interface BuiltinPolicyOptions {
   allowed: (sessionId: string) => readonly string[]
   /** 会话 → 当前任务工作区（绝对路径，已创建）；没有在跑的任务时 undefined */
   workspaceOf: (sessionId: string) => string | undefined
+  /** 会话 → 本任务已登记的 step output 路径；工作区与相邻 data/ 下的现存文件无需另传 */
+  knownArtifacts?: (sessionId: string) => ReadonlySet<string> | undefined
   /** shell 审批（与业务工具同一个 ApprovalGate）；不给就一律拒绝 shell */
   gate?: ToolGate
   /**
@@ -84,6 +86,11 @@ const HIDDEN_CHARS = /[\u0000-\u0008\u000b-\u001f\u007f-\u00a0\u00ad\u034f\u061c
 
 /** 版面问题（不可见字符 / 行数 / 空行 / 空白）；没问题返回 undefined */
 export function layoutProblem(text: string, maxLines: number, what: string): string | undefined {
+  const error = layoutProblemText(text, maxLines, what)
+  return error ? withShellExample(error) : undefined
+}
+
+function layoutProblemText(text: string, maxLines: number, what: string): string | undefined {
   const t = text.replace(/\r\n/g, '\n')
   const hidden = HIDDEN_CHARS.exec(t)
   if (hidden) return `${what}里有不可见 / 换行类控制字符（U+${hidden[0].codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}），审批卡上显示的内容可能和实际执行的不一致，已拒绝。请只用普通空格、制表符和换行`
@@ -158,7 +165,14 @@ export class BuiltinPolicy implements BuiltinGate {
         base = win32Or(ws, args.workdir)
       }
       const dialect: ShellDialect = req.name === 'bash' ? 'bash' : 'pwsh'
-      const rules = checkShellRules(command, { dialect, mode: 'command', written: (p) => this.writtenFile(ws, base, p) })
+      let knownArtifacts: ReadonlySet<string> | undefined
+      try { knownArtifacts = this.opts.knownArtifacts?.(sid) } catch { /* 产物登记读取失败时只用本地路径判据 */ }
+      const rules = checkShellRules(command, {
+        dialect,
+        mode: 'command',
+        written: (p) => this.writtenFile(ws, base, p),
+        knownArtifact: (p) => this.knownArtifact(ws, base, p, knownArtifacts),
+      })
       if (!rules.ok) return deny(rules.error)
       for (const abs of rules.exec) {
         const why = this.prepareScript(ws, abs)
@@ -201,6 +215,20 @@ export class BuiltinPolicy implements BuiltinGate {
     if (!set || ![...set].some((f) => key(f) === key(abs))) return undefined
     try {
       return statSync(abs).isFile() ? abs : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /** 只读产物：工作区内的文件、本任务登记的输出，或相邻 data/ 下的现存文件 */
+  private knownArtifact(ws: string, base: string, p: string, known: ReadonlySet<string> | undefined): KnownArtifact | undefined {
+    const abs = win32Or(base, p)
+    const dataDir = resolve(ws, '..', '..', 'data')
+    const registered = [...(known ?? [])].some((ref) => key(win32Or(dataDir, ref)) === key(abs))
+    if (!registered && outsideWorkspace(abs, ws) && outsideWorkspace(abs, dataDir)) return undefined
+    try {
+      const stat = statSync(abs)
+      return stat.isFile() ? { path: abs, size: stat.size } : undefined
     } catch {
       return undefined
     }

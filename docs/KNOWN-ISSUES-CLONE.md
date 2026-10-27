@@ -47,6 +47,8 @@ pnpm dev                                          # 桌面端；首次是登录�
 | **P2-11** 读图在正文前撞输出长度上限直接失败 | 按图量计算输出预算；长度错误放大思考余量后真实重试一次并记 warning，两次都撞才失败；配额 / 429 / 非长度错误不重试 | `plugins/clone/src/read.ts` 的 `readBudget()`、`Reader.ask()` 与 R1 失败文案；`plugins/clone/test/clone.test.ts` |
 | **读片核对全部降级**（`passed 0 / downgraded 7 / unverified 9`，模板 0 事件） | 每轮原始输出落盘 `read-rounds/`；降级带原因码（`no-evidence` / `word-missing` / `out-of-range` / `unverifiable` / `conflict` / `round-failed`）进 `checks.reasons`、条目与报告；核对分最多 3 批，引用不同拼图页的结论都有机会被核对。**根因未用真机数据确认**，判据与复核条件见 `docs/adr/ADR-001-read-verification.md` | `plugins/clone/src/read.ts`、`report.ts`、`types.ts`；回归 `plugins/clone/test/read-diagnostics.test.ts`（不需要 ffmpeg，只覆盖 quick）。细读 / 读字路径无运行时测试 |
 | **模板硬闸门** `clone.build` 没有模板就拒绝，读片 0 事件时智能体无法直接排动效 | `template` 改为可选；无模板时从 `script.json` 构造槽位骨架，直接 `events` 与模板事件共用 `validateTemplate` / `resolveTemplate`；有模板时追加事件并检查重复 id；构建记录新增 `eventsOrigin` | `plugins/clone/src/build.ts`、`guard.ts`、`index.ts`；回归 `plugins/clone/test/build-freeform.test.ts` |
+| **P1-7** 本任务产物只读检查被「不是 write / edit 写的」拒绝 | `BuiltinPolicy` 汇总工作区、登记的 step outputs 与相邻 `data/` 现存产物；`ffprobe`、只读 `ffmpeg -i`、`Get-Item` / `Get-ChildItem` / `Test-Path` / 限量 `Get-Content` 白名单放行；产物执行仍只认 write / edit | `packages/agent/src/dsh/builtin-policy.ts`、`shell-rules.ts`；回归 `packages/agent/test/dsh-builtins.test.ts` |
+| **P1-8** 安全拒绝后智能体反复猜写法 | shell 规则与版面拒绝统一附「✅ 正确写法」的只读检查 / 单条脚本最小示例；iex、EncodedCommand、后台进程、双语句与空白上限保持拒绝 | `packages/agent/src/dsh/shell-rules.ts`、`builtin-policy.ts` |
 
 P0-1 ~ P0-4 由 `e770b43`（2026-10-28）修完，本机复核：`typecheck` 全过、`build` 通过、`plugin-clone` 45 项 / `packages/agent` 95 项 / `packages/office` 66 项测试全过。
 
@@ -73,8 +75,6 @@ P2-11 按以下设计完成：
 | --- | --- | --- |
 | P1-5 | `analysis?.hook.mechanism.join is not a function`（01:01:04） | clone 内部假设 `hook.mechanism` 是数组，读片产出的结构不是 → 该分支直接抛 |
 | P1-6 | `cannot read image: model "deepseek-flash" does not declare image input`（01:13:39 ×2） | dsh patch 里声明模型时没带 vision 能力（`models: [{ id, contextWindow, maxTokens, reasoningEfforts:false }]`）→ 自选提供方下 `read_image` 一律被拒，只有官方云端能读图 |
-| P1-7 | `脚本 / 可执行文件 .\_check_s1_060.png, …, .\bbox.ps1 不是本任务用 write / edit 写的…已拒绝`（01:22–01:23） | 命令审批只认「本次任务用 write/edit 写的文件」，而**渲染 / 工具产出的 PNG 天然不是** → 想对产物做只读检查永远过不了 |
-| P1-8 | `脚本里又执行了别的脚本`、`执行脚本的命令只能单独一条`、`第 15 行有一大段连续空白`（01:03–01:13） | 安全规则本身合理，但智能体还没摸清写法；建议在审批拒绝文案里给一个「正确的最小脚本」示例 |
 
 ### P2 · 体验 / 可观测性
 

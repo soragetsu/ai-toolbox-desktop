@@ -11,12 +11,19 @@
 
 export type ShellDialect = 'pwsh' | 'bash'
 
+export interface KnownArtifact {
+  path: string
+  size: number
+}
+
 export interface ShellRuleOptions {
   dialect: ShellDialect
   /** 'command' = 送审的命令；'script' = 命令要执行的脚本内容（不许再执行别的脚本） */
   mode: 'command' | 'script'
   /** 路径 → 本任务 write / edit 写过、在本任务工作区里、现在存在的文件绝对路径；否则 undefined */
   written: (path: string) => string | undefined
+  /** 路径 → 本任务工作区 / 已登记产物 / data 下现存的只读文件；执行脚本时绝不使用这条通道 */
+  knownArtifact?: (path: string) => KnownArtifact | undefined
   /** 脚本模式下用于提示的脚本名 */
   label?: string
 }
@@ -34,8 +41,11 @@ export const RULE_MSG = {
   inlineDyn: '解释器的内联代码（-c / -Command / -e 等）必须是写死的字符串，不能含变量、子表达式或转义：审批卡看不到展开后的内容，已拒绝。请先用 write 写成脚本再执行',
 }
 
-const unwritten = (v: string) => `脚本 / 可执行文件 ${v} 不是本任务用 write / edit 写的（或不在本任务工作区里、或不存在），审批卡没法展示它的内容，已拒绝。请先用 write 把脚本写进本任务工作区，再执行`
+const unwritten = (v: string) => `脚本 / 可执行文件 ${v} 不是本任务用 write / edit 写的（或不是本任务已知产物、或不存在），已拒绝。执行脚本前请先用 write 把它写进本任务工作区；只读检查产物请用 ffprobe 或 Get-Content -TotalCount`
 const extRunner = (name: string) => `不允许调用 ${name}：它会执行审批卡看不到的内容或另起进程，已拒绝。请用 pwsh 语法直接写命令，或先用 write 写成 .ps1 脚本再执行`
+
+export const SHELL_CORRECT_EXAMPLE = `✅ 正确写法（只读检查产物）：\n  & ffprobe -v error -show_entries format=duration -of csv=p=0 'C:\\…\\composite.mp4'\n✅ 正确写法（脚本要单独一条）：\n  & .\\check.ps1 -Path 'C:\\…\\composite.mp4'`
+export const withShellExample = (error: string) => `${error}\n${SHELL_CORRECT_EXAMPLE}`
 
 /** 会被当成脚本 / 程序执行的扩展名（.ts 不算：剪辑里常见的 MPEG-TS 视频；ts 脚本由解释器规则拦） */
 const RUNNABLE_EXT = /\.(ps1|psm1|psd1|ps1xml|bat|cmd|sh|bash|zsh|fish|js|mjs|cjs|py|pyw|rb|pl|php|lua|vbs|vbe|jse?|wsf|wsh|hta|sct|reg|inf|scr|msc|lnk|url|exe|com|msi|msp|dll|cpl|jar|pif|appx|msix)$/i
@@ -172,6 +182,86 @@ const pathLike = (v: string) => /[\\/]/.test(v) || /^[a-z]:/i.test(v) || v.start
 const wildcard = (v: string) => /[*?[\]]/.test(v)
 const cmdName = (v: string) => (v.split(/[\\/]/).pop() ?? v).toLowerCase().replace(/\.exe$/, '')
 
+type Word = Extract<Tok, { t: 'w' }>
+type ReadOnlySegment = { targets: Word[]; artifacts: KnownArtifact[] } | { error: string }
+
+export const READ_ONLY_CONTENT_MAX = 20_000
+const MEDIA_VALUE_FLAGS = new Set(['-v', '-loglevel', '-show_entries', '-of', '-output_format', '-select_streams', '-read_intervals'])
+const CMDLET_VALUE_FLAGS = new Set(['-filter', '-include', '-exclude', '-encoding', '-readcount', '-tail', '-delimiter', '-credential', '-attributes', '-depth', '-property', '-name'])
+
+function artifactTargets(targets: Word[], o: ShellRuleOptions): ReadOnlySegment {
+  const artifacts: KnownArtifact[] = []
+  for (const w of targets) {
+    if (w.dyn || wildcard(w.v) || !w.v.trim() || /:\/\//.test(w.v)) return { error: unwritten(w.v) }
+    const known = o.knownArtifact?.(w.v)
+    const written = known ? undefined : o.written(w.v)
+    const artifact = known ?? (written ? { path: written, size: 0 } : undefined)
+    if (!artifact) return { error: unwritten(w.v) }
+    artifacts.push(artifact)
+  }
+  return { targets, artifacts }
+}
+
+/** 只读命令单独解析：目标必须全是本任务已知产物；ffmpeg 有输出参数时不属于这条通道 */
+function readOnlySegment(name: string, ws: Word[], o: ShellRuleOptions): ReadOnlySegment | undefined {
+  const words = ws.slice(1)
+  if (name === 'ffmpeg') {
+    if (!words.some((w) => w.v.toLowerCase() === '-i')) return undefined
+    const targets: Word[] = []
+    for (let i = 0; i < words.length; i++) {
+      const v = words[i].v.toLowerCase()
+      if (v === '-i') {
+        const target = words[++i]
+        if (!target) return { error: unwritten('-i') }
+        targets.push(target)
+      } else if (MEDIA_VALUE_FLAGS.has(v)) i++
+      else if (v.startsWith('-')) continue
+      else return undefined
+    }
+    return artifactTargets(targets, o)
+  }
+  if (name === 'ffprobe') {
+    const targets: Word[] = []
+    for (let i = 0; i < words.length; i++) {
+      const v = words[i].v.toLowerCase()
+      if (v === '-i') {
+        const target = words[++i]
+        if (!target) return { error: unwritten('-i') }
+        targets.push(target)
+      } else if (MEDIA_VALUE_FLAGS.has(v)) i++
+      else if (!v.startsWith('-')) targets.push(words[i])
+    }
+    return artifactTargets(targets, o)
+  }
+  if (!['get-item', 'get-childitem', 'test-path', 'get-content'].includes(name)) return undefined
+  const targets: Word[] = []
+  let totalCount: number | undefined
+  for (let i = 0; i < words.length; i++) {
+    const v = words[i].v.toLowerCase()
+    if (v === '-path' || v === '-literalpath') {
+      const target = words[++i]
+      if (!target) return { error: unwritten(v) }
+      targets.push(target)
+      continue
+    }
+    if (name === 'get-content' && v === '-totalcount') {
+      totalCount = Number(words[++i]?.v)
+      if (!Number.isInteger(totalCount) || totalCount! <= 0) return { error: 'Get-Content 的 -TotalCount 要是大于 0 的整数，已拒绝' }
+      continue
+    }
+    if (CMDLET_VALUE_FLAGS.has(v)) { i++; continue }
+    if (!v.startsWith('-')) targets.push(words[i])
+  }
+  if (name !== 'get-childitem' && !targets.length) return { error: unwritten(name) }
+  const checked = artifactTargets(targets, o)
+  if ('error' in checked) return checked
+  if (name === 'get-content' && totalCount === undefined) {
+    const large = checked.artifacts.find((a) => a.size > READ_ONLY_CONTENT_MAX)
+    if (large) return { error: `文件 ${large.path} 有 ${large.size} 字节，Get-Content 不带 -TotalCount 会一次读出过多内容，已拒绝。请加 -TotalCount <行数>` }
+  }
+  return checked
+}
+
 /** 对整条命令（或脚本内容）做规则检查；ok 时 exec = 将被执行的本任务脚本（绝对路径） */
 export function checkShellRules(command: string, o: ShellRuleOptions): ShellRuleVerdict {
   const src = o.dialect === 'pwsh' ? SMART(command.replace(/\r\n/g, '\n')) : command.replace(/\r\n/g, '\n')
@@ -183,6 +273,7 @@ export function checkShellRules(command: string, o: ShellRuleOptions): ShellRule
 
   const toks = lex(src.trim(), o.dialect)
   const exec: string[] = []
+  const readOnlyTargets = new Set<Word>()
   const inScript = o.mode === 'script'
   const nested = (what: string) => no(`脚本 ${o.label ?? ''} 里又执行了别的脚本 / 外部执行目标（${what}），审批卡没法一并展示，已拒绝。请把要做的事合并进同一个脚本`)
   /** 执行目标：必须是写死的路径、指向本任务写过的文件 */
@@ -272,6 +363,19 @@ export function checkShellRules(command: string, o: ShellRuleOptions): ShellRule
       if (r) return r
       continue
     }
+    const readOnly = !inScript && readOnlySegment(name, ws as Word[], o)
+    if (readOnly) {
+      if ('error' in readOnly) {
+        const pipeToInterpreter = segs.some((other) => {
+          const next = other.words[0]
+          return other.afterPipe && next?.t === 'w' && Boolean(INTERPRETERS[cmdName(next.v)])
+        })
+        if (!pipeToInterpreter) return no(readOnly.error)
+      } else {
+        for (const target of readOnly.targets) readOnlyTargets.add(target)
+        continue
+      }
+    }
     if (REJECT_CMDS.has(name)) return no(extRunner(name))
     if (o.dialect === 'pwsh' && (name === 'start' || name === 'iex')) return no(name === 'iex' ? RULE_MSG.eval : RULE_MSG.background)
     const interp = INTERPRETERS[name]
@@ -323,7 +427,7 @@ export function checkShellRules(command: string, o: ShellRuleOptions): ShellRule
   if (!inScript) {
     // 命令里出现的脚本 / 可执行文件名都必须是本任务写过的（下载来的、别的任务的、工作区外的一律不行）
     for (const tk of toks) {
-      if (tk.t !== 'w' || /:\/\//.test(tk.v) || wildcard(tk.v)) continue
+      if (tk.t !== 'w' || /:\/\//.test(tk.v) || wildcard(tk.v) || readOnlyTargets.has(tk)) continue
       const v = tk.v.replace(/^[<>]+|[,;]+$/g, '')
       if (!RUNNABLE_EXT.test(v)) continue
       if (/\.exe$/i.test(v) && !pathLike(v)) continue // ffmpeg.exe 之类：PATH 里的程序
@@ -338,4 +442,4 @@ export function checkShellRules(command: string, o: ShellRuleOptions): ShellRule
   return { ok: true, exec: [...new Set(exec)] }
 }
 
-const no = (error: string) => ({ ok: false as const, error })
+const no = (error: string) => ({ ok: false as const, error: withShellExample(error) })
