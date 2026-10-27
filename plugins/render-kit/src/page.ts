@@ -1,6 +1,7 @@
 /**
  * 截图页：静态 HTML，只认「摆上第 f 帧的快照」。
  * - CSP 禁一切网络，只放行本机字体 / 图片；页面脚本里 Date.now / Math.random / fetch 一律抛错；CSS 动画与过渡全部关掉（seek-only）；
+ * - 图片解码等待与「失败重试一次」参考 adu-motion-video（MIT），声明见 ../THIRD-PARTY-NOTICES.md；
  * - 字体只用内置得意黑（file:// 加载），font-synthesis: none 禁合成粗体 / 斜体；字体加载失败直接报错（SPEC Q6 / Q12）。
  */
 import { pathToFileURL } from 'node:url'
@@ -34,7 +35,29 @@ html, body { margin: 0; padding: 0; background: transparent; overflow: hidden; w
     async frame(html) {
       stage.innerHTML = html
       const imgs = Array.from(stage.querySelectorAll('img'))
-      await Promise.all(imgs.map((i) => i.decode().catch(() => { throw new Error('图片解码失败：' + i.getAttribute('src')) })))
+      // 只等「画得出来」的图（自身或祖先 display:none / visibility:hidden / opacity:0 的不算，隐藏图的解码可能被 Chromium 取消）；
+      // 隐藏图若资源本身加载失败仍然报错。解码被取消（EncodingError）但图已加载完整时，原样重试一次——不推进时间、不换图。
+      const painted = (i) => {
+        for (let el = i; el && el !== stage.parentElement; el = el.parentElement) {
+          const cs = getComputedStyle(el)
+          if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) return false
+        }
+        return true
+      }
+      for (const i of imgs) {
+        const src = i.getAttribute('src')
+        if (!src) continue
+        if (!painted(i)) {
+          if (i.complete && !i.naturalWidth) throw new Error('图片加载失败：' + src)
+          continue
+        }
+        try { await i.decode() } catch (e) {
+          if (!(e && e.name === 'EncodingError') || !i.complete || !i.naturalWidth) throw new Error('图片解码失败：' + src)
+          await new Promise((r) => setTimeout(r, 16))
+          try { await i.decode() } catch (e2) { throw new Error('图片解码重试失败：' + src) }
+        }
+        if (!i.naturalWidth) throw new Error('图片资源损坏：' + src)
+      }
       await document.fonts.ready
       if (document.fonts.status !== 'loaded') throw new Error('字体未就绪')
       void stage.offsetHeight

@@ -10,7 +10,7 @@ import test from 'node:test'
 const SRC = join(import.meta.dirname, '..', 'src')
 const FILES = [
   ...readdirSync(join(SRC, 'components')).map((f) => join(SRC, 'components', f)),
-  join(SRC, 'html.ts'), join(SRC, 'params.ts'), join(SRC, 'types.ts'),
+  join(SRC, 'html.ts'), join(SRC, 'params.ts'), join(SRC, 'types.ts'), join(SRC, 'easing.ts'),
 ]
 const FORBIDDEN: [RegExp, string][] = [
   [/\bDate\.now\b|\bnew Date\b|\bDate\(\)/, '时钟'],
