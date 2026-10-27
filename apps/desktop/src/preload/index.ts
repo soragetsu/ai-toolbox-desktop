@@ -59,7 +59,12 @@ export interface Settings {
   'clone.vision'?: { dailyLimit: number }
   /** 命令行能力总开关（只读展示；只能经 creative.setShell 修改，settings.set 不接受） */
   'creative.shell'?: boolean
+  /** 自定义动效层开关（三态，不设 = 开发版开 / 打包版关；只能经 creative.setCustomLayer 修改） */
+  'creative.customLayer'?: boolean
 }
+
+/** 自定义动效层状态：enabled=当前是否可用；isDefault=用户没设过（跟随环境默认）；packaged=是否打包版 */
+export interface CustomLayerState { enabled: boolean; isDefault: boolean; packaged: boolean }
 
 /** 原生毛玻璃能力：supported=false 时界面回退到 CSS 绘制的背景色块 */
 export interface WindowMaterialInfo {
@@ -319,6 +324,15 @@ const api = {
   creative: {
     getShell: (): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:getShell'),
     setShell: (enabled: boolean): Promise<{ enabled: boolean }> => ipcRenderer.invoke('creative:setShell', enabled),
+    getCustomLayer: (): Promise<CustomLayerState> => ipcRenderer.invoke('creative:getCustomLayer'),
+    setCustomLayer: (enabled: boolean): Promise<CustomLayerState> => ipcRenderer.invoke('creative:setCustomLayer', enabled),
+    onCustomLayerChange(cb: (s: CustomLayerState) => void) {
+      const l = (_: unknown, s: CustomLayerState) => cb(s)
+      ipcRenderer.on('creative:customLayer', l)
+      return () => {
+        ipcRenderer.removeListener('creative:customLayer', l)
+      }
+    },
     onShellChange(cb: (s: { enabled: boolean }) => void) {
       const l = (_: unknown, s: { enabled: boolean }) => cb(s)
       ipcRenderer.on('creative:shell', l)

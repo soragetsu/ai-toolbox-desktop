@@ -1,0 +1,16 @@
+/* 尺寸都按 1080 宽写，乘 --rk-u 适配其他画布 */
+#chart {
+  position: absolute;
+  left: calc(80px * var(--rk-u));
+  right: calc(80px * var(--rk-u));
+  top: 30%;
+  padding: calc(48px * var(--rk-u));
+  border-radius: calc(36px * var(--rk-u));
+  background: rgba(20, 20, 28, 0.82);
+}
+.title { font-size: calc(64px * var(--rk-u)); margin-bottom: calc(36px * var(--rk-u)); }
+.row { display: flex; align-items: center; gap: calc(24px * var(--rk-u)); margin: calc(22px * var(--rk-u)) 0; }
+.label { width: calc(150px * var(--rk-u)); font-size: calc(48px * var(--rk-u)); }
+.track { flex: 1; height: calc(56px * var(--rk-u)); border-radius: calc(28px * var(--rk-u)); background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.bar { height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, #ffb13b, #ffe14d); }
+.value { width: calc(150px * var(--rk-u)); text-align: right; font-size: calc(52px * var(--rk-u)); color: #ffe14d; }

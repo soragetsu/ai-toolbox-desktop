@@ -39,6 +39,8 @@ export class DshBridge {
   gate?: ToolGate
   /** dsh 内置工具管控（未设置时内置工具一律拒绝） */
   builtinGate?: BuiltinGate
+  /** 会话 → 任务工作区（注入到工具的 ctx.workspace；render-kit 自定义层等按它限制路径） */
+  workspaceOf?: (sessionId: string) => string | undefined
 
   constructor(private ctx: PluginContext, private upstream: LlmUpstream) {}
 
@@ -108,7 +110,8 @@ export class DshBridge {
       if (ac.signal.aborted) return
     }
     try {
-      const output = await tool.def.run(body.input ?? {}, this.ctx)
+      const ws = body.sessionId ? this.workspaceOf?.(body.sessionId) : undefined
+      const output = await tool.def.run(body.input ?? {}, ws ? { ...this.ctx, workspace: ws } : this.ctx)
       sendJson(res, 200, { ok: true, output: toJson(output) })
     } catch (e: any) {
       sendJson(res, 200, { ok: false, error: String(e?.message ?? e) })

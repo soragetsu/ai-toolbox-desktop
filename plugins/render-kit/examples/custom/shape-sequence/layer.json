@@ -1,0 +1,9 @@
+{
+  "kind": "render-kit.custom",
+  "version": 1,
+  "name": "图形依次出现（CSS 动画）",
+  "description": "SVG + CSS @keyframes（seekCss）：圆、方、三角依次描边生长再填色，下方一行字淡入；运行时按帧号 seek 动画",
+  "durationFrames": 72,
+  "seekCss": true,
+  "params": { "caption": "三步搞定" }
+}

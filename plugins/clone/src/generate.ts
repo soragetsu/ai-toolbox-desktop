@@ -25,6 +25,8 @@ export class ZeroEventsError extends Error {
 /** analysis.systems[].kind → L4 组件 */
 const COMPONENT_OF: Record<string, string> = {
   caption: 'caption', headline: 'headline', sticker: 'sticker', graphic: 'graphic', ranking: 'ranking', transition: 'transition', chart: 'stat', broll: 'broll', sfx: 'sfx', music: 'music', person: 'person', other: 'other',
+  // 小动效 / 片内界面没有固定模板：记成自定义层，由剪辑师写 HTML/JS（render-kit custom，params.dir 指向工作区目录）
+  motion: 'custom', 'overlay-ui': 'custom',
 }
 
 const charsOf = (text: string) => lexicalUnits(text).reduce((n, u) => n + u.weight, 0)
@@ -190,8 +192,9 @@ export function templateFromAnalysis(i: GenerateInput): { template: Template; wa
   for (const e of all) {
     const kind = systemKind.get(e.system) ?? (COMPONENT_OF[e.system] ? e.system : 'other')
     const component = COMPONENT_OF[kind] ?? 'other'
-    if (!COMPONENT_OF[kind] && kind !== 'other' && !(['motion', 'overlay-ui'] as string[]).includes(kind)) warnings.push(`系统种类「${kind}」不认识，事件 ${e.system} 按 other 处理（动画层不会渲染）`)
-    if ((kind === 'motion' || kind === 'overlay-ui') && !warnings.includes(`系统种类「${kind}」已识别，但动画层暂未支持渲染，按 other 保留（不会出现在成片里）`)) warnings.push(`系统种类「${kind}」已识别，但动画层暂未支持渲染，按 other 保留（不会出现在成片里）`)
+    if (!COMPONENT_OF[kind] && kind !== 'other') warnings.push(`系统种类「${kind}」不认识，事件 ${e.system} 按 other 处理（动画层不会渲染）`)
+    const customNote = `系统种类「${kind}」已识别，模板里记成 component "custom"：需要写自定义层（render.templates 看契约和示例，render.preview 预览），再把事件 params.dir 指向工作区里的目录；不写就不会出现在成片里`
+    if (component === 'custom' && !warnings.includes(customNote)) warnings.push(customNote)
     const anchored = 'word' in e.anchor ? words[wordIndex.get(e.anchor.word) ?? -1] : undefined
     const edge: Edge = 'edge' in e.anchor && e.anchor.edge === 'end' ? 'end' : 'start'
     if (e.kind === 'exit') {

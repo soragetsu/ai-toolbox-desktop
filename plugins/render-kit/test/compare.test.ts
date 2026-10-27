@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LAYER_COMPONENT_HINTS, validateTemplate, templateFromFormat } from '@toolbox/plugin-clone'
-import { COMPONENTS, TEMPLATE_COMPONENT, compareLayout, compareSchedule, frameHtml, makeStage, planLayer, splitSide, toHtml, type FrameCtx } from '../src/index'
+import { COMPONENTS, CUSTOM_COMPONENTS, TEMPLATE_COMPONENT, compareLayout, compareSchedule, frameHtml, makeStage, planLayer, splitSide, toHtml, type FrameCtx } from '../src/index'
 import { makeTimeline } from './fixture'
 
 const stage = makeStage(1080, 1920, 30, 300)
@@ -82,7 +82,7 @@ test('模板事件接线：别名 / params / 缺 params 报错 / 未知组件提
 })
 
 test('clone 与 render-kit 的组件名提示一致；validateTemplate 对未知名给 notes', () => {
-  assert.deepEqual([...LAYER_COMPONENT_HINTS].sort(), Object.keys(TEMPLATE_COMPONENT).sort())
+  assert.deepEqual([...LAYER_COMPONENT_HINTS].sort(), [...Object.keys(TEMPLATE_COMPONENT), ...CUSTOM_COMPONENTS].sort())
   const tpl: any = JSON.parse(JSON.stringify(templateFromFormat('listicle')))
   tpl.events[0].component = 'headine'
   tpl.events[0].style = { colour: 'red' }

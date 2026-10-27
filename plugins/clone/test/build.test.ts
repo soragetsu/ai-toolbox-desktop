@@ -258,3 +258,125 @@ test('clone.build：没给素材也没给 background 时仍然明确报错，非
   )
   assert.equal(existsSync(join(dataDir, 'clone', 'plain', 'builds', 'bad')), false)
 })
+
+// ---------- 自定义层（render-kit custom）接进 clone.build ----------
+
+const customTemplate: Template = {
+  ...template,
+  events: [...template.events, { id: 'e2', system: 'sys-mo', track: 'sys-mo', kind: 'enter', component: 'motion', at: { cue: 'hook', word: 'hook', edge: 'start', offsetMs: 0 }, serves: '小动效', params: { dir: 'motion/burst', price: '39.9' } }],
+}
+const LAYER_JSON = JSON.stringify({ kind: 'render-kit.custom', version: 1, name: '爆炸', durationFrames: 20, params: { price: '9.9' } })
+const LAYER_MAIN = 'window.__frame = (f, ctx) => { __rk.stage.textContent = ctx.params.price + f }\n'
+
+async function customWorkspace(root: string) {
+  const ws = join(root, 'workspaces', 'task-1')
+  await mkdir(join(ws, 'motion', 'burst'), { recursive: true })
+  await writeFile(join(ws, 'motion', 'burst', 'layer.json'), LAYER_JSON)
+  await writeFile(join(ws, 'motion', 'burst', 'main.js'), LAYER_MAIN)
+  return ws
+}
+
+test('clone.build：自定义层目录在工作区外 / 没有工作区 / 代码 lint 不过 → 拼主轨之前就失败（中文报告摘要）', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clone-custom-bad-'))
+  const ws = await customWorkspace(root)
+  const voice = await synthesizeVoice({ project: 'cb', template: customTemplate, script }, ctxOf(root), { synthesize: fakeTts(root, false) })
+  let rendered = 0
+  const deps = { render: async () => { rendered++; return { layer: 'x' } } }
+  const withWs = (w?: string) => ({ ...ctxOf(root), ...(w ? { workspace: w } : {}) })
+  await assert.rejects(buildClone({ project: 'cb', template: customTemplate, script, voice: voice.path, background: '#fff', buildId: 'no-ws' }, withWs(), deps), /自定义层 motion\/burst 路径失败.*没有任务工作区/)
+  const outside = { ...customTemplate, events: customTemplate.events.map((e) => (e.id === 'e2' ? { ...e, params: { dir: '../../secret' } } : e)) }
+  await assert.rejects(buildClone({ project: 'cb', template: outside, script, voice: voice.path, background: '#fff', buildId: 'outside' }, withWs(ws), deps), /路径不在工作区里/)
+  const rec = await readBuildRecord(join(root, 'clone', 'cb', 'builds', 'outside', 'build.json'))
+  assert.equal(rec.steps.find((s) => s.id === 'timeline')!.status, 'failed')
+  assert.equal(rec.steps.find((s) => s.id === 'base')!.status, 'queued', '主轨还没开始拼')
+  await writeFile(join(ws, 'motion', 'burst', 'main.js'), `${LAYER_MAIN}const r = Math.random()\n`)
+  await assert.rejects(buildClone({ project: 'cb', template: customTemplate, script, voice: voice.path, background: '#fff', buildId: 'lint' }, withWs(ws), deps), /静态检查失败.*Math\.random.*main\.js:2/)
+  await assert.rejects(buildClone({ project: 'cb', template: customTemplate, script, voice: voice.path, background: '#fff', layer: { custom: 'x' as any } }, withWs(ws), deps), /layer\.custom 要是数组/)
+  assert.equal(rendered, 0)
+})
+
+test('clone.build：自定义层快照到 input/custom/<id>/（之后改工作区不影响），重跑快照哈希一致；没有 dir 的 motion 事件只提示不报错', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'clone-custom-snap-'))
+  const ws = await customWorkspace(root)
+  const voice = await synthesizeVoice({ project: 'cs', template: customTemplate, script }, ctxOf(root), { synthesize: fakeTts(root, hasFfmpeg) })
+  const seen: any[] = []
+  const deps = {
+    render: async (_t: unknown, _c: unknown, o: any) => {
+      seen.push(o)
+      const layer = join(o.dir, 'layer.mov')
+      await writeFile(layer, 'placeholder')
+      const composite = join(o.dir, 'rendered.mp4')
+      await copyFile(o.base, composite)
+      return { layer, composite }
+    },
+  }
+  const run = async (buildId: string) => {
+    const p = buildClone({ project: 'cs', template: customTemplate, script, voice: voice.path, background: '#ffffff', buildId, layer: { custom: [{ dir: 'motion/burst', at: 'e1', z: 60 }] } }, { ...ctxOf(root), workspace: ws }, deps)
+    // 没有 ffmpeg 时主轨这一步会失败，但自定义层在它之前已经加载 + 快照
+    if (!hasFfmpeg) await assert.rejects(p)
+    else await p
+    return readBuildRecord(join(root, 'clone', 'cs', 'builds', buildId, 'build.json'))
+  }
+  const r1 = await run('b1')
+  const snap = r1.snapshots.custom!
+  assert.deepEqual(Object.keys(snap).sort(), ['custom-1', 'e2'])
+  assert.equal(snap.e2.dir, 'motion/burst')
+  assert.equal(await readFile(join(snap.e2.path, 'main.js'), 'utf8'), LAYER_MAIN)
+  assert.equal(JSON.parse(await readFile(join(snap.e2.path, 'layer.json'), 'utf8')).durationFrames, 20)
+  assert.ok(r1.warnings.length >= 0)
+  const r2 = await run('b2')
+  assert.equal(r2.snapshots.custom!.e2.hash, snap.e2.hash, '同一份源码重跑哈希一致')
+  await writeFile(join(ws, 'motion', 'burst', 'main.js'), `${LAYER_MAIN}// 改过\n`)
+  assert.equal(await readFile(join(snap.e2.path, 'main.js'), 'utf8'), LAYER_MAIN, '快照不随工作区变')
+  if (hasFfmpeg) {
+    // stub 渲染器拿到的是已加载的自定义层（按计划实例 id），参数里带着 layer.custom
+    const o = seen[0]
+    assert.deepEqual([...o.customs.keys()].sort(), ['custom-1', 'e2'])
+    assert.equal(o.customs.get('e2').manifest.durationFrames, 20)
+    assert.equal(o.layer.custom[0].dir, 'motion/burst')
+  }
+  // 没有 dir 的 motion 事件：不报错，渲染时跳过并提示（读片识别出来、还没写自定义层的情况）
+  const noDir = { ...customTemplate, events: customTemplate.events.map((e) => (e.id === 'e2' ? { ...e, params: undefined } : e)) }
+  const r3 = await (async () => {
+    const p = buildClone({ project: 'cs', template: noDir, script, voice: voice.path, background: '#ffffff', buildId: 'b3' }, { ...ctxOf(root), workspace: ws }, deps)
+    if (!hasFfmpeg) await assert.rejects(p, (e: Error) => !/自定义层/.test(e.message))
+    else await p
+    return readBuildRecord(join(root, 'clone', 'cs', 'builds', 'b3', 'build.json'))
+  })()
+  assert.equal(r3.snapshots.custom, undefined)
+})
+
+test('clone.build：自定义动效层总闸关闭 → motion 事件和 layer.custom 跳过并告警，不是构建失败（不加载、不快照）', async () => {
+  const { setCustomLayerGate } = await import('@toolbox/plugin-render-kit')
+  const root = await mkdtemp(join(tmpdir(), 'clone-custom-gated-'))
+  const ws = await customWorkspace(root)
+  const voice = await synthesizeVoice({ project: 'cg', template: customTemplate, script }, ctxOf(root), { synthesize: fakeTts(root, hasFfmpeg) })
+  const seen: any[] = []
+  const deps = {
+    render: async (t: any, _c: unknown, o: any) => {
+      seen.push({ t, o })
+      const layer = join(o.dir, 'layer.mov')
+      await writeFile(layer, 'placeholder')
+      const composite = join(o.dir, 'rendered.mp4')
+      await copyFile(o.base, composite)
+      return { layer, composite }
+    },
+  }
+  setCustomLayerGate(() => false)
+  try {
+    const p = buildClone({ project: 'cg', template: customTemplate, script, voice: voice.path, background: '#ffffff', buildId: 'g1', layer: { custom: [{ dir: 'motion/burst', at: 'e1' }] } }, { ...ctxOf(root), workspace: ws }, deps)
+    if (!hasFfmpeg) await assert.rejects(p)
+    else await p
+    const rec = await readBuildRecord(join(root, 'clone', 'cg', 'builds', 'g1', 'build.json'))
+    assert.equal(rec.steps.find((s) => s.id === 'timeline')!.status, 'done')
+    assert.ok(rec.warnings.some((w) => /自定义动效层未开启.*设置 → 自定义动效层.*e2/.test(w)), rec.warnings.join('|'))
+    assert.equal(rec.snapshots.custom, undefined, '关闭时不快照自定义层')
+    if (hasFfmpeg) {
+      assert.equal(seen[0].o.customs, undefined)
+      assert.equal(seen[0].o.layer?.custom, undefined)
+      assert.ok(!seen[0].t.events.some((e: any) => e.component === 'motion'))
+    }
+  } finally {
+    setCustomLayerGate(undefined)
+  }
+})

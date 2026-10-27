@@ -369,3 +369,26 @@ D1 ─> C2（custom 的 dir 路径检查复用 D1 的函数）
 - 允许使用 shell，但默认关闭（取代 Q2「不给 shell」）。
 - 遇到未知枚举值：保留原值并告警。
 - 只做 `compare`，不额外做 `balance`（取代 Q5「都要」）。
+
+## C1+C2 对抗评审后修订（自定义层隔离）
+
+本节覆盖 §3.2 / §3.3 里「页面用 loadFile 加载、file: 白名单 + CSP 两道防线」的说法；冲突时以本节为准。
+
+改动：
+
+- **不再用 file:**：页面经独立内存分区上的 `rk-layer://layer/` 协议加载（`plugins/render-kit/src/custom-protocol.ts`），只伺服 `page.html`、本层 `assets/<白名单文件名>`、内置字体；拒绝 `..`、编码穿越、反斜杠、冒号（盘符 / 备用数据流）、别的 host；读文件时逐级 lstat 拒绝链接 / junction / 硬链接，并比较 realpath。同一分区上 `file:` / `http:` / `https:` 一律 403，CSP 去掉 `file:`（图片 / 字体只认 `rk-layer://layer` 与 `data:`），page.html 另带 CSP 响应头；webRequest 白名单保留为额外一层。
+- **网络在进程层面关掉**：分区代理设黑洞（`socks5://127.0.0.1:9`，`<-loopback>`），`resolveProxy` 复核不是 DIRECT；WebRTC 策略 `disable_non_proxied_udp`；`x-dns-prefetch-control: off`；权限 / 下载 / 导航 / 重定向 / 新窗口 / webview 全拒；`webgl` / `plugins` / `webviewTag` 关闭。任何一项缺失都拒绝渲染（失败即关闭）。
+- **新 realm**：宿主收到子 frame 的 `frame-created` 立即杀渲染进程；页面运行时拦 `createElement(NS)`、所有节点插入与 HTML 字符串入口（插入前扫描 + 插入后用 `window.length` 复核）、`contentWindow`、`document.write` / `execCommand` / `setHTMLUnsafe`，closed shadow root 一律开成 open；lint 也拦。
+- **时钟 / 随机**：`Date.prototype.constructor` 指向安全构造器（堵 `new (new Date(0).constructor)()`），Performance.prototype、`crypto.getRandomValues` / `randomUUID` / `subtle`、`Event.timeStamp`、`document.lastModified`、Intl 无参格式化、Temporal 都处理；`document.timeline.currentTime` 返回当前帧时间；调用原件一律走预先取到的 `Reflect.apply`，`Function.prototype` 与 `Reflect` 冻结；任何一处锁失败 `ready()` 报错。
+- **路径穿越**：实例 id 必须匹配 `^[\w-]{1,40}$` 且不是设备名（`addCustom`、`custom[].id`、`attachCustoms` / `prepareCustoms`），每个拼接点（`render.ts` 的 `custom/<id>` 与 `custom-<id>`、`writeCustomSnapshot`、`assembleCustom`、`seq`）在 rm / 写入前断言在父目录内；要清理的目录是链接时拒绝。
+- **资源**：settle 额外等 CSS 背景 / 遮罩图（样式表与 style 属性里的 `url()`）、SVG `<image>`，只认本层 `assets/`，失败明确报错；字体加载失败也报错。canvas 单边 ≤ 8192、面积 ≤ 4096²（lint + 运行时）；渲染进程 working set 超 1.5 GB 由看门狗杀进程；不再给渲染进程加全局 `--max-old-space-size`（会连主界面一起限制，收益只是兜底，已移除）；超时用 `forcefullyCrashRenderer`（没有就按 pid 杀）再 destroy；同时最多 3 个自定义层窗口。
+- **确定性自检**：首 / 中 / 尾 + 均匀 8 帧 + 按层 hash 定种子 4 帧，两遍合计 30 秒预算，超出后只保证首 / 中 / 尾。
+- **报错去路径**：`render.preview` / `render.layer` / `clone.build` 的报错里工作区、数据目录、字体目录换成 `<workspace>` / `<data>` / `<fonts>`（帧截图路径是结果，保留）。
+
+残余风险（未在真 Electron 上验证，本机没有 Electron 二进制；`custom-e2e.test.ts` 跳过）：
+
+1. `session.protocol.handle` 接管 `file:` / `http(s):`、黑洞代理对 WebSocket / WebRTC TCP 回退 / DNS 预取是否全部生效，`frame-created` 对 about:blank 子 frame 是否触发，`forcefullyCrashRenderer` 对离屏窗口是否立即生效——都只在设计与假 Electron 控制流测试里成立。
+2. 页面运行时只在本机 Chrome（headless，file: 加载）里验证过；Electron 内置 Chromium 版本不同，新增的 DOM 插入入口（例如以后的新 API）可能绕过 JS 层守卫——此时靠 `frame-created` 杀进程、CSP（about:blank 继承）与进程层网络隔离兜底，最坏结果是读到真实时间（不确定）而不是外传数据。
+3. 若本机有进程监听 127.0.0.1:9，被拦的流量会发到它（只在本机）。
+4. 内存看门狗是 500ms 轮询 working set，快速分配可能先触发 V8 / 系统 OOM（进程崩溃，返回 crashed）。
+5. 没有 V8 堆上限兜底（已移除全局 `--max-old-space-size`），内存只靠 1.5 GB working set 看门狗与 canvas 尺寸上限。

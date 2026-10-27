@@ -15,6 +15,7 @@ import { BrandMark } from '../components/BrandMark'
 import { SettingRow, SettingsGroup, SettingsSection } from '../components/settings/layout'
 import { BRAND } from '../../../shared/brand'
 import { ShellSettingsSection } from '../components/settings/ShellSettings'
+import { CustomLayerSettingsSection } from '../components/settings/CustomLayerSettings'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -34,7 +35,7 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: 'speech', label: '语音', icon: AudioLines },
   { id: 'team', label: '团队与办公室', icon: Users },
   { id: 'advanced', label: '高级', icon: SlidersHorizontal },
-  { id: 'shell', label: '命令行能力', icon: Terminal },
+  { id: 'shell', label: '命令行与动效层', icon: Terminal },
   { id: 'about', label: '关于', icon: Info },
 ]
 const LEGACY: Record<string, SectionId> = { grsai: 'media', speech: 'speech', model: 'model', appearance: 'appearance' }
@@ -199,7 +200,7 @@ export function SettingsPage() {
         </SettingsSection>
       )
       case 'about': return <AboutSection />
-      case 'shell': return <ShellSettingsSection />
+      case 'shell': return <div className="space-y-12"><ShellSettingsSection /><CustomLayerSettingsSection /></div>
     }
   }
 

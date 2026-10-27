@@ -8,7 +8,8 @@
   "scripts": {
     "typecheck": "tsc -p .",
     "test": "node --import tsx --test --test-concurrency=1 test/*.test.ts",
-    "bench": "node --import tsx test/bench.ts"
+    "bench": "node --import tsx test/bench.ts",
+    "gen:examples": "node scripts/gen-custom-examples.mjs"
   },
   "dependencies": {
     "@toolbox/plugin-analyze": "workspace:*",

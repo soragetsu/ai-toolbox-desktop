@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeTheme, protocol, session, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
@@ -11,7 +11,7 @@ import leadsPlugin from '@toolbox/plugin-leads'
 import analyzePlugin from '@toolbox/plugin-analyze'
 import clonePlugin from '@toolbox/plugin-clone'
 import webPlugin from '@toolbox/plugin-web'
-import renderKitPlugin, { useElectronHost } from '@toolbox/plugin-render-kit'
+import renderKitPlugin, { RK_SCHEME_PRIVILEGES, setCustomLayerGate, useElectronHost } from '@toolbox/plugin-render-kit'
 import { registerDouyinBrowser } from './douyin-browser'
 import { setupUpdater } from './updater'
 import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } from './auth'
@@ -26,6 +26,7 @@ import { BRAND } from '../shared/brand'
 import { isAppUrl } from './app-origin'
 import { registerDshInstallIpc } from './dsh-install'
 import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
+import { customLayerGate, initCreativeCustomLayer, registerCreativeCustomLayerIpc } from './creative-custom-layer'
 import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
 import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
@@ -35,7 +36,8 @@ import { bindSearchSettings, registerSearchIpc } from './search'
 app.setPath('userData', join(app.getPath('appData'), BRAND.legacyName))
 
 // 自定义协议须在 ready 前注册，且 registerSchemesAsPrivileged 全局只能调用一次：所有 scheme 放在同一个数组里
-protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme])
+// rk-layer：render-kit 自定义层页面专用（只在各自的独立分区上 handle，默认分区上没有处理函数）
+protocol.registerSchemesAsPrivileged([assetScheme, mediaScheme, { ...RK_SCHEME_PRIVILEGES, privileges: { ...RK_SCHEME_PRIVILEGES.privileges } }])
 
 let win: BrowserWindow
 let core: AgentCore
@@ -165,8 +167,8 @@ async function initCore() {
       )
     : new AgentCore(direct, ctx)
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
-  // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）
-  useElectronHost({ BrowserWindow })
+  // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）；session 给自定义层的独立分区 + rk-layer 协议 + 黑洞代理 + 请求白名单，app 给内存看门狗
+  useElectronHost({ BrowserWindow, session, app })
   for (const p of [imagePlugin, editorPlugin, servicePlugin, leadsPlugin, analyzePlugin, webPlugin, clonePlugin, renderKitPlugin]) await core.use(p)
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
@@ -262,6 +264,9 @@ registerDshInstallIpc(() => win, () => userSettings?.cloudUrl ?? process.env.TOO
 registerOfficeIpc()
 // 命令行能力总开关 + 任务里的开启提示卡：只认主窗口的专用 IPC（settings:set 改不了）
 registerCreativeShellIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
+// 自定义动效层总闸：同一套做法（值在主进程，settings:set 改不了，只认主窗口专用 IPC）；render-kit 只拿到只读查询函数
+setCustomLayerGate(customLayerGate)
+registerCreativeCustomLayerIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
@@ -297,6 +302,7 @@ app.whenReady().then(async () => {
   mkdirSync(dataDir, { recursive: true })
   userSettings = loadSettings()
   initCreativeShell(userSettings)
+  initCreativeCustomLayer(userSettings)
   handleAssetProtocol(dataDir)
   registerMediaHandlers()
   createWindow()

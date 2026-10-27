@@ -1,5 +1,5 @@
 import { ipcMain, type BrowserWindow } from 'electron'
-import { basename } from 'node:path'
+import { basename, join } from 'node:path'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import {
   BuiltinPolicy, builtinToolsFor, DirectAdapter, DirectOfficeEngine, DshOfficeEngine, FallbackOfficeEngine, SessionGuard, taskWorkspaceDir, ToolActivity,
@@ -126,6 +126,13 @@ export function initOffice(host: OfficeHost) {
     })
     const direct = new DirectAdapter(host.ctx(), host.llm, 12)
     direct.gate = hostGate
+    // 工具的 ctx.workspace：办公室任务会话 → <工作区根>/<taskId>（render-kit 自定义层只读这里面的文件）
+    const toolWorkspaceOf = (sid: string) => {
+      const taskId = svc?.contextOf(sid)?.taskId
+      return taskId ? taskWorkspaceDir(host.dsh?.workspaceRoot ?? join(host.ctx().dataDir, 'workspaces'), taskId) : undefined
+    }
+    direct.workspaceOf = toolWorkspaceOf
+    if (host.dsh) host.dsh.toolWorkspaceOf = toolWorkspaceOf
     const directEngine = new DirectOfficeEngine(direct, host.tools, { onEvent: sink, guard, extraTools: [HANDOFF_TOOL] })
     let engine: OfficeEngine = directEngine
     if (host.dsh) {

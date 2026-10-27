@@ -14,6 +14,8 @@
 export const LAYER_COMPONENT_HINTS = [
   'captions', 'headline', 'ranking', 'sticker', 'progress', 'transition', 'steps', 'breakdown', 'balance', 'points', 'chat', 'stat', 'quote', 'compare',
   'caption', 'graphic', 'chart', 'list', 'flow', 'dialog',
+  // 自定义层（智能体写的 HTML/JS，render-kit 的 CUSTOM_COMPONENTS）：事件 params.dir 指向任务工作区里的目录
+  'custom', 'motion', 'overlay-ui',
 ] as const
 /** 不属于动画层的合法组件名（素材 / 音乐 / 音效 / 人物 / 其他） */
 export const NON_LAYER_COMPONENTS = ['broll', 'music', 'sfx', 'person', 'other'] as const
@@ -264,6 +266,8 @@ export function validateTemplate(input: unknown): { template: Template; errors: 
       const bad = Object.keys(x.style).filter((k) => !(STYLE_KEYS as readonly string[]).includes(k))
       if (bad.length) notes.push(`事件 ${id} 的 style 里有不认识的字段 ${bad.join('、')}，动画层会忽略；可用：${STYLE_KEYS.join('、')}`)
     }
+    if (['custom', 'motion', 'overlay-ui'].includes(comp) && !(x.params && typeof x.params === 'object' && typeof x.params.dir === 'string' && x.params.dir.trim()))
+      notes.push(`事件 ${id} 的 component「${comp}」是自定义层，还没有 params.dir：在任务工作区写好自定义层目录（render.templates 看契约，render.preview 预览）后填上 params.dir，否则这个事件不会出现在成片里`)
     if (x.params !== undefined && (!x.params || typeof x.params !== 'object' || Array.isArray(x.params))) notes.push(`事件 ${id} 的 params 要是对象，已忽略`)
     const okParams = x.params && typeof x.params === 'object' && !Array.isArray(x.params)
     const big = okParams ? paramsTooBig(x.params) : ''

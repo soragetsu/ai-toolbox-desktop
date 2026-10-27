@@ -25,6 +25,8 @@ export class DirectAdapter implements AgentAdapter {
   private resolve: LlmResolver
   /** 办公室审批：tool.run 之前调用（未设置时直接执行） */
   gate?: ToolGate
+  /** 会话 → 任务工作区（注入到工具的 ctx.workspace；render-kit 自定义层等按它限制路径） */
+  workspaceOf?: (sessionId: string) => string | undefined
 
   constructor(private ctx: PluginContext, target: string | LlmResolver = 'deepseek-chat', private maxSteps = 8) {
     this.resolve = typeof target === 'string' ? () => ({ provider: new CloudLlmProvider(ctx), model: target }) : target
@@ -67,7 +69,8 @@ export class DirectAdapter implements AgentAdapter {
           }
           if (!failed) {
             try {
-              output = tool ? await tool.run(input, this.ctx) : { error: `未知工具 ${name}` }
+              const ws = opts.sessionId ? this.workspaceOf?.(opts.sessionId) : undefined
+              output = tool ? await tool.run(input, ws ? { ...this.ctx, workspace: ws } : this.ctx) : { error: `未知工具 ${name}` }
               failed = !tool
             } catch (e: any) {
               failed = true

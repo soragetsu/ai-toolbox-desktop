@@ -173,3 +173,8 @@ pnpm --filter @toolbox/desktop dist:mac:dir          # 只出 .app 目录（本�
 ### 尚需真机验证
 
 Linux 上只能验证配置能加载、`--mac --dir` 能组出 .app 目录结构；以下需要在 Mac 上确认：获客独立抖音窗口 / 悬浮面板的层级与位置、剪辑导出（中文路径、PingFang SC 字幕字体）、原生 vibrancy 毛玻璃。高级 Agent（dsh）运行时目前只有 Windows 版（`dist:win:dsh`），mac 包不内置。
+
+## 发版前阻塞项（自定义动效层）
+
+发版前阻塞项：自定义层须在装有 Electron 的机器上跑通 custom-e2e.test.ts 与手动检查清单（见 docs/AGENT-DRIVEN-CREATION.md 修订节）；未通过前打包版默认关闭，不得改默认。
+

@@ -509,11 +509,13 @@ test('事件 params 过大 / 过深：忽略并给 notes', () => {
   void base
 })
 
-test('motion / overlay-ui 系统：识别但未渲染，给明确告警', () => {
+test('motion / overlay-ui 系统：记成自定义层 custom，并提示要写自定义层目录', () => {
   const { structure, analysis, timeline } = fakeL1()
   analysis.systems.push({ id: 'sys-mo', kind: 'motion' as any, role: '动效', behavior: '抖动', evidence: ['p-overview-01#1'] })
   timeline.sections[0].events.push({ ...timeline.sections[0].events[0], id: 'em', system: 'sys-mo', kind: 'enter' })
-  const { warnings } = templateFromAnalysis({ structure, analysis, timeline })
-  assert.ok(warnings.some((w) => /「motion」已识别.*暂未支持渲染/.test(w)))
+  const { template, warnings } = templateFromAnalysis({ structure, analysis, timeline })
+  assert.ok(warnings.some((w) => /「motion」已识别.*custom.*params\.dir/.test(w)))
+  assert.ok(template.events.some((e) => e.system === 'sys-mo' && e.component === 'custom'))
+  assert.ok(validateTemplate(template).notes.some((n) => /自定义层.*params\.dir/.test(n)))
   assert.ok(!warnings.some((w) => /「motion」不认识/.test(w)))
 })

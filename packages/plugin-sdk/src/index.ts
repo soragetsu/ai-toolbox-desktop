@@ -83,6 +83,11 @@ export interface PluginContext {
    * 或用户自带 Key 的提供方（直连，不扣积分）。可选：旧宿主没有实现时插件应回退到 cloud('/v1/llm/chat')。
    */
   llm?(feature: string, req: LlmCallRequest): Promise<LlmCallResult>
+  /**
+   * 本次工具调用所属的任务工作区（绝对路径；办公室任务里由宿主按会话注入，其他场景没有）。
+   * 读写工作区文件的工具（如 render-kit 自定义层）必须用 outsideWorkspace 把路径限制在这里。
+   */
+  workspace?: string
 }
 
 /**
@@ -122,3 +127,5 @@ export interface ToolPlugin {
 
 export const definePlugin = (p: ToolPlugin) => p
 export const defineTool = <I, O>(t: ToolDefinition<I, O>) => t
+
+export * from './workspace'
