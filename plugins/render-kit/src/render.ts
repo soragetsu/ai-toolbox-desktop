@@ -12,6 +12,7 @@ import { defaultConcurrency, frameBatches, runBatches, shardCount } from './shar
 import { LAYER_EXT, alphaEncodeArgs, hasAudio, overlayArgs, runFfmpeg, sfxTrackArgs, type LayerCodec } from './ffmpeg'
 import type { CaptureSurface, RenderHost } from './host'
 import type { SfxEvent } from './components/ranking'
+import { writeEventWavs } from './synth/files'
 
 export interface RenderOptions {
   /** 输出目录（构建目录） */
@@ -109,8 +110,18 @@ export async function renderLayer(plan: LayerPlan, o: RenderOptions): Promise<Re
   // 4. 音效轨（与画面同一张排期）
   let sfxTrack: string | undefined
   if (o.sfx !== false) {
-    const args = sfxTrackArgs({ events: plan.sfx, fps: plan.fps, totalFrames: plan.totalFrames, out: join(dir, 'sfx.wav') })
-    if (args) { await runFfmpeg(o.ffmpeg, args); sfxTrack = join(dir, 'sfx.wav') }
+    const out = join(dir, 'sfx.wav')
+    // 先用代码合成的音色；合成或混音失败就整体回退到 aevalsrc，不让音效拖垮渲染
+    let wavs: Record<string, string> = {}
+    try { wavs = (await writeEventWavs(plan.sfx, join(dir, 'sfx-parts'))).wavs } catch { wavs = {} }
+    const args = sfxTrackArgs({ events: plan.sfx, fps: plan.fps, totalFrames: plan.totalFrames, out, wavs })
+    if (args) {
+      try { await runFfmpeg(o.ffmpeg, args) } catch (err) {
+        if (!Object.keys(wavs).length) throw err
+        await runFfmpeg(o.ffmpeg, sfxTrackArgs({ events: plan.sfx, fps: plan.fps, totalFrames: plan.totalFrames, out })!)
+      }
+      sfxTrack = out
+    }
   }
   await writeFile(join(dir, 'sfx.json'), JSON.stringify(plan.sfx.map((e) => ({ ...e, ms: Math.round((e.frame * 1000) / plan.fps) })), null, 2), 'utf8')
   const t4 = performance.now()

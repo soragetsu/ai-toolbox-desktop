@@ -4,6 +4,7 @@
  */
 import { spawn } from 'node:child_process'
 import type { SfxEvent } from './components/ranking'
+import { RECIPES, isRecipe, type RecipeName } from './synth/recipes'
 
 export type LayerCodec = 'qtrle' | 'vp9'
 export const LAYER_EXT: Record<LayerCodec, string> = { qtrle: '.mov', vp9: '.webm' }
@@ -60,11 +61,28 @@ export function overlayArgs(o: {
 }
 
 /** 内置音效（自己合成，不带音频文件）：出现「咚」、落位「啪」、模板音效点「嘭」 */
-export const SFX_SOUNDS: Record<SfxEvent['kind'], { expr: string; seconds: number; gain: number }> = {
+export type LegacySfxKind = 'appear' | 'move' | 'hit'
+export const SFX_SOUNDS: Record<LegacySfxKind, { expr: string; seconds: number; gain: number }> = {
   appear: { expr: '0.9*sin(2*PI*(70+120*exp(-25*t))*t)*exp(-14*t)', seconds: 0.35, gain: 0.5 },
   move: { expr: '0.6*sin(2*PI*1900*t)*exp(-45*t)+0.4*sin(2*PI*3100*t)*exp(-60*t)', seconds: 0.15, gain: 0.45 },
   hit: { expr: '0.8*sin(2*PI*(110+300*exp(-40*t))*t)*exp(-9*t)', seconds: 0.5, gain: 0.5 },
 }
+
+/** 旧事件名 → 合成配方（榜单出现 / 落位、模板音效点） */
+export const SFX_RECIPE_OF: Record<LegacySfxKind, RecipeName> = { appear: 'pop', move: 'click', hit: 'hit' }
+
+/** 事件 → 配方名；没有对应配方返回 undefined */
+export function recipeOf(kind: SfxEvent['kind']): RecipeName | undefined {
+  const r = kind in SFX_RECIPE_OF ? SFX_RECIPE_OF[kind as LegacySfxKind] : kind
+  return isRecipe(r) ? r : undefined
+}
+
+/** 合成配方缺失 / 生成失败时的回退：新事件名借用旧的 aevalsrc 表达式 */
+const SFX_FALLBACK: Record<string, LegacySfxKind> = { pop: 'appear', click: 'move', tick: 'move', typing: 'move', ding: 'move', sparkle: 'move', whoosh: 'move', stamp: 'hit', riser: 'move' }
+export const fallbackKind = (k: SfxEvent['kind']): LegacySfxKind => (k in SFX_SOUNDS ? (k as LegacySfxKind) : (SFX_FALLBACK[k] ?? 'hit'))
+
+/** 事件在 wavs 映射里的键（与 synth/files 的写出一致） */
+export const sfxEventKey = (e: SfxEvent) => `${e.kind}|${e.source}|${e.frame}`
 
 export const SFX_RATE = 48000
 
@@ -75,16 +93,25 @@ export const frameToSample = (frame: number, fps: number) => Math.round((frame *
  * 音效轨：每类音效合成一次 → asplit 成每个事件一份 → 按事件帧 adelay（采样点）→ 平等混音 → 补齐 / 截断到全片长度。
  * 排期与画面同源（rankingSfxEvents），这里不再做任何对齐。
  */
-export function sfxTrackArgs(o: { events: SfxEvent[]; fps: number; totalFrames: number; out: string; gains?: Partial<Record<SfxEvent['kind'], number>> }): string[] | null {
+export function sfxTrackArgs(o: {
+  events: SfxEvent[]; fps: number; totalFrames: number; out: string
+  gains?: Partial<Record<SfxEvent['kind'], number>>
+  /** 事件键（sfxEventKey）→ synth 生成的 WAV 路径；没有的事件回退到 aevalsrc */
+  wavs?: Record<string, string>
+}): string[] | null {
   const events = o.events.filter((e) => e.frame >= 0 && e.frame < o.totalFrames)
   if (!events.length) return null
-  const kinds = (Object.keys(SFX_SOUNDS) as SfxEvent['kind'][]).filter((k) => events.some((e) => e.kind === k))
+  const wavs = o.wavs ?? {}
+  const withWav = events.filter((e) => wavs[sfxEventKey(e)])
+  const rest = events.filter((e) => !wavs[sfxEventKey(e)]).map((e) => ({ ...e, kind: fallbackKind(e.kind) }))
+  const kinds = (Object.keys(SFX_SOUNDS) as LegacySfxKind[]).filter((k) => rest.some((e) => e.kind === k))
   const args = ['-y', '-hide_banner', '-loglevel', 'error']
   for (const k of kinds) args.push('-f', 'lavfi', '-i', `aevalsrc=exprs=${SFX_SOUNDS[k].expr}:s=${SFX_RATE}:d=${SFX_SOUNDS[k].seconds}`)
+  for (const e of withWav) args.push('-i', wavs[sfxEventKey(e)])
   const fc: string[] = []
   const labels: string[] = []
   kinds.forEach((k, ki) => {
-    const list = events.filter((e) => e.kind === k)
+    const list = rest.filter((e) => e.kind === k)
     const gain = o.gains?.[k] ?? SFX_SOUNDS[k].gain
     const outs = list.map((_, j) => `[${k}${j}]`)
     fc.push(`[${ki}:a]volume=${gain},asplit=${list.length}${outs.join('')}`)
@@ -92,6 +119,13 @@ export function sfxTrackArgs(o: { events: SfxEvent[]; fps: number; totalFrames: 
       fc.push(`[${k}${j}]adelay=delays=${frameToSample(e.frame, o.fps)}S:all=1[${k}d${j}]`)
       labels.push(`[${k}d${j}]`)
     })
+  })
+  // synth 生成的 WAV：每个事件一份自己的波形（按事件 id 取种子），直接按帧 adelay
+  withWav.forEach((e, j) => {
+    const r = recipeOf(e.kind)
+    const gain = o.gains?.[e.kind] ?? (r ? RECIPES[r].gain : 0.5)
+    fc.push(`[${kinds.length + j}:a]volume=${gain},adelay=delays=${frameToSample(e.frame, o.fps)}S:all=1[w${j}]`)
+    labels.push(`[w${j}]`)
   })
   const total = frameToSample(o.totalFrames, o.fps)
   fc.push(`${labels.join('')}amix=inputs=${labels.length}:normalize=0:dropout_transition=0,apad=whole_len=${total},atrim=end_sample=${total},aformat=sample_fmts=s16:channel_layouts=stereo[out]`)

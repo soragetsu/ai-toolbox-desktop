@@ -18,6 +18,8 @@ export * from './layer'
 export * from './page'
 export * from './host'
 export * from './shard'
+export * from './synth/index'
+export { writeEventWavs } from './synth/files'
 export * from './ffmpeg'
 export * from './render'
 

@@ -8,6 +8,7 @@
 import { clamp, ease, h, num, place, progress, px, textPaint, type Child, type Placement, type VNode } from '../html'
 import { isNum, mergeParams, oneOf } from '../params'
 import type { Component, FrameCtx, Stage } from '../types'
+import type { RecipeName } from '../synth/recipes'
 
 export type RankingMode = 'column' | 'tiers' | 'podium'
 
@@ -149,9 +150,12 @@ export function rankingSchedule(p: Pick<RankingParams, 'mode' | 'items' | 'appea
   return { mode: p.mode, outer, items }
 }
 
+/** 音效事件名：榜单 / 模板音效点的 appear / move / hit，加上各组件直接取用的 synth 配方名 */
+export type SfxKind = 'appear' | 'move' | 'hit' | RecipeName
+
 export interface SfxEvent {
   frame: number
-  kind: 'appear' | 'move' | 'hit'
+  kind: SfxKind
   source: string
 }
 

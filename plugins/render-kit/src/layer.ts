@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { ResolvedEvent, ResolvedTimeline } from '@toolbox/plugin-clone'
-import { COMPONENTS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
+import { COMPONENTS, buildCues, componentSfxEvents, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
 import { toHtml } from './html'
 import { clone, isNum } from './params'
 import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from './types'
@@ -145,6 +145,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
     warnings.push(...r.warnings.map((x) => `${id}（${COMPONENTS[component].label}）：${x}`))
     const inst: Instance = { id, component, startFrame: s, endFrame: e, z: Z[component], params: r.params, ...(events ? { events } : {}) }
     instances.push(inst)
+    sfx.push(...componentSfxEvents(component, r.params, [s, e], id, stage))
     return inst
   }
 
