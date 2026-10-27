@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
+| [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude（账号 A） | 开始 2026-10-28 |
 | [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 已完成 | Kimi | `19e9d96` |
