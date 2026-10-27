@@ -10,6 +10,20 @@ import { loadScriptInput, loadTemplateInput, PreflightError, type ScriptOrigin, 
 import { resolveTemplate, type ResolvedTimeline, type TargetScript } from './resolve'
 import type { VoiceDocument } from './voice'
 
+/** 动画层选项（原样传给 render-kit 的 planLayer；宽高由 clone.build 的 width / height 决定）。clone 不能静态依赖 render-kit，所以这里放一份宽松类型 */
+export interface BuildLayerOptions {
+  /** 字幕：false 关闭；对象 = 覆盖字幕参数 */
+  captions?: boolean | Record<string, unknown>
+  /** 按模板事件 id 覆盖 / 提供组件参数（整场组件 steps / breakdown / balance / points / chat / stat / quote / compare 的文字从这里取） */
+  params?: Record<string, Record<string, unknown>>
+  /** 按组件 id 覆盖默认参数 */
+  defaults?: Record<string, Record<string, unknown>>
+  /** 全片看完进度条 */
+  progressBar?: boolean
+  /** 额外组件实例（帧号为整数帧） */
+  extra?: { id?: string; component: string; startFrame: number; endFrame: number; params?: Record<string, unknown> }[]
+}
+
 export interface BuildInput {
   project: string
   /** template.json 路径（推荐）或对象；不给时用 taskId 目录里的 template.json */
@@ -38,6 +52,8 @@ export interface BuildInput {
   concurrency?: number
   keepFrames?: boolean
   render?: boolean
+  /** 动画层选项（captions / params / defaults / progressBar / extra），原样传给 render-kit 的 planLayer */
+  layer?: BuildLayerOptions
 }
 
 export interface BuildStep {
@@ -62,7 +78,7 @@ export interface BuildRecord {
   assets: { id: string; hash: string; path: string; cached: boolean }[]
   /** 主轨来源（纯色底也记成一种来源，父构建复用 / 增量重渲按 hash 判定） */
   base?: BaseRecord
-  params: { width: number; height: number; fps: number; fit: FitMode; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; bgm?: string; background?: string }
+  params: { width: number; height: number; fps: number; fit: FitMode; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; bgm?: string; background?: string; layer?: BuildLayerOptions }
   artifacts: { timeline?: string; voice: string; base?: string; layer?: string; sfxTrack?: string; composite?: string; log: string }
   steps: BuildStep[]
   warnings: string[]
@@ -88,7 +104,7 @@ export interface BuildRenderResult {
 }
 
 export interface BuildDeps {
-  render?(timeline: ResolvedTimeline, ctx: PluginContext, o: { dir: string; base: string; width: number; height: number; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean }): Promise<BuildRenderResult>
+  render?(timeline: ResolvedTimeline, ctx: PluginContext, o: { dir: string; base: string; width: number; height: number; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; layer?: BuildLayerOptions }): Promise<BuildRenderResult>
 }
 
 /** 主轨来源：素材依赖图 / 直接给的片段 / 单个 base / 纯色底（background） */
@@ -189,13 +205,13 @@ async function inputJson(value: unknown, what: string) {
 
 const inputPath = (value: unknown) => typeof value === 'string' && !value.trim().startsWith('{') && !value.trim().startsWith('[') ? value : '(inline)'
 
-async function defaultRender(timeline: ResolvedTimeline, ctx: PluginContext, o: { dir: string; base: string; width: number; height: number; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean }): Promise<BuildRenderResult> {
+async function defaultRender(timeline: ResolvedTimeline, ctx: PluginContext, o: { dir: string; base: string; width: number; height: number; codec: 'qtrle' | 'vp9'; concurrency?: number; keepFrames: boolean; layer?: BuildLayerOptions }): Promise<BuildRenderResult> {
   const kit = await import('@toolbox/plugin-render-kit')
   const host = kit.renderHost()
   if (!host) throw new Error('动画层渲染需要桌面端离屏窗口，请在桌面应用里运行 clone.build')
   const fontPath = resolveFont(ctx.settings)
   if (!fontPath) throw new Error('找不到内置字体得意黑（resources/fonts/SmileySans-Oblique.ttf）')
-  const plan = kit.planLayer(timeline, { width: o.width, height: o.height })
+  const plan = kit.planLayer(timeline, { ...((o.layer ?? {}) as object), width: o.width, height: o.height })
   const result = await kit.renderLayer(plan, {
     outDir: join(o.dir, 'render'), host, base: o.base, fontPath,
     ffmpeg: ctx.settings.ffmpegPath || 'ffmpeg', ffprobe: ctx.settings.ffprobePath || ffprobeFrom(ctx.settings.ffmpegPath || 'ffmpeg'),
@@ -209,6 +225,8 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
   const project = safeId(i.project)
   if (!project) throw new PreflightError('project 只能用字母、数字、- 和 _（最多 64 字）')
   const background = normalizeBackground(i.background) ?? normalizeBackground(i.bg)
+  if (i.layer !== undefined && (!i.layer || typeof i.layer !== 'object' || Array.isArray(i.layer))) throw new PreflightError('layer 要是对象（captions / params / defaults / progressBar / extra）')
+  const layerOpt = i.layer ? (JSON.parse(JSON.stringify(i.layer)) as BuildLayerOptions) : undefined
   // 输入关口放在建构建目录之前：模板 / 文案不合格不占用 buildId
   const loaded = await loadTemplateInput(i, ctx)
   const scriptIn = await loadScriptInput(i, loaded.template, ctx)
@@ -235,7 +253,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
       template: loaded.path ?? '(inline)', script: scriptIn.path ?? '(inline)', voice: voicePath,
       templateOrigin: loaded.origin, scriptOrigin: scriptIn.origin,
       ...(i.assets ? { assets: inputPath(i.assets) } : {}), ...(i.base ? { base: i.base } : {}), ...(i.clips ? { clips: i.clips } : {}),
-      ...(background ? { background } : {}),
+      ...(background ? { background } : {}), ...(layerOpt ? { layer: layerOpt } : {}),
     },
     snapshots: {
       template: join(inputDir, 'template.json'), script: join(inputDir, 'script.json'), voice: join(inputDir, 'voice.json'),
@@ -348,7 +366,7 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         record.warnings.push('本次 render=false，只生成主轨，未渲染动画层')
         return
       }
-      const r = await render(timeline, ctx, { dir, base, width: record.params.width, height: record.params.height, codec: record.params.codec, concurrency: i.concurrency, keepFrames: record.params.keepFrames })
+      const r = await render(timeline, ctx, { dir, base, width: record.params.width, height: record.params.height, codec: record.params.codec, concurrency: i.concurrency, keepFrames: record.params.keepFrames, ...(layerOpt ? { layer: layerOpt } : {}) })
       record.artifacts.layer = r.layer
       if (r.sfxTrack) record.artifacts.sfxTrack = r.sfxTrack
       if (r.composite) composite = r.composite

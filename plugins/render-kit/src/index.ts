@@ -37,6 +37,7 @@ export interface LayerInput extends LayerOptions {
 
 export interface LayerResult extends RenderResult {
   skipped: { event: string; component: string; reason: string }[]
+  unknownComponents?: { event: string; component: string; suggest: string[] }[]
   warnings: string[]
 }
 
@@ -84,7 +85,7 @@ export async function runLayer(i: LayerInput, ctx: PluginContext): Promise<Layer
     onProgress: (d, n, note) => ctx.progress(task, (d / n) * 0.9, note),
   })
   ctx.progress(task, 1, `动画层完成：${r.uniqueFrames} 张截图 · ${r.shards} 个窗口 · ${(r.timings.totalMs / 1000).toFixed(1)} 秒`)
-  return { ...r, skipped: plan.skipped, warnings: plan.warnings }
+  return { ...r, skipped: plan.skipped, unknownComponents: plan.unknownComponents, warnings: plan.warnings }
 }
 
 export default definePlugin({
@@ -110,7 +111,7 @@ export default definePlugin({
           captions: { type: 'boolean', description: '是否渲染逐词字幕（默认是）' },
           progressBar: { type: 'boolean', description: '加一条全片看完进度条' },
           params: { type: 'object', description: '按事件 id 覆盖组件参数' },
-          defaults: { type: 'object', description: '按组件覆盖默认参数（captions / headline / ranking / sticker / progress / transition / steps / breakdown / balance / points / chat / stat / quote）' },
+          defaults: { type: 'object', description: '按组件覆盖默认参数（captions / headline / ranking / sticker / progress / transition / steps / breakdown / balance / points / chat / stat / quote / compare）' },
         },
       },
       estimate: (_i, _route) => quoteCalls('render.layer', 'local', 1, '本机渲染 · 不扣积分'),

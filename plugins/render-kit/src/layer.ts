@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto'
 import type { ResolvedEvent, ResolvedTimeline } from '@toolbox/plugin-clone'
-import { COMPONENTS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
+import { COMPONENTS, COMPONENT_IDS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
 import { toHtml } from './html'
 import { clone, isNum } from './params'
 import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from './types'
@@ -12,11 +12,52 @@ import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from 
 export const RENDER_KIT_VERSION = '0.1.0'
 
 /** 叠放次序（大的在上） */
-const Z: Record<ComponentId, number> = { progress: 10, ranking: 20, steps: 22, breakdown: 24, balance: 26, points: 28, chat: 29, stat: 27, quote: 25, sticker: 30, headline: 40, captions: 50, transition: 60 }
+const Z: Record<ComponentId, number> = { progress: 10, ranking: 20, steps: 22, breakdown: 24, balance: 26, points: 28, chat: 29, stat: 27, quote: 25, compare: 23, sticker: 30, headline: 40, captions: 50, transition: 60 }
 
-/** 模板组件名 → render-kit 组件；其余（broll / music / person / sfx …）不属于动画层 */
+/** 别名 → 组件（模板里常见的叫法） */
+const COMPONENT_ALIAS: Record<string, ComponentId> = { caption: 'captions', graphic: 'progress', chart: 'stat', list: 'points', flow: 'steps', dialog: 'chat' }
+
+/** 模板组件名 → render-kit 组件：全部组件 id 本身 + 别名；其余（broll / music / person / sfx …）不属于动画层 */
 export const TEMPLATE_COMPONENT: Record<string, ComponentId | undefined> = {
-  caption: 'captions', headline: 'headline', ranking: 'ranking', sticker: 'sticker', graphic: 'progress', transition: 'transition',
+  ...(Object.fromEntries(COMPONENT_IDS.map((id) => [id, id])) as Record<string, ComponentId>),
+  ...COMPONENT_ALIAS,
+}
+
+/** 合法但不在动画层的组件名（素材 / 音乐 / 人物 / 其他；sfx 另有音效通道） */
+const NON_LAYER = ['broll', 'music', 'person', 'other', 'sfx']
+
+/** 整场组件：文字从 params 来（模板事件 params / LayerOptions.params），缺了按事件文字推导；推不出来的必须给 params */
+const SCENE: ComponentId[] = ['steps', 'breakdown', 'balance', 'points', 'chat', 'stat', 'quote', 'compare']
+const NEEDS_PARAMS: Partial<Record<ComponentId, string>> = {
+  chat: '{"messages":["怎么做才对？","先看数据，再下结论"]}',
+  balance: '{"left":"方案A","right":"方案B","win":"right"}',
+  breakdown: '{"concept":"增长","parts":["流量","转化","留存"],"conclusion":"三个环节缺一不可"}',
+  compare: '{"left":"手工|耗时","right":"自动化|省心","labels":"之前|之后","winner":"right"}',
+}
+
+function editDistance(a: string, b: string): number {
+  const m = [...a]
+  const n = [...b]
+  let prev = Array.from({ length: n.length + 1 }, (_, j) => j)
+  for (let i = 1; i <= m.length; i++) {
+    const cur = [i]
+    for (let j = 1; j <= n.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (m[i - 1] === n[j - 1] ? 0 : 1))
+    prev = cur
+  }
+  return prev[n.length]
+}
+
+/** 事件 text 按中文逗号 / 顿号 / 分号拆成条目（保留「|」，它是主词|小注的分隔） */
+const splitItems = (text: string) => text.split(/[，、；;,]/).map((x) => clean(x)).filter(Boolean)
+
+/** 整场组件从事件文字推导参数（params 优先，推导只补缺） */
+function deriveScene(component: ComponentId, text: string): Record<string, unknown> {
+  if (!text) return {}
+  if (component === 'points') return { items: splitItems(text) }
+  if (component === 'steps') return { steps: splitItems(text) }
+  if (component === 'stat') return { items: [text] }
+  if (component === 'quote') return { text }
+  return {}
 }
 
 export interface LayerOptions {
@@ -44,6 +85,8 @@ export interface LayerPlan {
   /** 音效事件（榜单揭晓 / 落位 + 模板 sfx 事件）：与画面共用同一张排期 */
   sfx: SfxEvent[]
   skipped: { event: string; component: string; reason: string }[]
+  /** 动画层不认识的 component 名（拼错 / 乱写）：已进 warnings，这里给结构化版本 */
+  unknownComponents: { event: string; component: string; suggest: string[] }[]
   warnings: string[]
 }
 
@@ -58,8 +101,11 @@ export class LayerError extends Error {
 const Y_OF: Record<string, number> = { top: 0.18, upper: 0.26, center: 0.45, middle: 0.45, lower: 0.64, bottom: 0.72 }
 const SIZE_OF: Record<string, number> = { s: 0.7, small: 0.7, 小: 0.7, m: 1, medium: 1, 中: 1, l: 1.25, large: 1.25, 大: 1.25, xl: 1.5, 特大: 1.5 }
 
-function styleParams(component: ComponentId, style: Record<string, unknown> | undefined, base: number): Record<string, unknown> {
+const STYLE_KEYS = ['position', 'sizeTier', 'color', 'motion', 'box', 'stroke']
+
+function styleParams(component: ComponentId, style: Record<string, unknown> | undefined, base: number, warn: (m: string) => void = () => {}): Record<string, unknown> {
   if (!style) return {}
+  for (const k of Object.keys(style)) if (!STYLE_KEYS.includes(k)) warn(`style.${k} 不认识，已忽略（可用：${STYLE_KEYS.join('、')}）`)
   const out: Record<string, any> = {}
   const box = Array.isArray(style.box) && style.box.length === 4 && style.box.every(isNum) ? (style.box as number[]) : null
   if (box) out.placement = { x: box[0] + box[2] / 2, y: box[1] + box[3] / 2, ...(component === 'headline' ? { width: Math.max(0.3, box[2]) } : {}), anchor: 'center' }
@@ -67,19 +113,28 @@ function styleParams(component: ComponentId, style: Record<string, unknown> | un
     const pos = style.position.toLowerCase()
     const y = Object.entries(Y_OF).find(([k]) => pos.includes(k))?.[1] ?? (/上/.test(pos) ? 0.22 : /下/.test(pos) ? 0.7 : /中/.test(pos) ? 0.45 : undefined)
     if (y !== undefined) out.placement = { y }
-  }
+    else warn(`style.position「${style.position}」不认识，已忽略（可用：${Object.keys(Y_OF).join('、')}，或写 box）`)
+  } else if (style.position !== undefined) warn('style.position 要是字符串，已忽略')
+  if (style.box !== undefined && !box) warn('style.box 要是 [x, y, w, h]（四个数），已忽略')
   const tier = typeof style.sizeTier === 'string' ? SIZE_OF[style.sizeTier.toLowerCase()] : undefined
+  if (style.sizeTier !== undefined && !tier) warn(`style.sizeTier「${style.sizeTier}」不认识，已忽略（可用：s / m / l / xl）`)
+  else if (tier && component !== 'headline' && component !== 'sticker') warn(`style.sizeTier 对 ${component} 不生效，已忽略`)
   if (tier && component === 'headline') out.fontSize = Math.round(base * tier)
   if (tier && component === 'sticker') out.size = Math.round(base * tier)
   if (typeof style.color === 'string' && /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]+\))$/i.test(style.color)) out.color = style.color
+  else if (style.color !== undefined) warn(`style.color「${style.color}」不是 #rrggbb / rgb() 写法，已忽略`)
   if (typeof style.motion === 'string') {
     const m = style.motion.toLowerCase()
     const pick = (list: string[]) => list.find((x) => m.includes(x))
     if (component === 'headline') { const v = pick(['pop', 'slam', 'rise', 'fade']); if (v) out.motion = { in: v } }
     if (component === 'sticker') { const v = pick(['pop', 'bounce', 'slide']); if (v) out.motion = { in: v } }
     if (component === 'transition') { const v = pick(['flash', 'wipe', 'circle', 'bars']); if (v) out.kind = v }
-  }
+    const supported = component === 'headline' ? ['pop', 'slam', 'rise', 'fade'] : component === 'sticker' ? ['pop', 'bounce', 'slide'] : component === 'transition' ? ['flash', 'wipe', 'circle', 'bars'] : null
+    if (!supported) warn(`style.motion 对 ${component} 不生效，已忽略`)
+    else if (!pick(supported)) warn(`style.motion「${style.motion}」不认识，已忽略（${component} 可用：${supported.join(' / ')}）`)
+  } else if (style.motion !== undefined) warn('style.motion 要是字符串，已忽略')
   if (style.stroke === false && (component === 'headline')) out.stroke = 0
+  else if (style.stroke !== undefined && component !== 'headline') warn(`style.stroke 对 ${component} 不生效，已忽略`)
   return out
 }
 
@@ -132,6 +187,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
   const errors: string[] = []
   const warnings: string[] = [...(timeline.warnings ?? []).map((w) => `时间线：${w}`)]
   const skipped: LayerPlan['skipped'] = []
+  const unknownComponents: LayerPlan['unknownComponents'] = []
   const instances: Instance[] = []
   const sfx: SfxEvent[] = []
 
@@ -153,29 +209,48 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
   const captionWindows: [number, number][] = []
   for (const e of events) {
     const component = TEMPLATE_COMPONENT[e.component]
-    const own = o.params?.[e.id]
+    const own = deep(deep({}, e.params as any), o.params?.[e.id])
+    const warnStyle = (m: string) => warnings.push(`${e.id}（${e.component}）：${m}`)
     if (e.component === 'sfx') {
       sfx.push({ frame: e.startFrame, kind: 'hit', source: e.id })
       continue
     }
-    if (!component) { skipped.push({ event: e.id, component: e.component, reason: '不属于动画层（素材 / 音乐 / 人物在主轨，C5 合成接线）' }); continue }
+    if (!component) {
+      const name = e.component
+      if (NON_LAYER.includes(name)) { skipped.push({ event: e.id, component: name, reason: '不属于动画层（素材 / 音乐 / 人物在主轨，C5 合成接线）' }); continue }
+      const known = [...COMPONENT_IDS, ...Object.keys(COMPONENT_ALIAS)]
+      const suggest = known.filter((k) => editDistance(k, name.toLowerCase()) <= 2)
+      unknownComponents.push({ event: e.id, component: name, suggest })
+      warnings.push(`事件 ${e.id} 的 component「${name}」动画层不认识，这个事件没有渲染${suggest.length ? `；是不是想写 ${suggest.join(' / ')}` : ''}。可用：${known.join('、')}；是素材 / 音乐 / 人物就写 broll / music / person`)
+      continue
+    }
+    if (SCENE.includes(component)) {
+      if (e.style && Object.keys(e.style).length) warnStyle(`style 对整场组件 ${component} 不生效，已忽略（版式由 params 控制）`)
+      const hint = NEEDS_PARAMS[component]
+      if (hint && !Object.keys(own).length && !Object.keys(o.defaults?.[component] ?? {}).length) {
+        errors.push(`事件 ${e.id}（${component}）必须给 params（模板事件的 params，或 layer.params["${e.id}"]），例如 ${hint}`)
+        continue
+      }
+      add(e.id, component, e.startFrame, e.endFrame, deep(deriveScene(component, clean(e.text || spanText(timeline, e))), own), [e.id])
+      continue
+    }
     if (component === 'captions') { captionWindows.push([e.startFrame, e.endFrame]); continue }
     if (component === 'ranking') { rankingGroups.set(e.track, [...(rankingGroups.get(e.track) ?? []), e]); continue }
     if (component === 'headline') {
       const text = clean(e.text || spanText(timeline, e))
-      add(e.id, 'headline', e.startFrame, e.endFrame, deep({ text, ...styleParams('headline', e.style, 132) }, own), [e.id])
+      add(e.id, 'headline', e.startFrame, e.endFrame, deep({ text, ...styleParams('headline', e.style, 132, warnStyle) }, own), [e.id])
     } else if (component === 'sticker') {
       const text = clean(e.text ?? '')
-      add(e.id, 'sticker', e.startFrame, e.endFrame, deep({ text, icon: iconFor(`${text} ${e.serves}`), ...styleParams('sticker', e.style, 120) }, own), [e.id])
+      add(e.id, 'sticker', e.startFrame, e.endFrame, deep({ text, icon: iconFor(`${text} ${e.serves}`), ...styleParams('sticker', e.style, 120, warnStyle) }, own), [e.id])
     } else if (component === 'progress') {
       const text = clean(e.text || spanText(timeline, e))
       const n = parseCounterText(text)
       const p = n ? { mode: 'counter', from: 0, to: n.value, decimals: n.decimals, prefix: n.prefix, suffix: n.suffix } : { mode: 'bar', bar: { y: 0.12 } }
-      add(e.id, 'progress', e.startFrame, e.endFrame, deep({ ...p, ...styleParams('progress', e.style, 150) }, own), [e.id])
+      add(e.id, 'progress', e.startFrame, e.endFrame, deep({ ...p, ...styleParams('progress', e.style, 150, warnStyle) }, own), [e.id])
     } else if (component === 'transition') {
       const frames = Math.max(2, Math.round(Number((own as any)?.frames ?? o.defaults?.transition?.frames ?? 10)))
       const half = Math.floor(frames / 2)
-      add(e.id, 'transition', e.startFrame - half, e.startFrame - half + frames, deep({ frames, ...styleParams('transition', e.style, 1) }, own), [e.id])
+      add(e.id, 'transition', e.startFrame - half, e.startFrame - half + frames, deep({ frames, ...styleParams('transition', e.style, 1, warnStyle) }, own), [e.id])
     }
   }
 
@@ -220,7 +295,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
   if (errors.length) throw new LayerError(errors)
   instances.sort((a, b) => a.z - b.z || a.startFrame - b.startFrame || a.id.localeCompare(b.id))
   sfx.sort((a, b) => a.frame - b.frame || a.source.localeCompare(b.source))
-  return { version: RENDER_KIT_VERSION, width, height, fps, totalFrames: total, instances, sfx: sfx.filter((x) => x.frame >= 0 && x.frame < total), skipped, warnings: [...new Set(warnings)] }
+  return { version: RENDER_KIT_VERSION, width, height, fps, totalFrames: total, instances, sfx: sfx.filter((x) => x.frame >= 0 && x.frame < total), skipped, unknownComponents, warnings: [...new Set(warnings)] }
 }
 
 // ---------- 逐帧 ----------

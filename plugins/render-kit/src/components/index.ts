@@ -3,6 +3,7 @@ import { balance } from './balance'
 import { breakdown } from './breakdown'
 import { captions } from './captions'
 import { chat } from './chat'
+import { compare } from './compare'
 import { headline } from './headline'
 import { points } from './points'
 import { progressBar } from './progress'
@@ -17,6 +18,7 @@ export * from './balance'
 export * from './breakdown'
 export * from './captions'
 export * from './chat'
+export * from './compare'
 export * from './headline'
 export * from './points'
 export * from './progress'
@@ -27,6 +29,6 @@ export * from './steps'
 export * from './sticker'
 export * from './transition'
 
-/** 第一批 6 个组件（CLONE-PLAN §4.5）+ 7 个整场图解（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比 / points 要点清单 / chat 对话演示 / stat 数据强调 / quote 金句引用卡，只由 extra 手加，模板事件不会自动映射到它们） */
-export const COMPONENTS: Record<ComponentId, Component<any>> = { captions, headline, ranking, sticker, progress: progressBar, transition, steps, breakdown, balance, points, chat, stat, quote }
+/** 第一批 6 个组件（CLONE-PLAN §4.5）+ 7 个整场图解（steps 流程步骤 / breakdown 拆解收拢 / balance 天平对比 / points 要点清单 / chat 对话演示 / stat 数据强调 / quote 金句引用卡 / compare 前后对比；模板事件的 component 写组件 id 或别名即可映射，文字走事件 params） */
+export const COMPONENTS: Record<ComponentId, Component<any>> = { captions, headline, ranking, sticker, progress: progressBar, transition, steps, breakdown, balance, points, chat, stat, quote, compare }
 export const COMPONENT_IDS = Object.keys(COMPONENTS) as ComponentId[]

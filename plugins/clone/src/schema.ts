@@ -73,10 +73,10 @@ export function r1Schema(formatIds: readonly string[], systemKinds: readonly str
     type: 'object',
     required: ['format', 'thesis', 'hook', 'systems', 'arc'],
     properties: {
-      format: { type: 'object', required: ['id', 'confidence', 'why'], properties: { id: { type: 'string', enum: formatIds }, confidence: { type: 'number', minimum: 0, maximum: 1 }, why: str } },
+      format: { type: 'object', required: ['id', 'confidence', 'why'], properties: { id: { type: 'string', description: `格式 id：${formatIds.join(' / ')}；都不像时写 custom 并在 def 里用一句话定义` }, def: { type: 'string', description: 'id 为 custom 时必填：一句话定义这种格式' }, confidence: { type: 'number', minimum: 0, maximum: 1 }, why: str } },
       thesis: str,
       hook: { type: 'object', required: ['mechanism', 'words', 'visual', 'evidence'], properties: { mechanism: strs, words: strs, visual: str, evidence } },
-      systems: { type: 'array', items: { type: 'object', required: ['id', 'kind', 'role', 'behavior', 'evidence'], properties: { id: str, kind: { type: 'string', enum: systemKinds }, role: str, behavior: str, evidence } } },
+      systems: { type: 'array', items: { type: 'object', required: ['id', 'kind', 'role', 'behavior', 'evidence'], properties: { id: str, kind: { type: 'string', description: `系统种类，优先从词表选：${systemKinds.join(' / ')}；词表里没有时可写自己的词（会被保留并记为待确认）` }, role: str, behavior: str, evidence } } },
       arc: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'object', required: ['phase', 'start', 'end'], properties: { phase: str, start: num, end: num, words: strs, detail: { type: 'boolean' }, why: str } } },
       textMoments: { type: 'array', items: num },
       pacingNote: str,

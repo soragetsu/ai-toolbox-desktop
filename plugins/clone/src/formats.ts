@@ -219,6 +219,9 @@ export const FORMATS: FormatDef[] = [
 ]
 
 export const FORMAT_IDS = FORMATS.map((f) => f.id)
+/** 读片格式：库里 7 类 + custom（custom 必须带 def 一句定义） */
+export const FORMAT_CUSTOM = 'custom'
+export const FORMAT_VOCAB: readonly string[] = [...FORMAT_IDS, FORMAT_CUSTOM]
 
 /** 开场手法词表（hook.mechanism 从这里选，可补自由文本） */
 export const HOOK_MECHANISMS = [
@@ -227,9 +230,9 @@ export const HOOK_MECHANISMS = [
 ]
 
 /** 持续系统的种类（analysis.systems[].kind） */
-export const SYSTEM_KINDS = ['person', 'caption', 'headline', 'sticker', 'broll', 'graphic', 'sfx', 'music', 'other'] as const
+export const SYSTEM_KINDS = ['person', 'caption', 'headline', 'sticker', 'broll', 'graphic', 'ranking', 'transition', 'chart', 'motion', 'overlay-ui', 'sfx', 'music', 'other'] as const
 export const SYSTEM_KIND_LABELS: Record<string, string> = {
-  person: '人物', caption: '字幕', headline: '大字', sticker: '贴纸', broll: 'B-roll', graphic: '图形 / 图表', sfx: '音效', music: '音乐', other: '其他',
+  person: '人物', caption: '字幕', headline: '大字', sticker: '贴纸', broll: 'B-roll', graphic: '图形 / 图表', ranking: '榜单', transition: '转场', chart: '数据图表', motion: '小动效 / 装饰动画', 'overlay-ui': '片内界面', sfx: '音效', music: '音乐', other: '其他',
 }
 
 export const EVENT_KINDS = ['enter', 'change', 'hold', 'exit'] as const

@@ -5,7 +5,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
 import { makeTiles, type Structure } from '@toolbox/plugin-analyze'
 import { EvidenceIndex } from './evidence'
-import { EVENT_KINDS, FORMAT_IDS, FRAMINGS, SYSTEM_KINDS, TEXT_ROLES } from './formats'
+import { EVENT_KINDS, FORMAT_CUSTOM, FORMAT_IDS, FRAMINGS, SYSTEM_KINDS, TEXT_ROLES } from './formats'
 import {
   PROMPT_VERSION, R1_SHAPE, R2_SHAPE, R3_PROMPT, R3_SHAPE, R4_PROMPT, R4_SHAPE, R5_PROMPT, R5_SHAPE, SYSTEM_PROMPT,
   r1Prompt, r2Prompt, retryPrompt, shapeHint, vocabForPrompt,
@@ -235,7 +235,7 @@ class Reader {
 // ---------- 主流程 ----------
 
 interface R1Out {
-  format: { id: string; confidence: number; why: string }
+  format: { id: string; confidence: number; why: string; def?: string }
   thesis: string
   hook: { mechanism: string[]; words: string[]; visual: string; evidence: string[] }
   systems: { id: string; kind: string; role: string; behavior: string; evidence: string[] }[]
@@ -296,6 +296,16 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const R1: R1Out = r1.ok ? r1.value : fallbackR1(s)
   if (!r1.ok) r.downgrade(`粗读未得出结构化结果，已按镜头 / 口播机械分段：${r1.error}`)
 
+  const fmtId = str(R1.format?.id, 40)
+  const fmtDef = str(R1.format?.def, 200)
+  if (r1.ok && fmtId && !(FORMAT_IDS as readonly string[]).includes(fmtId)) {
+    // 格式库外的值：保留原值，提示（custom 是合法的「自定义」，缺 def 也提示）
+    const note = fmtId === FORMAT_CUSTOM
+      ? (fmtDef ? '' : '读片判为自定义格式（custom）但没给一句话定义（def），请补充')
+      : `读片格式「${fmtId}」不在格式库（${FORMAT_IDS.join(' / ')} / ${FORMAT_CUSTOM}）里，已保留原值，生成模板时按自定义处理，请确认`
+    if (note) { r.warnings.push(note); r.openQuestions.push({ q: note }) }
+  }
+
   // 机械校验：证据 id 必须存在
   const hookEv = r.ev.filter(R1.hook.evidence)
   const hook: Analysis['hook'] = { mechanism: (R1.hook.mechanism ?? []).map((x) => str(x, 40)).filter(Boolean), words: r.wordSpan(R1.hook.words), visual: str(R1.hook.visual), evidence: hookEv }
@@ -303,7 +313,14 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   for (const x of R1.systems ?? []) {
     const e = r.ev.filter(x.evidence)
     if (!e.length) { r.checks.dropped++; continue }
-    systems.push({ id: str(x.id, 40) || `sys-${systems.length + 1}`, kind: x.kind, role: str(x.role), behavior: str(x.behavior), evidence: e })
+    const kind = str(x.kind, 40) || 'other'
+    if (!(SYSTEM_KINDS as readonly string[]).includes(kind)) {
+      // 词表外的种类：保留原值（不静默改写），只给提示，由老板 / 智能体确认
+      const note = `系统 ${str(x.id, 40) || systems.length + 1} 的种类「${kind}」不在词表里（${SYSTEM_KINDS.join(' / ')}），已保留原值；做模板时会按「other」处理，请确认`
+      r.warnings.push(note)
+      r.openQuestions.push({ q: note, evidence: e })
+    }
+    systems.push({ id: str(x.id, 40) || `sys-${systems.length + 1}`, kind, role: str(x.role), behavior: str(x.behavior), evidence: e })
   }
   for (const q of R1.openQuestions ?? []) r.openQuestions.push(oq(r, q))
   const sections: Section[] = toSections(r, R1)
@@ -455,7 +472,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const analysis: Analysis = {
     schemaVersion: 1,
     structure: relative(loc.dir, loc.structurePath).split('\\').join('/') || 'structure.json',
-    format: { id: R1.format.id, confidence: Math.max(0, Math.min(1, Number(R1.format.confidence) || 0)), why: str(R1.format.why) },
+    format: { id: R1.format.id, confidence: Math.max(0, Math.min(1, Number(R1.format.confidence) || 0)), why: str(R1.format.why), ...(fmtDef ? { def: fmtDef } : {}) },
     thesis: str(R1.thesis),
     hook,
     systems: keptSystems,
