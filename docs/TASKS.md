@@ -9,7 +9,7 @@
 | 工单 | 内容 | 执行者 | 建议模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude Sonnet 5.5（本会话，2026-10-28 05:02 开始） | — |
-| [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 正在做 | Claude Sonnet 5.5（本会话，2026-10-28 05:06 开始） | — |
 | [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-CLONE-BUILD-FREEFORM](./TASK-CLONE-BUILD-FREEFORM.md) | 复刻自由化：`clone.build` 收 `events`、模板改为可选 | Kimi | K3.1 Pro | 已完成 | Kimi | `d42341b` |
 | [TASK-P2-11-READ-BUDGET](./TASK-P2-11-READ-BUDGET.md) | 读图撞输出长度上限时放大预算重试一次 | Kimi | K3.1 Pro | 已完成 | Kimi | `d8c0b56` |
