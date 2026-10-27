@@ -138,6 +138,25 @@ export interface ColorBaseSpec {
   out: string
 }
 
+/** 有配音 + BGM 时的 BGM 基础音量（侧链压低前） */
+export const DUCK_BGM_VOLUME = 0.3
+
+/**
+ * 配音 + BGM 的混音滤镜（输入标签 [vo] [bg]，输出 [a]）。参数参考 adu-motion-video 的 pipeline.py（MIT，见 render-kit/THIRD-PARTY-NOTICES.md），取舍如下：
+ * - 人声 asplit 一路当侧链，BGM 过 sidechaincompress（阈值 0.05、比 3:1、attack 30ms、release 450ms）：人声一出 BGM 让位，停顿时自然回升。
+ * - 不照搬它对人声的 highpass + compressor + 单独 loudnorm：配音已是 TTS 成品，再压一次会改音色；且单遍 loudnorm 只放在最后一级，避免两级归一互相拉扯。
+ * - 音效（sfx）在本函数之后由 render-kit 的 overlay 阶段才混入，这里管不到音效的侧链；它的第二条侧链（阈值 0.02、比 8）要等 overlay 接线时再做。
+ * - 最后 alimiter（上限 0.92）+ loudnorm（I=-15.5 TP=-1.2 LRA=9，单遍；短视频口播偏响一点的常见取值）+ aresample 回 48k（loudnorm 内部会升到 192k）。
+ *   单遍 loudnorm 对很短的片子（<3 秒）不一定精确到目标，两遍法留待真实片子验证后再定。
+ */
+export function voiceBgmMixFilters(): string[] {
+  return [
+    `[vo]asplit=2[vomix][vosc]`,
+    `[bg][vosc]sidechaincompress=threshold=0.05:ratio=3:attack=30:release=450[bd]`,
+    `[vomix][bd]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.92:level=disabled,loudnorm=I=-15.5:TP=-1.2:LRA=9,aresample=48000[a]`,
+  ]
+}
+
 /**
  * 纯色底主轨：FFmpeg color 源按画布 / 帧率 / 目标时长生成画面，混入配音与 BGM。
  * 没有素材时 clone.build 走这条路，之后的动画层 overlay 与常规主轨完全一致。
@@ -157,10 +176,11 @@ export function buildColorBaseCommand(s: ColorBaseSpec): string[] {
   else f.push(`anullsrc=r=48000:cl=stereo,atrim=0:${d},${afmt},asetpts=PTS-STARTPTS[a0]`)
   let audio = s.voiceover ? '[vo]' : '[a0]'
   if (s.bgm) {
-    const vol = s.voiceover ? 0.2 : 0.6
+    // 有配音：BGM 基础音量抬到 0.3，由人声侧链动态压低（原先固定压到 0.2，人声停顿时 BGM 也一直很小）
+    const vol = s.voiceover ? DUCK_BGM_VOLUME : 0.6
     const fade = Math.min(1.5, s.duration / 3)
     f.push(`[${bgmIdx}:a]${afmt},volume=${vol},atrim=0:${d},afade=t=out:st=${n3(s.duration - fade)}:d=${n3(fade)},asetpts=PTS-STARTPTS[bg]`)
-    if (s.voiceover) { f.push(`[vo][bg]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`); audio = '[a]' }
+    if (s.voiceover) { f.push(...voiceBgmMixFilters()); audio = '[a]' }
     else audio = '[bg]'
   }
   args.push('-filter_complex', f.join(';'), '-map', '[v]', '-map', audio)
