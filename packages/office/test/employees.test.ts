@@ -87,3 +87,27 @@ test('任务会话按员工与 taskId 隔离，旧会话兼容且不安全的动
     assert.equal(employeeBySession(list, unsafe), undefined)
   }
 })
+
+test('剪辑师提示词快照：三条优先级 + 两条禁令 + 自检，且不把任何形态写死', async () => {
+  const { EDITOR_PRIORITY_RULES, EDITOR_BANS } = await import('../src/employees')
+  const editor = mergeEmployees([]).find((e) => e.id === 'editor')!
+  assert.equal(EDITOR_PRIORITY_RULES.length, 3)
+  assert.equal(EDITOR_BANS.length, 2)
+  for (const line of [...EDITOR_PRIORITY_RULES, ...EDITOR_BANS]) assert.ok(editor.persona.includes(line), line)
+  const p0 = editor.persona.indexOf('P0 用户指令')
+  const p1 = editor.persona.indexOf('P1 读片证据')
+  const p2 = editor.persona.indexOf('P2 默认')
+  assert.ok(p0 >= 0 && p0 < p1 && p1 < p2, 'P0 > P1 > P2 顺序')
+  assert.match(editor.persona, /同一任务后续步骤也按最新指令做/)
+  assert.match(editor.persona, /禁止只出一层文字/)
+  assert.match(editor.persona, /禁止把任何形态写死/)
+  assert.match(editor.persona, /生效指令（P0\/P1\/P2）/)
+  assert.match(editor.persona, /clone\.selfCheck/)
+  assert.match(editor.persona, /不要用命令行拼 ffmpeg/)
+  // 不写死形态：没有把「白底 / 原片」当成必须
+  assert.doesNotMatch(editor.persona.replace(/「必须白底」「必须用原片」都不是规则/, ''), /必须(白底|用原片|原片)/)
+  for (const t of ['clone.buildViaHypit', 'clone.selfCheck', 'analyze.frames', 'analyze.cut', 'image.generate', 'clone.build', 'editor.batchMix']) assert.ok(editor.tools.includes(t), t)
+  assert.equal(editor.tools.some((t) => /shell/.test(t)), false, '不经工具清单开放命令行')
+  // 快照：规则原文锁定，改动需同步更新本测试
+  assert.deepEqual([...EDITOR_PRIORITY_RULES, ...EDITOR_BANS].map((s) => s.slice(0, 12)), ['P0 用户指令：老板在任', 'P1 读片证据：没有相关', 'P2 默认：没有指令、读', '禁止只出一层文字：除非 ', '禁止把任何形态写死：「必'])
+})

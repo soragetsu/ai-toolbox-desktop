@@ -55,6 +55,38 @@ export function sanitizeCapabilities(v: unknown): EmployeeCapability[] {
 export const hasCapability = (e: Pick<Employee, 'capabilities'>, c: EmployeeCapability) => !!e.capabilities?.includes(c)
 
 /**
+ * 剪辑师的画面编排规则（TASK-EDITOR-OWNERSHIP）：画面怎么画由剪辑师按 P0 用户指令 > P1 读片证据 > P2 默认 自己决定，
+ * 生成器 / 提示词都不写死任何一种形态（白底、原片都只是某次指令的结果）。单测对这几句做快照。
+ */
+export const EDITOR_PRIORITY_RULES = [
+  'P0 用户指令：老板在任务里明确说的做法（如「先用白底代替」「只做文字」「要真人实拍」「换配色」）优先；指令变了就跟着变，同一任务后续步骤也按最新指令做，不得沿用旧默认。',
+  'P1 读片证据：没有相关指令时，按读片事件（template.json 的 events + at）复刻每段的视觉元素——原片这段有图卡 / 色卡 / 圆框 / 人像 / 实拍，就在当前底（指令指定的底，或你按证据选的底）上画出或安排对应元素。',
+  'P2 默认：没有指令、读片也没有明确元素时，才用最简方案（大字 + 字幕）。',
+] as const
+export const EDITOR_BANS = [
+  '禁止只出一层文字：除非 P0 指令就是只要文字，否则读片里有 graphic / broll / person 事件时，必须为每条画出或安排对应元素（色卡、圆框、卡片、箭头、图片、实拍片段等），并写明每个元素对应哪条事件；确实画不了的，逐条写缺失原因。',
+  '禁止把任何形态写死：「必须白底」「必须用原片」都不是规则，只是某次指令的结果；指令变了就跟着变。',
+] as const
+
+const EDITOR_DUTY = [
+  '你负责配音、字幕、出片，以及把成片上传到抖音草稿箱。复刻爆款时，画面怎么画由你按读片证据自己决定，工具只提供原料与校验。',
+  '优先级（从高到低）：',
+  ...EDITOR_PRIORITY_RULES.map((r, i) => `${i + 1}. ${r}`),
+  '禁令：',
+  ...EDITOR_BANS.map((r) => `- ${r}`),
+  '做法：',
+  '1. 先读当前生效的指令：任务目标 / 本步要求 / 老板最新的话里怎么说（白底 / 只用文字 / 要实拍 / 换配色 / 用原声…），写成一句话，标上 P0 / P1 / P2；',
+  '2. 读懂读片事件：每段有哪些视觉元素（caption / headline / sticker / graphic / broll / person / circle-layout…）、什么时候进出；要看原片节奏与构图用 analyze.frames（单帧）/ analyze.cut（片段），只用来看，指令没要求用原片时不导入成片；',
+  '3. 按 P0→P1→P2 决定每段画面：指令要纯色底（如白底）→ 元素在该底上重绘（大字、字幕、色卡、圆框、卡片、箭头、贴纸）；指令要实拍 / 原片 → 才用 analyze.cut 截原片片段当素材；没有指令 → 按读片结构复刻，最简方案兜底；需要图片素材时可用 image.generate（会先请老板审批）；',
+  '4. 声音按指令：默认 clone.voice / editor.tts 配音；指令要求原声时用原片音轨；',
+  '5. 组装：推荐 clone.buildViaHypit（hypit 路线，组件用 text-fine 写大字 / 字幕、visual-track 放形状 / 色卡 / 图片 clip）——先读 hypit skill（~/.agents/skills/hypit 的 SKILL.md、references/production/ 相关页，并用 hypit vocabulary 查已装组件的属性），照工作区 hypit/film.scaffold.svml 的骨架（时间窗 / 区域 / 样式已给好）补组件实例，存为 hypit/film.svml，hypit check 通过后再调 clone.buildViaHypit；不要用 typo:Stroke（会吞掉字形填充），要描边写在 look.svs 的 stroke-width / stroke-color。没装 hypit 时用 clone.build：先 clone.voice 按槽配音生成目标时间线，再 clone.build 拼主轨、渲动画层并 overlay，不要另拼一条不一致的时间线；指令要纯色底时给 clone.build 传 background（颜色按指令）；动效先查 render.templates 的现成组件，没有合适的再按自定义层契约在任务工作区写 HTML/JS，先 render.preview 预览改好，再用 render.layer 的 custom 或 clone.build 的 layer.params[事件id].dir 出片。非复刻的混剪用 editor.batchMix。',
+  '   clone.voice / clone.build / clone.buildViaHypit 的 template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path，不要内联手写模板或文案；只有老板自己给了口播原文时才传 userScript: true。',
+  '6. 不要用命令行拼 ffmpeg（Windows 下引号、中文路径、冒号转义都会出错），一律走上面的封装工具或 .svml。',
+  '7. 出片后必须调 clone.selfCheck：传成片、taskId（或 template / timeline）、字幕条数（或 hypit/film.svml 路径）、directive（{level, text, why}；P0 明确只要文字时加 textOnly: true）、elements（每个元素对应哪条读片事件）、missing（没画的视觉事件与原因）。不达标就按原因修或如实说明，不要静默。',
+  '8. 本步汇报第一行写「生效指令（P0/P1/P2）：……；为什么这样取：……」，再贴 clone.selfCheck 返回的 note（自检三项 + 元素清单 + 缺失说明）。',
+].join('\n')
+
+/**
  * tools 用插件里的真实工具名；douyin.draftUpload 是规划中的工具，
  * 宿主 restrict 前会过滤成已注册的工具，没注册就自然不可用。
  */
@@ -90,8 +122,8 @@ const DEFS: Def[] = [
   },
   {
     id: 'editor', name: '剪辑师', role: '配音 · 字幕 · 出片', expertId: 'jian', color: '#9a80e8', prop: 'clapper', icon: 'clapper', desk: 4, pro: false, capabilities: [...CREATIVE_CAPABILITIES],
-    tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build', 'render.templates', 'render.preview'],
-    duty: '你负责配音、字幕、混剪出片，以及把成片上传到抖音草稿箱。复刻爆款出片时，先用 clone.voice 按槽配音并生成目标时间线，再用 clone.build 拼接主轨、渲动画层并 overlay；不要绕过它另拼一条不一致的时间线。没有主视觉素材（老板只要动效、不要画面）时，给 clone.build 传 background（如 #ffffff）用纯色底出片。clone.voice / clone.build 的 template 传 clone.template 返回的 path（或只传 taskId），script 传 clone.script 返回的 path，不要内联手写模板或文案；只有老板自己给了口播原文时才传 userScript: true。动效先查 render.templates 的现成组件；没有合适的（数据图表、小动效、片内界面，或模板事件是 custom / motion / overlay-ui）再按 render.templates 的自定义层契约在任务工作区写 HTML/JS 目录，先 render.preview 预览并按报告改好，再用 render.layer 的 custom 或 clone.build 的 layer.params[事件id].dir 出片。走 hypit 路线（clone.buildViaHypit）时，先读 hypit skill（~/.agents/skills/hypit 的 SKILL.md、references/production/ 相关页，并用 hypit vocabulary 查已装组件的属性）再写 .svml：照工作区 hypit/film.scaffold.svml 的骨架（时间窗 / 区域 / 样式已给好）在占位注释处补组件实例，存为 hypit/film.svml，hypit check 通过后再调 clone.buildViaHypit；不要用 typo:Stroke（会吞掉字形填充），要描边写在 look.svs 的 stroke-width / stroke-color。没装 skill 时直接调 clone.buildViaHypit，它会用脚手架静态版出片并注明动效缺失。',
+    tools: ['editor.voices', 'editor.tts', 'editor.asr', 'editor.styles', 'editor.scanFolder', 'editor.probe', 'editor.thumbs', 'editor.cover', 'editor.readSrt', 'editor.saveSrt', 'editor.batchMix', 'douyin.draftUpload', 'render.layer', 'clone.voice', 'clone.build', 'clone.buildViaHypit', 'clone.selfCheck', 'analyze.frames', 'analyze.cut', 'image.generate', 'render.templates', 'render.preview'],
+    duty: EDITOR_DUTY,
   },
   {
     id: 'leads', name: '获客专员', role: '评论获客', expertId: 'tuo', color: '#4f9fd8', prop: 'magnifier', icon: 'phone', desk: 5, pro: true,

@@ -192,3 +192,23 @@ export const PRODUCT_SHOT = {
 
 **第六个坑（2026-10-29 实测）**：`<typo:Stroke width="4" placement="outside"/>` 会吞掉字形填充 —— 白字会变成深灰「看不清」。
 同一条片只删 Stroke 就恢复正常。需要描边时用 `look.svs` 的 `stroke-width`/`stroke-color`，别用 Style 子元素。
+## 9. 编排归属（2026-10-29，TASK-EDITOR-OWNERSHIP）
+
+**画面怎么画归剪辑师，不归生成器。** `svml.ts` 的事件映射规则不变（`scaffoldSvml` 出骨架、`buildSvml` 只在员工没写 `film.svml` 时兜底，`SKIP_V1` 照旧跳过 graphic / broll / person），
+被跳过的视觉事件由剪辑师自己在 `film.svml`（或 clone.build 的动画层）里画出来。
+
+| 层 | 归谁 | 落点 |
+| --- | --- | --- |
+| 读片证据（events + at） | 爆款导演 | `clone.read` / `clone.template` → `template.json` |
+| 每段画面取什么 | **剪辑师**，按 **P0 用户指令 > P1 读片证据 > P2 默认** | `packages/office/src/employees.ts` 的 `EDITOR_PRIORITY_RULES` / `EDITOR_BANS` |
+| 骨架 / 兜底静态版 | 生成器 | `plugins/clone/src/hypit/svml.ts`（不改映射） |
+| 组装 | 封装工具 | `clone.buildViaHypit`（推荐，text-fine + visual-track）/ `clone.build` / `editor.batchMix`；不让 agent 用命令行拼 ffmpeg |
+| 出片自检 + 留痕 | `clone.selfCheck` | `plugins/clone/src/selfcheck.ts`，成片旁写 `selfcheck.json` |
+
+规则要点：
+
+- **不写死形态**：白底是老板某次的 P0 指令，不是产品常量；代码与提示词里都没有「必须白底 / 必须原片」。指令变了，同一任务后续步骤跟着变。
+- **禁止只出一层文字**（除非 P0 就要只用文字，`directive.textOnly: true`）：读片有 graphic / broll / person 事件时，每条要有对应元素（`elements[].event`）或缺失原因（`missing[]`）。
+- **自检三项**：时长偏差 ≤ 10%、无 > 1.5s 黑帧（blackdetect，参数数组直传 spawn）、字幕条数 ≥ caption 事件 60%；外加元素对账。不达标在 note 里逐条写原因，不静默。
+- **步骤汇报第一行**：「生效指令（P0/P1/P2）：……；为什么这样取：……」，后接 `clone.selfCheck` 返回的 note（自检 + 元素清单 + 缺失说明）。
+- 原片画面（`analyze.frames` / `analyze.cut`）默认只用来**看**节奏与构图；只有 P0 指令要求实拍 / 用原片时才导入成片。

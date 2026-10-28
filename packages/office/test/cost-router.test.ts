@@ -46,7 +46,7 @@ test('员工注册表：7 位、固定 sessionId、复用专家提示词、少�
   const team = buildEmployees([{ id: 'ya', prompt: '偏好干净版式' }])
   assert.match(team.find((e) => e.id === 'painter')!.persona, /偏好干净版式/)
   assert.deepEqual(visibleEmployees(EMPLOYEES, true).map((e) => e.id), ['butler', 'director', 'writer', 'painter', 'editor'])
-  assert.deepEqual(allowedTools(EMPLOYEES.find((e) => e.id === 'editor')!, ['editor.tts', 'image.generate']), ['editor.tts'])
+  assert.deepEqual(allowedTools(EMPLOYEES.find((e) => e.id === 'editor')!, ['editor.tts', 'leads.sendReply']), ['editor.tts'])
 })
 
 test('parsePlan：取最后一个 json 代码块，补 id、过滤工具；非法输入报中文错误', () => {

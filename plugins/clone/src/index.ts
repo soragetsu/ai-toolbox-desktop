@@ -8,6 +8,7 @@ import { assetsEstimate, generateAssets, type AssetsInput, type AssetsResult } f
 import { buildClone, buildEstimate, type BuildInput, type BuildResult } from './build'
 import { detectHypit } from './hypit/run'
 import { runBuildViaHypit, type HypitToolInput, type HypitToolResult } from './hypit/tool'
+import { runSelfCheck, type SelfCheckInput, type SelfCheckResult } from './selfcheck'
 
 export * from './formats'
 export * from './schema'
@@ -28,6 +29,7 @@ export * from './guard'
 export * from './hypit/svml'
 export * from './hypit/run'
 export * from './hypit/tool'
+export * from './selfcheck'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
@@ -191,5 +193,26 @@ const baseTools: ToolPlugin['tools'] = [
       },
       estimate: buildEstimate,
       run: (i, ctx) => buildClone(i, ctx),
+    }),
+    defineTool<SelfCheckInput, SelfCheckResult>({
+      name: 'clone.selfCheck',
+      description: '出片自检（本机、不花钱）：成片出来后调用。检查 ① 时长与目标偏差 ≤10% ② 无 >1.5s 长黑帧 ③ 字幕条数 ≥ 字幕事件的 60% ④ 元素对账（读片的 graphic / broll / person 事件每条要有对应元素或缺失原因；除非 P0 指令要求只用文字，否则只有一层文字判不达标）。返回 note（第一行是本次生效指令 P0/P1/P2 + 理由，之后是各项结果与不达标原因），把 note 原样写进本步汇报；selfcheck.json 存在成片旁边',
+      parameters: {
+        type: 'object',
+        properties: {
+          video: { type: 'string', description: '成片 mp4 路径' },
+          taskId: { type: 'string', description: 'clone.template 的 taskId：读该任务的 template.json（事件与目标时长）' },
+          template: { type: 'object', description: '或 template.json 路径 / 对象' },
+          timeline: { type: 'object', description: '可选 clone.voice 的 target-timeline.json（路径或对象）：目标时长以它为准' },
+          targetMs: { type: 'number', description: '可选：直接给目标时长（毫秒）' },
+          captions: { type: 'string', description: '成片字幕条数：数字（如 "18"），或 .srt / hypit/film.svml 路径' },
+          directive: { type: 'object', description: '本次生效指令：{level:"P0"|"P1"|"P2", text:老板原话或依据, why:为什么这样取, textOnly?:P0 明确要求只用文字时 true}', properties: { level: { type: 'string', enum: ['P0', 'P1', 'P2'] }, text: { type: 'string' }, why: { type: 'string' }, textOnly: { type: 'boolean' } }, required: ['level', 'text'] },
+          elements: { type: 'array', description: '元素清单：[{event:读片事件 id, kind:color-card / circle / card / arrow / image / broll / person / caption / headline…, desc}]', items: { type: 'object', properties: { event: { type: 'string' }, kind: { type: 'string' }, desc: { type: 'string' } }, required: ['kind'] } },
+          missing: { type: 'array', description: '没画的视觉事件与原因：[{event, reason}]', items: { type: 'object', properties: { event: { type: 'string' }, reason: { type: 'string' } }, required: ['event', 'reason'] } },
+        },
+        required: ['video', 'directive'],
+      },
+      requiresApproval: false,
+      run: (i, ctx) => runSelfCheck(i, ctx),
     }),
 ]
