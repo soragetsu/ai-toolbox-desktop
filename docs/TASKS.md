@@ -10,7 +10,7 @@
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-HYPIT-SKILL-EMPLOYEE](./TASK-HYPIT-SKILL-EMPLOYEE.md) | `.svml` 改脚手架，组件编排由 hypit skill 指导（员工写） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
-| [TASK-HYPIT-NO-MOTION](./TASK-HYPIT-NO-MOTION.md) | 生成器不再生成 motion（静态但清晰，动效交给组件） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
+| [TASK-HYPIT-NO-MOTION](./TASK-HYPIT-NO-MOTION.md) | 生成器不再生成 motion（静态但清晰，动效交给组件） | Claude（账号 A） | Sonnet 5.5 | 正在做（接手：Claude Sonnet 5.5 账号 A） | 2026-10-29 00:06 | — |
 | [TASK-COMPONENT-INSTALL-FIX](./TASK-COMPONENT-INSTALL-FIX.md) | 组件安装失败：命令交互式 + 只装 skill 没装 CLI（改多步非交互） | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude（账号 A，2026-10-28 开始） | 2026-10-28 |
 | [TASK-HYPIT-BUILD](./TASK-HYPIT-BUILD.md) | `clone.buildViaHypit` + `.svml` 生成器（事件→组件，失败回退 render-kit） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 22:27 开始） | 2026-10-28 22:55 |
