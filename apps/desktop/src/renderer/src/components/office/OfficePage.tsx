@@ -32,7 +32,11 @@ type Open =
 const RAIL_BREAK = 1200
 const wide = () => innerWidth >= RAIL_BREAK
 
-/** chats / openChat 由 App 传入：任务卡「回到对话」据此查会话并跳 #/chat（不传则该按钮置灰） */
+/**
+ * chats / openChat / openTaskChat 三个都由 App 传入，缺一不可：
+ * 任务卡的「回到对话」按 openTaskChat 查链接会话并跳 #/chat。按钮本身始终可点，
+ * 所以漏传不会报错，只会表现为「点了没反应」——加参数时记得回 App.tsx 的 <OfficePage> 同步。
+ */
 export interface OfficePageProps { chats?: { id: string; taskId?: string }[]; openChat?(id: string): void; openTaskChat?(task: { id: string; goal?: string; title: string }): void }
 
 export function OfficePage({ chats, openChat, openTaskChat }: OfficePageProps = {}) {

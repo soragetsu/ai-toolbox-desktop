@@ -136,7 +136,7 @@ function Shell() {
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
                       draft={draft ?? undefined} onDraftConsumed={() => setDraft(null)} links={{ conversation: active, append, linkTask, adoptTask }} />
                   ) : page === 'office' ? (
-                    <OfficePage chats={recentChats} openChat={openChat} />
+                    <OfficePage chats={recentChats} openChat={openChat} openTaskChat={openTaskChat} />
                   ) : Page && <Page />}
                 </PresenceContext.Provider>
               </motion.div>
