@@ -81,6 +81,8 @@ jobs:
         run: Get-ChildItem apps/desktop/release -File | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v6
+        # artifact 存储额度满时不要因此把整个 job 判失败：安装包已经打出来了，见下面 build-mac 的 draft Release 步骤
+        continue-on-error: true
         with:
           name: AI-Toolbox-win-x64
           path: |
@@ -150,7 +152,25 @@ jobs:
       - name: 产物清单
         run: ls -l apps/desktop/release
 
+      # 测试包（手动触发且 publish=none）：Actions artifact 额度满时会直接传不上去（报 Artifact storage quota has been hit），
+      # 改放 draft Release —— 安装包不占 artifact 存储，也方便直接把链接发给测试的人。只在测试构建时生效，不影响发版流程。
+      - name: 上传测试包到 draft Release
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == 'none' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          cd apps/desktop/release
+          gh release delete test-mac --yes --cleanup-tag >/dev/null 2>&1 || true
+          gh release create test-mac --draft \
+            --title "macOS 测试包 ${GITHUB_SHA:0:7}" \
+            --notes "手动触发的测试包（publish=none）：不含 dsh，高级模式走直连。commit ${GITHUB_SHA}，构建于 $(date -u +%FT%TZ)。"
+          gh release upload test-mac *.dmg *.zip *.blockmap latest-mac.yml --clobber
+
       - uses: actions/upload-artifact@v6
+        # 额度满时不把 job 判失败：包已经传进上面的 draft Release 了
+        continue-on-error: true
         with:
           name: AI-Toolbox-mac
           path: |
