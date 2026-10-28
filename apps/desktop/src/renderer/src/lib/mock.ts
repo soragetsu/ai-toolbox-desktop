@@ -376,6 +376,11 @@ export function installMock() {
       mediaUrl: (p: string) => (/^(data:|https?:|blob:)/.test(p) || !/\.(png|jpe?g|webp)$/i.test(p) ? p : mockImage(p.length, p, 768, 1024)),
       isDir: async (p: string) => !/\.\w+$/.test(p),
     },
+    // 预览模式：对话落盘用 localStorage 代替 userData/chat
+    chat: {
+      load: async () => { try { return JSON.parse(localStorage.getItem('mock.chat') ?? 'null') } catch { return null } },
+      save: async (snapshot: unknown) => { try { localStorage.setItem('mock.chat', JSON.stringify(snapshot)) } catch {} },
+    },
     agentStatus: {
       get: async () => {
         const sel = resolveLlmSelection(settings, 'assistant', providers).selection

@@ -239,6 +239,11 @@ const api = {
     saveExpert: (expert: Partial<Expert>): Promise<Expert> => ipcRenderer.invoke('agent:saveExpert', expert),
     deleteExpert: (id: string): Promise<Expert[]> => ipcRenderer.invoke('agent:deleteExpert', id),
   },
+  /** 对话落盘（<userData>/chat/threads.json）；结构由渲染进程定义 */
+  chat: {
+    load: (): Promise<{ version: 1; active?: string; conversations: unknown[] } | null> => ipcRenderer.invoke('chat:load'),
+    save: (snapshot: { active?: string; conversations: unknown[] }): Promise<void> => ipcRenderer.invoke('chat:save', snapshot),
+  },
   agentStatus: {
     get: (): Promise<AgentStatusInfo> => ipcRenderer.invoke('agent:status'),
     onChange(cb: (s: AgentStatusInfo) => void) {

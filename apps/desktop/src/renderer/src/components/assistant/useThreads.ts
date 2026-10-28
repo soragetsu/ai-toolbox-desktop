@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ToolPart } from '../ToolCard'
 import type { Employee, TaskFile } from '@toolbox/office'
 import type { Expert, ExpertEvent, Item, Part, ThreadId } from './types'
@@ -47,17 +47,64 @@ export function withFileContext(text: string, files: TaskFile[] = [], workDir?: 
   return [text, ...lines].filter(Boolean).join('\n')
 }
 
-/** 发给 Agent 的历史：用户消息（含附件 / 项目文件夹）+ 专家的文本（name = 专家 id） */
-function toHistory(items: Item[]) {
-  const out: { role: 'user' | 'assistant'; content: string; name?: string }[] = []
+/** 发给 Agent 的历史上限：最近 24 条 + 1 条省略占位，总字符不超过 24000 */
+export const HISTORY_MAX_MESSAGES = 24
+export const HISTORY_MAX_CHARS = 24000
+const TRUNC_MARK = '…（中间已截断）…'
+
+type HistoryMsg = { role: 'user' | 'assistant'; content: string; name?: string }
+/** body 可截断；pre / post 是必须原样保留的部分（附件 / 项目文件夹上下文） */
+type Seg = { role: HistoryMsg['role']; name?: string; body: string; text: (body: string) => string; fixed: number }
+
+/** 把 s 截到不超过 cap 个字符：保留头尾，中间放截断标记 */
+function clip(s: string, cap: number) {
+  if (s.length <= cap) return s
+  if (cap <= TRUNC_MARK.length + 20) return s.slice(0, Math.max(cap, 0))
+  const room = cap - TRUNC_MARK.length
+  const head = Math.ceil(room * 0.6)
+  return s.slice(0, head) + TRUNC_MARK + s.slice(s.length - (room - head))
+}
+
+/**
+ * 发给 Agent 的历史：用户消息（含附件 / 项目文件夹）+ 专家的文本（name = 专家 id）。
+ * 只保留最近 24 条，更早的折成一条占位（用 user 角色：内核会丢掉调用方的 system）；
+ * 超过字符上限时按「每条最多 cap 字」均匀截断正文，附件 / 项目文件夹段原样保留。
+ */
+export function toHistory(items: Item[]): HistoryMsg[] {
+  const segs: Seg[] = []
   for (const it of items) {
-    if (it.kind === 'user') out.push({ role: 'user', content: withFileContext(it.text, it.files, it.workDir) })
-    else if (it.kind === 'expert') {
+    if (it.kind === 'user') {
+      const text = (body: string) => withFileContext(body, it.files, it.workDir)
+      segs.push({ role: 'user', body: it.text, text, fixed: text('').length + 1 })
+    } else if (it.kind === 'expert') {
       const content = it.parts.map((p) => (p.kind === 'text' ? p.text : '')).join('')
-      if (content.trim()) out.push({ role: 'assistant', content, name: it.expert })
+      if (content.trim()) segs.push({ role: 'assistant', name: it.expert, body: content, text: (b) => b, fixed: 0 })
     }
   }
-  return out
+  const omitted = Math.max(0, segs.length - HISTORY_MAX_MESSAGES)
+  const kept = segs.slice(omitted)
+  const placeholder = omitted ? `（更早 ${omitted} 条对话已省略）` : ''
+
+  const budget = HISTORY_MAX_CHARS - placeholder.length - kept.reduce((n, g) => n + g.fixed, 0)
+  const total = kept.reduce((n, g) => n + g.body.length, 0)
+  let cap = Infinity
+  if (total > budget) {
+    let lo = 0
+    let hi = Math.max(...kept.map((g) => g.body.length))
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2)
+      if (kept.reduce((n, g) => n + Math.min(g.body.length, mid), 0) <= budget) lo = mid
+      else hi = mid - 1
+    }
+    cap = lo
+  }
+
+  const out: HistoryMsg[] = kept.map((g) => ({
+    role: g.role,
+    content: g.text(clip(g.body, cap)),
+    ...(g.name ? { name: g.name } : {}),
+  }))
+  return placeholder ? [{ role: 'user', content: placeholder }, ...out] : out
 }
 
 /** 一段对话：群聊 + 各私聊；taskId 是明确「交给办公室」后关联的办公室任务（threadId ↔ officeTaskId）。 */
@@ -70,6 +117,21 @@ export interface Conversation {
 
 const newConversation = (): Conversation => ({ id: `c-${uid()}`, threads: { group: [] }, createdAt: Date.now() })
 const isBlank = (c: Conversation) => !c.taskId && Object.values(c.threads).every((items) => items.length === 0)
+
+/** 读盘数据规整：结构不对的丢掉；上次退出时还在流式的专家消息收尾（不再显示运行中） */
+export function restoreConversation(raw: unknown): Conversation | null {
+  const c = raw as Partial<Conversation> | null
+  if (!c || typeof c.id !== 'string' || !c.threads || typeof c.threads !== 'object') return null
+  const threads: Record<string, Item[]> = {}
+  for (const [tid, items] of Object.entries(c.threads)) {
+    if (!Array.isArray(items)) continue
+    threads[tid] = items.map((it) => it.kind === 'expert'
+      ? { ...it, done: true, parts: it.parts.map((p) => (p.kind === 'tool' && p.status === 'running' ? { ...p, status: 'error' as const } : p)) }
+      : it)
+  }
+  if (!threads.group) threads.group = []
+  return { id: c.id, threads, taskId: typeof c.taskId === 'string' ? c.taskId : undefined, createdAt: typeof c.createdAt === 'number' ? c.createdAt : Date.now() }
+}
 
 /** 对话标题：第一条用户消息 */
 export function conversationTitle(c: Conversation) {
@@ -109,6 +171,37 @@ export function useThreads(host: string, people: { employees?: Employee[]; exper
     busyRef.current = { ...busyRef.current, [cid]: { ...busyRef.current[cid], [tid]: v } }
     setBusyAll(busyRef.current)
   }, [])
+
+  /** 落盘：启动时从 <userData>/chat/threads.json 恢复，之后变更 debounce 写回（见 main/chat-store.ts） */
+  const hydrated = useRef(false)
+  useEffect(() => {
+    let alive = true
+    const store = window.toolbox?.chat
+    if (!store) { hydrated.current = true; return }
+    store.load().then((snap) => {
+      if (!alive) return
+      const saved = (snap?.conversations ?? []).map(restoreConversation).filter((c): c is Conversation => !!c)
+      if (saved.length) {
+        // 加载期间用户已经开始聊的话，当前对话留在最前，恢复回来的排在后面
+        const cur = convsRef.current.filter((c) => !isBlank(c))
+        const merged = [...cur, ...saved.filter((c) => !cur.some((x) => x.id === c.id))]
+        const wanted = snap?.active && merged.some((c) => c.id === snap.active) ? snap.active : merged[0].id
+        commit(() => merged)
+        if (!cur.length || !cur.some((c) => c.id === activeRef.current)) { activeRef.current = wanted; setActive(wanted) }
+      }
+    }).catch((e) => console.warn('[chat] 恢复对话失败：', e)).finally(() => { hydrated.current = true })
+    return () => { alive = false }
+  }, [commit])
+  useEffect(() => {
+    if (!hydrated.current) return
+    const store = window.toolbox?.chat
+    if (!store) return
+    const t = setTimeout(() => {
+      const conversations = convs.filter((c) => !isBlank(c))
+      store.save({ active, conversations }).catch((e) => console.warn('[chat] 保存对话失败：', e))
+    }, 400)
+    return () => clearTimeout(t)
+  }, [convs, active])
 
   /** 关联办公室任务：一个任务只挂在一段对话上（宿主复用任务 id 时，旧对话解除关联） */
   const linkTask = useCallback((cid: string, taskId: string) => {

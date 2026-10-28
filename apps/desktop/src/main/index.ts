@@ -26,6 +26,7 @@ import { applyWindowMaterial, initialWindowOptions } from './appearance'
 import { BRAND } from '../shared/brand'
 import { isAppUrl } from './app-origin'
 import { registerDshInstallIpc } from './dsh-install'
+import { loadChat, saveChat } from './chat-store'
 import { initOffice, officeHandoffTool, officeRoster, officeSessionBuiltins, officeSessionTools, officeShellExposed, registerOfficeIpc } from './office'
 import { customLayerGate, initCreativeCustomLayer, registerCreativeCustomLayerIpc } from './creative-custom-layer'
 import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './creative-shell'
@@ -286,6 +287,10 @@ setCustomLayerGate(customLayerGate)
 registerCreativeCustomLayerIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 // 完全权限模式：同一套做法（值在主进程、settings:set 改不了、只认主窗口专用 IPC）
 registerCreativeFullAccessIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
+// 对话落盘：<userData>/chat/threads.json（用户私有状态，不进仓库 / data/）；内容由渲染进程定义
+const chatFile = () => join(app.getPath('userData'), 'chat', 'threads.json')
+ipcMain.handle('chat:load', () => loadChat(chatFile()))
+ipcMain.handle('chat:save', (_e, snapshot: { active?: string; conversations: unknown[] }) => saveChat(chatFile(), snapshot))
 ipcMain.handle('agent:experts', () => teamOf())
 ipcMain.handle('agent:saveExpert', (_e, input: unknown) => {
   const custom = customExperts()
