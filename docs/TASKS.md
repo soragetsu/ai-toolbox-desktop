@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-SVML-PRIMITIVE-MOTION](./TASK-SVML-PRIMITIVE-MOTION.md) | 生成器改「按读片结果写原语关键帧」（rise/wipe/pop/settle），不做组件库 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-HYPIT-SKILL-EMPLOYEE](./TASK-HYPIT-SKILL-EMPLOYEE.md) | `.svml` 改脚手架，组件编排由 hypit skill 指导（员工写） | Claude（账号 B） | Opus 5.5 | 已完成（代码与单测；真机待验） | Claude Opus 5.5（账号 B），开始 2026-10-29 01:21 | 2026-10-29 `f83aee3` |
 | [TASK-HYPIT-NO-MOTION](./TASK-HYPIT-NO-MOTION.md) | 生成器不再生成 motion（静态但清晰，动效交给组件） | Claude（账号 A） | Sonnet 5.5 | 正在做（接手：Claude Sonnet 5.5 账号 A） | 2026-10-29 00:06 | — |
 | [TASK-COMPONENT-INSTALL-FIX](./TASK-COMPONENT-INSTALL-FIX.md) | 组件安装失败：命令交互式 + 只装 skill 没装 CLI（改多步非交互） | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude（账号 A，2026-10-28 开始） | 2026-10-28 |
