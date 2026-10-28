@@ -52,6 +52,8 @@ let userSettings: UserSettings
 let dshLlm: DshUpstream | undefined
 /** 高級模式开着却没启用 dsh 的原因，显示在设置页 */
 let dshBlockReason: string | undefined
+/** 专家团对话用的 dsh 引擎（高级模式生效时才有，见 agent:chat） */
+let chatDsh: DshAdapter | undefined
 
 /** 写入设置：持久化 + 原地同步到插件 ctx.settings，并通知界面刷新内核状态 */
 function updateSettings(patch: Partial<UserSettings>) {
@@ -175,6 +177,7 @@ async function initCore() {
     : undefined
   // 不再用 preferFallback 把自定义模型踢回直连：上游已经接进去了，出问题走正常的降级（fallback）
   core = dsh ? new AgentCore(dsh, ctx, { fallback: direct }) : new AgentCore(direct, ctx)
+  chatDsh = dsh
   core.onStatus(() => win?.webContents.send('agent:status', agentStatus()))
   // 动画层渲染（render.layer）：注入离屏窗口截图宿主（插件本身不依赖 electron）；session 给自定义层的独立分区 + rk-layer 协议 + 黑洞代理 + 请求白名单，app 给内存看门狗
   useElectronHost({ BrowserWindow, session, app })
@@ -318,7 +321,10 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts
   // 办公室员工名册：专家知道团队里有谁、谁负责什么；用户 @名字 就是直接派活
   const roster = opts?.roster?.length ? opts.roster : await officeRoster()
   // 专家团：按专家切换提示词与工具，群聊里可交接（见 packages/agent/src/experts-runner.ts）
-  await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), { ...opts, ...(roster.length ? { roster } : {}) })
+  // 引擎选择（ADR-002）：dsh 起来且没降级就走 dsh 对话会话 chat-<对话 id>；否则直连，speaker 事件带 engine 标记。
+  // sessions 只由主进程注入，渲染层传来的同名字段一律覆盖掉
+  const sessions = chatDsh && core.status.mode === 'native' ? chatDsh : undefined
+  await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), { ...opts, ...(roster.length ? { roster } : {}), sessions })
 })
 
 // 只读预览额外放开 agent 产物目录（与 dsh 的 workspace 同一处）；写操作不在此列

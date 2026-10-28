@@ -17,7 +17,7 @@ test('DshBridge：/tools/invoke 按 sessionId 注入 ctx.workspace；没有映�
   try {
     const call = async (sessionId?: string) => (await (await fetch(`${bridge.url}/tools/invoke`, { method: 'POST', headers: { authorization: `Bearer ${bridge.secret}` }, body: JSON.stringify({ name: 'probe__ws', input: {}, ...(sessionId ? { sessionId } : {}) }) })).json()) as any
     assert.deepEqual((await call('office-editor')).output, { workspace: 'C:\\ws\\task-1' })
-    assert.deepEqual((await call('chat-1')).output, { workspace: null })
+    assert.deepEqual((await call('sess-1')).output, { workspace: null })
     assert.deepEqual((await call()).output, { workspace: null })
   } finally {
     await bridge.stop()

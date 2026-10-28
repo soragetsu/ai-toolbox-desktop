@@ -279,7 +279,7 @@ export function useThreads(host: string, people: { employees?: Employee[]; exper
       patch(cid, tid, (items) => items.map((x) => (x.kind === 'expert' && x.id === id ? { ...x, parts: applyPart(x.parts, ev) } : x)))
     }
     try {
-      await window.toolbox.agent.chat(history, onEvent, dm ? { expert: dm } : speakers.length ? { mentions: speakers } : undefined)
+      await window.toolbox.agent.chat(history, onEvent, { conversationId: cid, ...(dm ? { expert: dm } : speakers.length ? { mentions: speakers } : {}) })
     } catch (e: any) {
       onEvent({ type: 'error', message: String(e?.message ?? e) })
     } finally {

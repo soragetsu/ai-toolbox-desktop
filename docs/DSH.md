@@ -337,3 +337,14 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 | `pnpm test:dsh` | 通过 |
 | `pnpm --filter @toolbox/agent test:dsh:builtins` | 23 / 23 通过（新增命令行能力默认关闭 / 仅本任务开启 / 任务结束失效 6 项），含一次性 shell 状态不泄漏、后台进程 / iex 直接拒绝不送审、含中文的 `.ps1` 在 Windows PowerShell 5.1 下按 UTF-8 执行（工作区在 `%TEMP%` 下；若用 `DSH_SMOKE_DIR` 指到没有完全控制权的目录，shell 会因 ACL 授权失败而全部被拒） |
 | `pnpm --filter @toolbox/agent dsh:probe:sandbox` | 结论见上表 |
+
+## 对话也走 dsh（ADR-002）
+
+AI 助手 / 专家团的对话原来走 `ExpertRunner → core.chat` 直连（每轮自己拼全量 messages）。现在对话也落在 dsh 会话上，决策与取舍见 [ADR-002](./adr/ADR-002-chat-engine.md)。
+
+- **会话命名**：`chat-<对话 id>`；私聊 `chat-<对话 id>_dm_<专家>`；重建 `chat-<对话 id>.<后缀>`。纯函数在 `packages/agent/src/dsh/session-ids.ts`，与办公室 `office-<员工>@<任务>` 前缀互斥，对话 session 不借给任务。
+- **选引擎**：主进程 `agent:chat` 在 dsh 在且未降级时把它当 `sessions` 注入 `ExpertRunner`；`ready()` 失败（未安装 / 起不来 / 离线）回退直连。每轮 `speaker` 事件带 `engine: 'dsh' | 'direct'`（走 dsh 时另带 `sessionId`，重建时带 `rebuilt`，直连时带 `reason`）。
+- **重建**：闲置 30 分钟、或会话里已有 20 条用户消息（第 21 条）、或中间走过直连——换新 session，历史折叠进第一条提示；旧会话仍在 dsh home 里。
+- **工具**：patch 里 `chat-` 会话只看到对话可用桥接工具（不含 `handoff_to` / `request_shell`），没有任何内置工具；执行时 `DshBridge.chatToolOf` 按当前专家本轮的工具集再收窄。群聊交接工具在 dsh 上叫 `expert_handoff`。
+- **测试**：`packages/agent/test/chat-session.test.ts`（命名、三轮同 session、第 21 条重建、闲置重建、dsh 不可用回退、任务 session 不受影响）。真机联调（关 App 重开后对话仍能继续）依赖对话持久化单，待一起验。
+

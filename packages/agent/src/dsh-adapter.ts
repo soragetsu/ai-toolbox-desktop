@@ -8,6 +8,7 @@ import type { AgentAdapter, AgentEvent, ChatMessage, ToolGate } from './core'
 import { DshRpcProcess } from './dsh/rpc'
 import { BRIDGE_PLUGIN_SOURCE, buildPatch, DshBridge, DSH_PROVIDER, toWireName, type LlmUpstream } from './dsh/bridge'
 import type { BuiltinGate } from './dsh/builtin-policy'
+import { CHAT_EXCLUDED_TOOLS, CHAT_HANDOFF_TOOL, CHAT_SESSION_PREFIX } from './dsh/session-ids'
 
 /**
  * DeepSeek Harness 适配器（调研结论见 docs/DSH.md）。
@@ -87,6 +88,18 @@ export function dshChildEnv(base: NodeJS.ProcessEnv, extra: Record<string, strin
     else out[k] = v
   }
   return out
+}
+
+/** 对话里专家交接的静态声明（给模型看的 schema）；真正的执行闭包由每轮的 chatTools 提供 */
+const CHAT_HANDOFF_STATIC: ToolDefinition = {
+  name: CHAT_HANDOFF_TOOL,
+  description: '把当前问题交给一位专家同事继续处理（只在专家团群聊里可用）。',
+  parameters: {
+    type: 'object',
+    properties: { expert: { type: 'string', description: '同事 id' }, reason: { type: 'string', description: '一句话说明交给 TA 做什么' } },
+    required: ['expert', 'reason'],
+  },
+  run: async () => ({ error: '交接只在专家团对话里可用' }),
 }
 
 const DEFAULT_PERSONA =
@@ -171,6 +184,32 @@ export class DshAdapter implements AgentAdapter {
 
   constructor(private ctx: PluginContext, private opts: DshOptions = {}) {
     this.bridge = new DshBridge(ctx, opts.llm ?? { kind: 'cloud' })
+    this.bridge.chatToolOf = (sid, name) => this.chatTools.get(sid)?.get(name)
+  }
+
+  /** 对话会话 → 本轮专家的工具（按原名）；桥执行工具时据此收窄 */
+  private chatTools = new Map<string, Map<string, ToolDefinition>>()
+
+  /** dsh 能不能用：能起来就返回 true（必要时启动），起不来（未安装 / 内核起不来 / 离线）返回 false 而不抛错 */
+  async ready(): Promise<boolean> {
+    try {
+      await this.acquire()
+      this.active--
+      return true
+    } catch (e: any) {
+      this.ctx.log?.('[dsh] 对话改走直连：' + String(e?.message ?? e))
+      return false
+    }
+  }
+
+  /**
+   * 对话（专家团）：在 chat-<对话 id> 会话上发一条提示，等本轮结束。tools = 当前专家本轮的工具集（含 expert_handoff 闭包），
+   * 模型看到的是对话可用工具的并集，真正能执行的只有这里给的（见 DshBridge.chatToolOf）。
+   */
+  async promptChat(sessionId: string, text: string, o: { tools: ToolDefinition[]; onEvent: (e: AgentEvent) => void; signal?: AbortSignal }) {
+    if (!sessionId.startsWith(CHAT_SESSION_PREFIX)) throw new Error('不是对话会话：' + sessionId)
+    this.chatTools.set(sessionId, new Map(o.tools.map((t) => [t.name, t])))
+    return this.promptSession(sessionId, text, o.onEvent, o.signal)
   }
 
   get model() {
@@ -202,7 +241,7 @@ export class DshAdapter implements AgentAdapter {
   async start(tools: ToolDefinition[] = this.tools) {
     this.tools = tools
     this.dirty = false
-    this.bridge.setTools(tools)
+    this.bridge.setTools([...tools, CHAT_HANDOFF_STATIC])
     this.toolKey = toolKeyOf(tools)
     this.starting = this.boot()
     try {
@@ -238,6 +277,7 @@ export class DshAdapter implements AgentAdapter {
         ? { builtin: { workspaceRoot: workspace, allow: this.opts.sessionBuiltins, dshHome: home } }
         : {}),
       shellEnabled: this.opts.shellEnabled === true,
+      chat: { prefix: CHAT_SESSION_PREFIX, tools: this.bridge.wireTools().filter((t) => !CHAT_EXCLUDED_TOOLS.includes(t.def.name)).map((t) => t.wireName) },
       ...(this.opts.sessionTools
         ? {
             restrict: Object.fromEntries(Object.entries(this.opts.sessionTools).map(([sid, names]) => [sid, names.map(toWireName)])),

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import type { PluginContext, ToolDefinition } from '@toolbox/plugin-sdk'
 import { baseSessionIdOf } from '@toolbox/office'
 import type { ToolGate } from '../core'
+import { isChatSessionId } from './session-ids'
 import { DSH_BUILTIN_NAMES, DSH_FS_TOOLS, DSH_SHELL_TOOLS, type BuiltinGate } from './builtin-policy'
 
 /**
@@ -42,6 +43,11 @@ export class DshBridge {
   builtinGate?: BuiltinGate
   /** 会话 → 任务工作区（注入到工具的 ctx.workspace；render-kit 自定义层等按它限制路径） */
   workspaceOf?: (sessionId: string) => string | undefined
+  /**
+   * 对话（chat-）会话本轮可用的工具：按原名取当前专家的 ToolDefinition（含本轮的交接闭包）。
+   * 返回 undefined = 当前专家没有这个工具，直接拒绝；未设置时对话会话一个桥接工具都不能执行。
+   */
+  chatToolOf?: (sessionId: string, name: string) => ToolDefinition | undefined
 
   constructor(private ctx: PluginContext, private upstream: LlmUpstream) {}
 
@@ -92,8 +98,15 @@ export class DshBridge {
   }
 
   private async invokeTool(body: { name: string; input: unknown; sessionId?: string; callId?: string }, res: ServerResponse) {
-    const tool = this.tools.get(body.name)
-    if (!tool) return sendJson(res, 200, { ok: false, error: `未知工具：${body.name}` })
+    const found = this.tools.get(body.name)
+    if (!found) return sendJson(res, 200, { ok: false, error: `未知工具：${body.name}` })
+    let tool = found
+    if (body.sessionId && isChatSessionId(body.sessionId)) {
+      // 对话会话：模型看到的是各专家工具的并集，真正能执行的以当前专家本轮的工具集为准
+      const own = this.chatToolOf?.(body.sessionId, found.def.name)
+      if (!own) return sendJson(res, 200, { ok: false, error: `当前专家没有工具 ${found.def.name}` })
+      tool = { ...found, def: own }
+    }
     // 办公室 ApprovalGate：拒绝时回 { ok: false, error }（dsh 记为 isError 的 tool/result）。等待审批的时间计入 toolTimeoutMs；
     // dsh 侧取消（exec.signal 中断 fetch）→ 连接关闭 → 撤掉待批项
     if (this.gate) {
@@ -242,6 +255,8 @@ export function apply(ctx, config) {
     const rulesId = baseSessionIdOf(sid)
     let bridgeAllow = config.restrict ? config.restrict[rulesId] : undefined
     if (!bridgeAllow && config.restrictPrefix && sid.startsWith(config.restrictPrefix)) bridgeAllow = []
+    // 对话会话（chat-）：只给对话可用的桥接工具（不含办公室交接 / 申请命令行），内置工具一个都没有
+    if (!bridgeAllow && config.chat && sid.startsWith(config.chat.prefix)) bridgeAllow = config.chat.tools
     const builtins = registeredBuiltins()
     if (!bridgeAllow && !builtins.length) return
     const grant = new Set(builtin.allow[rulesId] || [])
@@ -331,6 +346,8 @@ export interface PatchOptions {
   vision?: boolean
   /** 以此前缀开头、但不在 restrict 里的会话一律不给工具 */
   restrictPrefix?: string
+  /** 对话会话：以 prefix 开头的会话只看到 tools（线上名）；执行时再由 DshBridge.chatToolOf 按当前专家收窄 */
+  chat?: { prefix: string; tools: string[] }
 }
 
 export const DSH_PROVIDER = 'toolbox'
@@ -404,6 +421,7 @@ export function buildPatch(o: PatchOptions) {
             timeoutMs: o.toolTimeoutMs,
             tools: o.tools.map((t) => ({ name: t.wireName, description: t.def.description, parameters: t.def.parameters })),
             ...(o.restrict ? { restrict: o.restrict, restrictPrefix: o.restrictPrefix } : {}),
+            ...(o.chat ? { chat: o.chat } : {}),
             builtin: { names: builtinNames, allow },
           },
         },

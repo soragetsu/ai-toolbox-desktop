@@ -23,10 +23,10 @@ export type AgentEvent =
   | { type: 'tool_call'; id?: string; name: string; input: unknown }
   | { type: 'tool_result'; id?: string; name: string; output: unknown; error?: boolean }
   /** 内核已从 from 降级到 to（例如 dsh → direct），UI 显示 message（“已切换到兼容模式”） */
-  | { type: 'fallback'; from: string; to: string; reason: string; message: string }
+  | { type: 'fallback'; from: string; to: string; reason: string; message: string; engine?: 'direct' }
   | { type: 'error'; message: string }
   /** 专家团：此后的 text / tool 事件都属于该专家，直到下一个 speaker */
-  | { type: 'speaker'; expert: string }
+  | { type: 'speaker'; expert: string; engine?: 'dsh' | 'direct'; sessionId?: string; rebuilt?: 'idle' | 'length' | 'engine'; reason?: string }
   /** 专家团：from 把任务交给 to，紧接着会有 speaker(to) */
   | { type: 'handoff'; from: string; to: string; reason: string }
   | { type: 'done' }
