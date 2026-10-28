@@ -76,7 +76,35 @@
   hypit/…                                 # 安装后由官方安装器写入
 ```
 
-### 4.2 主进程接口（新增，全部只读或引导）
+### 4.2 主进程接口（新增；安装动作由用户确认后执行，命令全文可见）
+
+> **2026-10-28 修订（老板方案）**：引导卡改成「一键复制官方安装命令 → 粘给 agent 就能装」，
+> 比原设计更顺，也不改变「谁下载」这条分界线。执行安装时必须满足三条收口：
+> ① 命令是**官方原话**（不镜像、不自建 CDN）；② 执行前**把命令全文显示给用户**并确认；
+> ③ 记录 `installedBy: 'user' | 'user-agent' | 'hela-confirmed'` 到组件旁路日志，可审计。
+
+| IPC | 作用 |
+| --- | --- |
+| `components:status` | 返回每个组件的 `{ id, installed, version, path, installedBy }`（`hypit version --json` 探测，超时 2s） |
+| `components:copyCommand(id)` | 把**官方**安装命令写进剪贴板，并回一条「已复制，可粘给 agent」 |
+| `components:openOfficial(id)` | 用系统浏览器打开官方页面（**只开链接**） |
+| `components:installOfficial(id, confirmToken)` | 用户确认后执行**同一条官方命令**（非交互、超时保护、stdout/stderr 全量留档到 `%APPDATA%\Hela\components\install-<id>.log`）；`confirmToken` 由 `components:status` 下发，防止绕过确认 |
+| `components:runHypit(args)` | 仅在已安装时调用其 CLI（`check/plan/build/get`），输出原样回传 |
+
+**不做**：自带下载源、镜像二进制、静默安装、批量安装其它第三方组件。
+
+### 4.2.1 引导卡交互（用户视角）
+
+```
+需要第三方渲染组件 Hypit 0.3.1（约 40MB，官方源）
+[ 复制安装命令 ]   一点即复制，弹「已复制，发给我（或你的 agent）就能装」
+[ 打开官方页面 ]   浏览器打开官方仓库
+[ 让 Hela 安装 ]   弹确认框：显示命令全文 + 目标目录，点确认才执行
+[ 已装好，重新检测 ]
+```
+
+装完自动重新探测并启用 `clone.buildViaHypit`；未装 / 安装失败 → 明确提示并回退自研管线。
+
 
 | IPC | 作用 |
 | --- | --- |
