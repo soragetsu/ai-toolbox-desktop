@@ -1,0 +1,117 @@
+# 复刻能力差距与改造方案（对照 hypit，2026-10-28）
+
+> 状态：设计稿 ｜ 依据：`docs/adr/ADR-003-hypit-integration.md` §7 实测、`docs/clone/SPEC-HYPIT-BEHAVIOR.md`、
+> 本机 `hypit@0.3.1` 实跑（三条纯动画片，零外部费用）
+
+## 1. 一句话结论
+
+我们的**读片（结构 + 证据）比它强**，它的**动效表达 + 生成一致性 + 审阅**比我们强。
+差距集中在三处：① 事件模型没有「怎么动」；② 提示词是散文不是模板；③ 没有逐帧审阅。
+
+## 2. 差距表
+
+| 维度 | 我们 | hypit | 差距性质 |
+| --- | --- | --- | --- |
+| 时间锚点 | 词级 + 目标配音实测 | 同思路（帧为单位） | 持平 |
+| 可审计 | `checks{passed,dropped,downgraded,unverified}` + 证据页 | 无自检表 | **我们强** |
+| 事件词汇 | 9 种 `system` + `enter/change/hold` 三态 | 14 个语义组件 + 内部过程动画 | **它强** |
+| 运动表达 | 无（只有出现/切换/保持） | `stagger`/`reveal`/`count`/`handoff` 等封装在组件里 | **它强** |
+| 提示词 | 每次自由写一段 | `.svs` 分块模板 + 轴参数 | **它强** |
+| 渲染 | 透明层 + FFmpeg overlay | 整帧 HTML 截图 | 各有取舍 |
+| 审阅 | 只能看成品 | Studio 逐帧 + 时间线 + 评论 | **它强** |
+| 变体 | 无 | `swap-*` 系列（换人/换题/换效果） | **它强** |
+
+## 3. 映射表：我们的读片事件 → 组件
+
+读片输出（`template.json`）里 `system` 的实际分布（真机 `task_mvs2v6kg_1`）与建议落点：
+
+| 我们的 system | 实际条数 | 建议 hypit 组件 | 备注 |
+| --- | --- | --- | --- |
+| `sys-caption` | 21 | `captions` / `caption-fine`（按角色） | 逐词高亮走 caption 的 word 属性 |
+| `sys-graphic` | 12 | `breakdown` / `stat` / `visual-track` clip | 有数字→`stat`；结构拆解→`breakdown`；纯图卡→`visual-track` |
+| `sys-person` | 7 | `visual-track`（素材）+ 可选 `caption-fine` 标名 | 人像本身是素材，不是组件 |
+| `sys-broll` | 4 | `visual-track` | 实拍/B-roll |
+| `text-headline` / `sys-headline` | 4 | `headline` | 大字金句 |
+| `sys-sticker` | 3 | `sticker` | 贴纸/花字 |
+| `sys-circle-layout` | 3 | **无对应** → `spatial` + `text-fine` 的 `Path`/`Point` 组合 | 需要我们自己写一个 kit |
+| `sys-motion` | 2 | `transition` | 转场类 |
+| 自定义层 `custom` | 2 | 保留为 `custom`（HTML 层） | 白底自绘仍可用，但限制时长占比 |
+
+**结论**：9 类里 7 类能直接对上，`circle-layout`（环形布局）和 `motion` 需要新写 kit 或改判。
+
+## 4. 缺的那块：运动语义（本方案核心）
+
+我们现在的事件只有三态，表达不了「逐个点亮 / 逐字变红 / 数字滚动 / 镜头推移」。
+建议在 `template.json` 的事件上加一个可选 `motion` 字段（向后兼容，缺省 = 现状）：
+
+```jsonc
+{
+  "at": { "cue": "s2", "word": "m14", "edge": "start", "offsetMs": 0 },
+  "kind": "enter",
+  "system": "sys-graphic",
+  "motion": {
+    "kind": "stagger",        // stagger | reveal | emphasis | transition | count | follow
+    "staggerMs": 60,          // 逐元素间隔
+    "from": "bottom",         // 方向 / 起点
+    "easing": "out-quint",    // 复用 render-kit 的 easing 名
+    "durationMs": 420,
+    "target": "items"         // 作用对象：整块 / 子元素 / 关键词
+  }
+}
+```
+
+六种 `kind` 的语义（都要有单测 + 一条 3 秒样片）：
+
+| kind | 含义 | 典型来源 |
+| --- | --- | --- |
+| `stagger` | 子元素按序出现（逐个点亮、逐个落下） | 色卡、榜单、步骤 |
+| `reveal` | 遮罩内逐字/逐行揭开 | 字幕、金句 |
+| `emphasis` | 关键词变色/加粗/脉冲 | caption 的 kw |
+| `transition` | 两屏之间的转场（推/擦/叠） | 段落切换 |
+| `count` | 数字滚动到目标 | stat、数据 |
+| `follow` | 跟随主体（人脸/物体）移动 | 人像标注 |
+
+读取侧：`clone.read` 的 R2/R5 输出里增加「这条动效属于哪种 kind」的判断（提示词里给这六个词 + 例子），
+解析不出就留空（不猜）。
+
+## 5. 提示词分块 + 轴（照它的做法，自己写）
+
+现状：`clone.assets` / `clone.script` 每次自由写一段提示词 → 一致性靠模型自觉。
+
+改成模板 + 轴（放在 `plugins/clone/prompts/`，TS 常量，不用 `.svs` 语法）：
+
+```ts
+export const PRODUCT_SHOT = {
+  defaults: { composition: 'soft-locked', camera: 'none', performance: 'natural-explainer' },
+  blocks: [
+    { id: 'base',      order: 10, fixed: 'Create a realistic vertical phone-shot…' },
+    { id: 'contract',  order: 20, fixed: 'Deliver the supplied script exactly…' },
+    { id: 'composition', order: 30, axis: 'composition' },
+  ],
+  choices: {
+    composition: {
+      'soft-locked': 'COMPOSITION: preserve the reference person and setup…',
+      'flexible-ugc': 'COMPOSITION: allow normal lively creator-video framing variation…',
+    },
+  },
+}
+```
+
+调用：`renderPrompt(PRODUCT_SHOT, { composition: 'flexible-ugc', dialogue: '…' })` → 按 `order` 拼段落。
+好处：换一个轴值 = 新变体，提示词其余部分一字不动。
+
+## 6. 审阅（最小可做）
+
+不做 Studio 全套，只做两件：
+1. 产出预览支持**逐帧步进**（`←/→` 一帧，`Shift` 10 帧），带时间码；
+2. **时间点评论**：在某一帧留一条「这里字幕太快」，存进任务（`Task.comments[]`），交付时能看到。
+
+## 7. 拆单建议
+
+| 单 | 范围 | 执行者 | 依赖 |
+| --- | --- | --- | --- |
+| **T1 运动语义** | `template.json` 的 `motion` 字段 + `render-kit` 六种 kind 的最小实现 + `clone.read` 输出 kind + 单测 | Opus（设计敏感） | 无 |
+| **T2 提示词模板** | `prompts/` 模板 + `renderPrompt` + `clone.assets`/`script` 接入 + 快照测试 | Sonnet | 无 |
+| **T3 审阅最小版** | 逐帧步进 + 时间点评论（`Task.comments`）+ 交付可见 | Sonnet | 无 |
+
+三张互不重叠（`plugins/clone` / `plugins/render-kit` / `packages/office`+`renderer`），可并行。
