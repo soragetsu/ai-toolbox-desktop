@@ -14,24 +14,32 @@ import {
  * ① 不代下载不镜像：命令必须是官方原话（清单白名单），源码里没有 fetch / 下载路径；
  * ② 执行前命令全文可见 + 用户确认：confirmToken 只在未安装时由 status 下发，伪造 / 过期 / 复用都拒绝且不执行；
  * ③ installedBy + install-<id>.log 可审计；④ 调用时 stdout 原样留档（runHypit / clone.buildViaHypit）。
- * 安装用本机 sh + echo 写一个假 hypit 脚本来模拟官方安装器（Windows 上跳过这几条）。
+ * 安装用本机 shell 写一个假 hypit 脚本来模拟官方安装器：POSIX 用 sh，Windows 用 cmd（假 hypit 是 .cmd），同一份断言两个平台都真跑。
  */
-const posix = process.platform !== 'win32'
+const win = process.platform === 'win32'
 const manifestFile = join(__dirname, '..', '..', 'resources', 'components', 'components.json')
 const official = JSON.parse(readFileSync(manifestFile, 'utf8')).hypit
 
 const tmp = () => mkdtemp(join(tmpdir(), 'components-'))
-const fakeBin = (dir: string) => join(dir, 'hypit', 'hypit')
+/** Windows 上没有扩展名的文件 cmd 执行不了，假 hypit 用 .cmd（真 hypit 在 Windows 上也是 .exe/.cmd，见 components.ts 的候选名） */
+const fakeBin = (dir: string) => join(dir, 'hypit', win ? 'hypit.cmd' : 'hypit')
 /** 只在临时组件目录里找，不受本机 PATH 影响 */
 const onlyLocal = (dir: string) => () => [fakeBin(dir)].filter((p) => existsSync(p))
 const withCommand = (installCommand: string): ComponentManifest => ({ hypit: { ...official, installCommand } })
 function writeFakeHypit(dir: string, version = '0.3.1') {
   mkdirSync(join(dir, 'hypit'), { recursive: true })
+  if (win) return writeFileSync(fakeBin(dir), `@echo {"version":"${version}"}\r\n`)
   writeFileSync(fakeBin(dir), `#!/bin/sh\necho '{"version":"${version}"}'\n`)
   chmodSync(fakeBin(dir), 0o755)
 }
 /** 模拟官方安装器：写出假 hypit 可执行文件（安装目录 = 组件目录，cwd 即此目录） */
-const fakeInstaller = `mkdir -p hypit && printf '#!/bin/sh\\necho {\\"version\\":\\"0.3.1\\"}\\n' > hypit/hypit && chmod +x hypit/hypit && echo installed-by-official-installer`
+const fakeInstaller = win
+  ? `mkdir hypit && echo @echo {"version":"0.3.1"}> hypit\\hypit.cmd && echo installed-by-official-installer`
+  : `mkdir -p hypit && printf '#!/bin/sh\\necho {\\"version\\":\\"0.3.1\\"}\\n' > hypit/hypit && chmod +x hypit/hypit && echo installed-by-official-installer`
+/** 在 marker 路径建一个空文件：用来证明命令有没有被执行 */
+const touchCmd = (marker: string) => (win ? `type nul > "${marker}"` : `touch "${marker}"`)
+/** 先输出 started，再挂住一阵（远超超时），最后输出 never（超时被杀后 never 不应出现） */
+const slowCmd = win ? 'echo started& ping -n 6 127.0.0.1 >nul& echo never' : 'echo started; sleep 30; echo never'
 
 test('未安装：installed=false，带 confirmToken，installCommand 与清单（官方原话）一致', async () => {
   const dir = await tmp()
@@ -54,10 +62,10 @@ test('未安装：installed=false，带 confirmToken，installCommand 与清单�
   assert.match(readFileSync(installLogPath('hypit'), 'utf8'), /copy[\s\S]*command: npx skills add hypit-ai\/hypit -g/)
 })
 
-test('伪造 / 过期 / 复用的 token 调 installOfficial：拒绝，不执行任何命令', { skip: !posix }, async () => {
+test('伪造 / 过期 / 复用的 token 调 installOfficial：拒绝，不执行任何命令', async () => {
   const dir = await tmp()
   const marker = join(dir, 'ran.marker')
-  configureComponents({ dir, candidates: onlyLocal(dir), manifest: withCommand(`touch "${marker}"`) })
+  configureComponents({ dir, candidates: onlyLocal(dir), manifest: withCommand(touchCmd(marker)) })
   // 没 status 过就调用
   let r = await installOfficial('hypit', 'deadbeef')
   assert.equal(r.ok, false); assert.equal(r.rejected, true)
@@ -88,7 +96,7 @@ test('伪造 / 过期 / 复用的 token 调 installOfficial：拒绝，不执行
   assert.equal(existsSync(marker), false)
 })
 
-test('安装成功：写 install-<id>.log（installedBy + 命令 + stdout），返回 ok:true，并重新探测为已安装', { skip: !posix }, async () => {
+test('安装成功：写 install-<id>.log（installedBy + 命令 + stdout），返回 ok:true，并重新探测为已安装', async () => {
   const dir = await tmp()
   const changes: unknown[] = []
   configureComponents({ dir, candidates: onlyLocal(dir), manifest: withCommand(fakeInstaller), onChange: (s) => changes.push(s) })
@@ -110,9 +118,9 @@ test('安装成功：写 install-<id>.log（installedBy + 命令 + stdout），�
   assert.deepEqual(hypitComponentPlugin.tools.map((t) => t.name), ['clone.buildViaHypit'], '装好后 clone.buildViaHypit 出现')
 })
 
-test('安装超时：返回 ok:false，日志保留，不卡住', { skip: !posix }, async () => {
+test('安装超时：返回 ok:false，日志保留，不卡住', async () => {
   const dir = await tmp()
-  configureComponents({ dir, candidates: onlyLocal(dir), manifest: withCommand('echo started; sleep 30; echo never'), installTimeoutMs: 400 })
+  configureComponents({ dir, candidates: onlyLocal(dir), manifest: withCommand(slowCmd), installTimeoutMs: win ? 1500 : 400 })
   const [s] = await componentStatuses()
   const t0 = Date.now()
   const r = await installOfficial('hypit', s.confirmToken!)
@@ -120,7 +128,7 @@ test('安装超时：返回 ok:false，日志保留，不卡住', { skip: !posix
   assert.equal(r.ok, false)
   assert.equal(r.timedOut, true)
   assert.ok(took < 5000, `超时后应立即返回，实际 ${took}ms`)
-  const log = readFileSync(installLogPath('hypit'), 'utf8')
+  const log = readFileSync(installLogPath('hypit'), 'utf8').replace(/\r\n/g, '\n')
   assert.match(log, /started/)
   assert.match(log, /--- stdout ---\nstarted\n\n--- stderr ---/, '超时后被杀，后面的 echo never 没机会执行')
   assert.match(log, /result: timeout/)
@@ -128,7 +136,7 @@ test('安装超时：返回 ok:false，日志保留，不卡住', { skip: !posix
   assert.ok(r.status?.confirmToken, '失败后仍未安装，重新下发 token 供用户重试')
 })
 
-test('已安装：不再下发 confirmToken；installedBy 从日志读出（无 Hela 安装记录 = user）', { skip: !posix }, async () => {
+test('已安装：不再下发 confirmToken；installedBy 从日志读出（无 Hela 安装记录 = user）', async () => {
   const dir = await tmp()
   writeFakeHypit(dir, '0.3.2')
   configureComponents({ dir, candidates: onlyLocal(dir) })
