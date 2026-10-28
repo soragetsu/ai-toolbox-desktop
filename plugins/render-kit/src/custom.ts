@@ -6,6 +6,7 @@
  * 清单校验、体积上限、静态 lint、结构化报告。页面运行时见 custom-page.ts，渲染见 custom-render.ts。
  */
 import { assertCustomLayerEnabled } from './custom-gate'
+import { lintCustomScript, prelintReport } from './custom-prelint'
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -131,6 +132,8 @@ export interface CustomManifest {
   durationFrames: number
   params?: Record<string, unknown>
   seekCss?: boolean
+  /** false = 关掉出片前的静态预检（跨帧状态 / 时钟 / 随机 / 定时器）；逐帧比对仍会兜底 */
+  prelint?: false
 }
 
 export interface LoadedCustom {
@@ -303,8 +306,9 @@ export function parseManifest(label: string, text: string): CustomManifest {
   if (m.params !== undefined && (!m.params || typeof m.params !== 'object' || Array.isArray(m.params))) fail(label, 'load', 'params 要是对象', '例如 "params": {"price": "39.9"}')
   if (m.params && Buffer.byteLength(JSON.stringify(m.params)) > CUSTOM_LIMITS.paramsBytes) fail(label, 'load', `params 超过 ${CUSTOM_LIMITS.paramsBytes / 1024} KB`, '大数据请精简，或拆成几个层')
   if (m.seekCss !== undefined && typeof m.seekCss !== 'boolean') fail(label, 'load', 'seekCss 要是 true / false', '用 CSS @keyframes 时写 "seekCss": true')
+  if (m.prelint !== undefined && typeof m.prelint !== 'boolean') fail(label, 'load', 'prelint 要是 true / false', '预检误报时写 "prelint": false；不写就是开')
   if (m.name !== undefined && typeof m.name !== 'string') fail(label, 'load', 'name 要是字符串', '写一个中文短名')
-  return { kind: CUSTOM_KIND, version: 1, durationFrames: m.durationFrames, ...(m.name ? { name: String(m.name).slice(0, 40) } : {}), ...(m.fps ? { fps: m.fps } : {}), ...(m.params ? { params: m.params } : {}), ...(m.seekCss ? { seekCss: true } : {}) }
+  return { kind: CUSTOM_KIND, version: 1, durationFrames: m.durationFrames, ...(m.name ? { name: String(m.name).slice(0, 40) } : {}), ...(m.fps ? { fps: m.fps } : {}), ...(m.params ? { params: m.params } : {}), ...(m.seekCss ? { seekCss: true } : {}), ...(m.prelint === false ? { prelint: false as const } : {}) }
 }
 
 export function checkParams(label: string, params: unknown): Record<string, unknown> {
@@ -316,7 +320,7 @@ export function checkParams(label: string, params: unknown): Record<string, unkn
 }
 
 /** 读整个自定义层目录（内容全部读进内存：之后组装页面 / 快照都用这一份，不再回读工作区） */
-export function loadCustomDir(abs: string, label: string): LoadedCustom {
+export function loadCustomDir(abs: string, label: string, opts: { prelint?: boolean } = {}): LoadedCustom {
   const warnings: string[] = []
   const entries = readdirSync(abs, { withFileTypes: true })
   if (!entries.some((e) => e.name === 'layer.json')) fail(label, 'load', '缺少 layer.json', '每个自定义层目录都要有 layer.json（见 render.templates 的最小示例）')
@@ -352,6 +356,10 @@ export function loadCustomDir(abs: string, label: string): LoadedCustom {
   if (sourceBytes > CUSTOM_LIMITS.sourceBytes) fail(label, 'load', `源码合计 ${Math.round(sourceBytes / 1024)} KB，超过 ${CUSTOM_LIMITS.sourceBytes / 1024} KB`, '精简代码；大段数据放 params')
   const lint = lintCustom(sources as LoadedCustom['sources'])
   if (lint) fail(label, 'lint', lint.message, lint.hint, { where: lint.where })
+  if (opts.prelint !== false && manifest.prelint !== false) {
+    const issues = lintCustomScript(sources['main.js'] ?? '')
+    if (issues.length) { const r = prelintReport(issues); fail(label, 'lint', r.message, r.hint, { where: r.where }) }
+  }
   const h = createHash('sha256').update(JSON.stringify(manifest))
   for (const n of SOURCE_FILES) h.update(`\0${n}\0${sources[n] ?? ''}`)
   for (const a of assets) h.update(`\0asset\0${a.name}\0`).update(a.data)
@@ -359,9 +367,9 @@ export function loadCustomDir(abs: string, label: string): LoadedCustom {
 }
 
 /** 解析 + 读：工具入口统一走这里 */
-export function loadCustomLayer(dir: unknown, workspace: string | undefined): LoadedCustom {
+export function loadCustomLayer(dir: unknown, workspace: string | undefined, opts: { prelint?: boolean } = {}): LoadedCustom {
   assertCustomLayerEnabled('自定义层不可用')
-  return loadCustomDir(resolveCustomDir(dir, workspace), typeof dir === 'string' ? dir.trim() : String(dir))
+  return loadCustomDir(resolveCustomDir(dir, workspace), typeof dir === 'string' ? dir.trim() : String(dir), opts)
 }
 
 /** 把加载好的层原样写成快照目录（clone.build 的 input/custom/<id>/：之后改工作区不影响这次构建，重跑哈希一致） */

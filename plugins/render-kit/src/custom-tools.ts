@@ -21,6 +21,8 @@ export interface PreviewToolInput {
   height?: number
   fps?: number
   params?: Record<string, unknown>
+  /** false = 本次预览跳过静态预检 */
+  prelint?: boolean
 }
 
 const bad = (layer: string, message: string, hint: string): { ok: false; report: CustomReport; frames: []; warnings: [] } => ({ ok: false, report: { layer, stage: 'load', message, hint }, frames: [], warnings: [] })
@@ -49,7 +51,7 @@ async function previewInner(i: PreviewToolInput, ctx: PluginContext): Promise<Pr
   if (i?.params !== undefined && (!i.params || typeof i.params !== 'object' || Array.isArray(i.params))) return bad(label, 'params 要是对象', '例如 {"price":"49.9"}')
   let layer
   try {
-    layer = loadCustomLayer(i?.dir, ctx.workspace)
+    layer = loadCustomLayer(i?.dir, ctx.workspace, i?.prelint === false ? { prelint: false } : {})
   } catch (e) {
     if (e instanceof CustomLayerError) return { ok: false, report: e.report, frames: [], warnings: [] }
     throw e

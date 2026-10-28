@@ -43,6 +43,21 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 
 ## 3. 禁止（调用即报错，静态检查也会先拦）
 
+**跨帧状态**（最常见的「不确定」来源）：`let` / `var` 声明在 `__frame` 外面、却在 `__frame`（或它调用的函数）里被改写——`t += 1`、`count++`、`last = f`、`trail.push(...)`、`cache[k] = cache[k] + 1`。出片前预检会直接报行号。每帧从 `f` 重新算：
+
+```js
+// ✗ 下一帧依赖上一帧
+let x = 0
+window.__frame = (f, ctx) => { x += 4; box.style.left = x + 'px' }
+
+// ✓ 只由 f 决定
+window.__frame = (f, ctx) => { const x = f * 4 * ctx.u; box.style.left = x + 'px' }
+// ✓ 粒子 / 轨迹：按 f 重算，随机用固定种子
+window.__frame = (f, ctx) => { const rnd = __rk.random(7); for (let i = 0; i < 20; i++) { const x = rnd() * ctx.width, y = ((rnd() * 400 + f * 6) % ctx.height); /* 画第 i 个点 */ } }
+```
+
+可以放外面的：`__setup` 里建好的元素 / canvas 引用、常量表、只读数据；`__frame` 里先赋值再用的临时变量不算。预检只报高置信的写法；误报时在 `layer.json` 写 `"prelint": false` 关掉（逐帧比对仍会检查，真不确定照样失败）。
+
 `Math.random` / `crypto.getRandomValues`、`Date.now` / `new Date()`（含 `new (d.constructor)()`）/ 无参 `Intl.DateTimeFormat().format()`、`performance.*`、`setTimeout` / `setInterval` / `requestAnimationFrame`、`fetch` / `XMLHttpRequest` / `WebSocket` / `RTCPeerConnection` / `Worker`、`eval` / `new Function`、`import`、创建 `iframe` / `object` / `embed` / `script` / `link` / `meta`、`document.write`、本层 `assets/` 之外的地址（http / file / `//` / `../` / 盘符）、`@import`、`@font-face`。页面没有网络、没有 Node、不能嵌套页面，只能读本层 `assets/` 和内置字体；`document.timeline.currentTime` 返回当前帧时间。
 
 ## 4. 上限
@@ -55,7 +70,7 @@ window.__frame = (f, ctx) => { /* 必需：按帧号 f 把这一帧画出来 */ 
 
 | stage | 含义 | 常见改法 |
 | --- | --- | --- |
-| path / load / lint | 路径不在工作区、文件缺失 / 超限、用了禁止的 API | 照 message + where（main.js:行）改 |
+| path / load / lint | 路径不在工作区、文件缺失 / 超限、用了禁止的 API、预检发现跨帧状态 / 时钟 / 随机 / 定时器 | 照 message + where（main.js:行）改；预检的写法见第 3 节 |
 | setup / frame | 脚本抛错（附 where、console 末尾几行） | 元素在 `__setup` / index.html 建好，`__frame` 只改样式 |
 | timeout / setup-timeout / budget | 太慢或死循环 | 减少计算量 / DOM 数 |
 | dom-limit | 元素太多 | 改用 canvas |
