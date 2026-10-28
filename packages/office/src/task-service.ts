@@ -46,7 +46,7 @@ export type AgentEventLike =
 
 /** 合法的任务状态转换（failed → running 是「继续」） */
 export const TASK_TRANSITIONS: Record<TaskStatus, TaskStatus[]> = {
-  draft: ['quoted', 'failed', 'canceled'],
+  draft: ['quoted', 'running', 'failed', 'canceled'],
   quoted: ['running', 'failed', 'canceled'],
   running: ['waiting_approval', 'done', 'failed', 'canceled'],
   waiting_approval: ['running', 'failed', 'canceled'],
@@ -541,6 +541,11 @@ export class TaskService {
     await this.askQuote(t, (id) => plannedCalls.get(id))
   }
 
+  /**
+   * 报价规则：项目首次开工问一次「确认报价」（blockAll 审批）；免费模式（freeMode）不问，只留 quote 展示。
+   * 项目开始后（已 running 过）的续拆 / 交接 / relay 一律不再问（见 askContinueQuote），重问分支（resumeTask）同样遵守。
+   * 只免「确认报价」这一张卡：对外发送 / 付费工具 / 命令行的审批不受影响。
+   */
   private async askQuote(t: Task, callsOf: (stepId: string) => number | undefined = (id) => t.steps.find((s) => s.id === id)?.estimate?.calls) {
     const run = this.runs.get(t.id)!
     const mgr = this.employee(t.owner)
@@ -549,6 +554,17 @@ export class TaskService {
     const quote = this.router.quote(t.steps.map((s) => ({ id: s.id, tools: s.tools, calls: callsOf(s.id) })))
     t.quote = quote
     for (const s of t.steps) s.estimate = quote.items.find((i) => i.stepId === s.id)
+    if (this.freeMode?.()) {
+      // 免费模式：报价只展示、不审批 —— 保留 t.quote 与 task.quoted，不调 gate.request，draft 直接 → running（跳过 quoted）
+      this.emit({ type: 'task.quoted', at: this.now(), taskId: t.id, quote: clone(quote) })
+      this.emit({ type: 'say', at: this.now(), taskId: t.id, from: mgr.id, text: `任务拆好了：${t.steps.length} 步，免费模式不用确认报价，直接开工。需要审批的操作会再单独问您。` })
+      this.ctx.delete(sid)
+      this.setStatus(t, 'running')
+      this.emit({ type: 'employee.status', at: this.now(), employeeId: mgr.id, status: 'idle', activity: '等员工回报', stepId: null })
+      await this.save(t)
+      await this.execute(t)
+      return
+    }
     this.setStatus(t, 'quoted')
     this.emit({ type: 'task.quoted', at: this.now(), taskId: t.id, quote: clone(quote) })
     await this.save(t)
@@ -774,7 +790,7 @@ export class TaskService {
     return out
   }
 
-  /** 追加步骤的报价：有云端 / 自用 API 调用时再问一次老板（blockAll），不确认就不追加这些步骤 */
+  /** 追加步骤的报价：项目已开工，只合并并展示，不再问老板 */
   private async askContinueQuote(t: Task, steps: Step[], run: Run): Promise<boolean> {
     const quote = this.router.quote(steps.map((s) => ({ id: s.id, tools: s.tools, calls: s.estimate?.calls })))
     if (!quote.cloudCalls && !quote.ownCalls) return true
@@ -782,26 +798,8 @@ export class TaskService {
     for (const s of steps) s.estimate = quote.items.find((i) => i.stepId === s.id)
     const mgr = this.employee(t.owner)
     this.emit({ type: 'task.quoted', at: this.now(), taskId: t.id, quote: clone(merged) })
-    if (t.status === 'running') this.setStatus(t, 'waiting_approval')
-    await this.save(t)
-    if (run.canceled) return false
-    const id = this.id('quote')
-    this.quoteIds.set(t.id, id)
-    const decision = await this.gate.request({
-      id, taskId: t.id, employeeId: mgr.id, kind: 'quote', cls: 'quote', batch: false, blockAll: true,
-      title: '确认后续步骤，接着做', desc: '续做 / 交接出来的步骤按路由列出预计调用次数；扣费或对外发送的操作执行时会再单独问您。', credits: 0,
-      items: steps.map((s) => ({ name: s.title, credits: 0 })),
-    }, run.abort.signal)
-    this.quoteIds.delete(t.id)
-    if (run.canceled) return false
-    if (decision === 'reject') {
-      this.setStatus(t, 'failed', '老板没确认后续报价，任务停在当前进度；点「继续」可以再问一次。')
-      this.emit({ type: 'say', at: this.now(), taskId: t.id, from: mgr.id, text: '好，后面这些先不做。已经做完的产出都保留着，要接着做时点「继续」。' })
-      await this.save(t)
-      return false
-    }
+    // 项目已经开工：续做 / 交接不再问报价，只更新并展示
     t.quote = merged
-    this.setStatus(t, 'running')
     await this.save(t)
     return true
   }

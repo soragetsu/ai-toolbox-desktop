@@ -598,3 +598,45 @@ test('非付费工具失败仍按原策略整步重试（付费判定不影响�
   assert.equal(svc.getTask(t.id)!.status, 'done')
   assert.equal(editorCalls, 2)
 })
+
+function setupFree(handler: Handler) {
+  const events: OfficeEvent[] = []
+  const engine: OfficeEngine = { prompt: (req) => handler(req), endSession: async () => {} }
+  const svc = new TaskService({ engine, store: new MemStore(), gate: new ApprovalGate(), employees: EMPLOYEES, freeMode: () => true })
+  svc.onEvent((e) => events.push(e))
+  return { svc, events }
+}
+const quoteAsks = (events: OfficeEvent[]) => events.filter((e) => e.type === 'approval.requested' && e.approval.kind === 'quote').length
+
+test('免费模式：新建任务不产生 quote 审批，draft 直接 running，仍保留 quote 与 task.quoted', async () => {
+  const { svc, events } = setupFree(async (req) => (req.employee.id === 'butler' ? { text: PLAN } : { text: `${req.employee.name}完成` }))
+  const t = await svc.createTask({ goal: '山茶花护手霜种草' })
+  await svc.settled(t.id)
+  const done = svc.getTask(t.id)!
+  assert.equal(done.status, 'done')
+  assert.ok(done.quote, '报价仍保留')
+  assert.equal(quoteAsks(events), 0)
+  assert.ok(events.some((e) => e.type === 'task.quoted'))
+  const sts = events.filter((e) => e.type === 'task.status').map((e) => (e as { status: string }).status)
+  assert.ok(!sts.includes('quoted'), '跳过 quoted')
+})
+
+test('免费模式：步骤已重建的失败任务点继续，不再问报价', async () => {
+  let fail = true
+  const { svc, events } = setupFree(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter' && fail) throw new Error('boom')
+    return { text: 'ok' }
+  })
+  const t = await svc.createTask({ goal: 'x' })
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'failed')
+  fail = false
+  // 模拟「报价阶段被打断」：步骤全部 pending（resumeTask 的重问分支）
+  const task = svc.getTask(t.id)!
+  for (const s of task.steps) { s.status = 'pending'; s.error = null }
+  await svc.resumeTask(t.id)
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'done')
+  assert.equal(quoteAsks(events), 0)
+})

@@ -44,7 +44,7 @@ function setup(handler: (req: Parameters<OfficeEngine['prompt']>[0]) => Promise<
   return { svc, events, prompts }
 }
 
-test('点名任务：第一棒完成后管家续拆，付费步骤先报价，确认后接力到出片', async () => {
+test('点名任务：第一棒完成后管家续拆，项目已开工不再问报价，直接接力到出片', async () => {
   let rounds = 0
   const { svc, events, prompts } = setup(async (req) => {
     if (req.employee.id === 'butler') {
@@ -60,16 +60,7 @@ test('点名任务：第一棒完成后管家续拆，付费步骤先报价，�
   assert.equal(svc.getTask(t.id)!.steps.length, 1, '点名只排第一棒')
   await svc.confirmQuote(t.id, true)
 
-  // 第一棒做完 → 管家续拆 → 追加的步骤要先报价，报价确认前不开工
-  await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
-  const mid = svc.getTask(t.id)!
-  assert.equal(mid.status, 'waiting_approval')
-  assert.equal(mid.steps.length, 1, '报价确认前不追加步骤')
-  assert.match(mid.steps[0].summary ?? '', /拆片 \+ 模板完成/)
-  assert.equal(prompts.some((p) => p.sessionId === taskSessionIdOf('writer', t.id)), false, '没确认前文案不开工')
-  assert.ok(events.some((e) => e.type === 'step.done' && e.stepId === 's1' && /拆片/.test(e.summary ?? '')))
-
-  await svc.confirmQuote(t.id, true)
+  // 第一棒做完 → 管家续拆 → 项目已开工，追加步骤不再问报价，直接接力
   await svc.settled(t.id)
   const done = svc.getTask(t.id)!
   assert.equal(done.status, 'done')
@@ -78,6 +69,8 @@ test('点名任务：第一棒完成后管家续拆，付费步骤先报价，�
   assert.equal(done.continuations, 1)
   assert.ok(events.some((e) => e.type === 'task.continued' && e.steps.length === 4))
   assert.equal(done.steps[1].summary, '文案完成')
+  assert.ok(events.some((e) => e.type === 'task.quoted' && e.quote.items.length >= 1), '续做报价仍展示')
+  assert.equal(events.filter((e) => e.type === 'approval.requested' && e.approval.kind === 'quote').length, 1, '只有开工前那一次报价审批')
 
   // 续拆提示带上了第一棒的汇报；后续步骤的提示带上一棒的汇报
   const cont = prompts.find((p) => p.sessionId === taskSessionIdOf('butler', t.id))!
@@ -102,8 +95,6 @@ test('续拆上限：管家还想排活时任务以「需老板确认」结束�
   }, { maxContinuations: 1 })
   const t = await svc.createTask({ goal: '复刻', assignTo: 'director' })
   await until(() => svc.gate.pending(t.id).length === 1)
-  await svc.confirmQuote(t.id, true)
-  await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
   await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
   const fin = svc.getTask(t.id)!
@@ -142,8 +133,6 @@ test('员工 handoff_to：不能交给自己；交给剪辑师后按指示追加
   const t = await svc.createTask({ goal: '写一条口播并出片' })
   await until(() => svc.gate.pending(t.id).length === 1)
   await svc.confirmQuote(t.id, true)
-  await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
-  await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
   const fin = svc.getTask(t.id)!
   assert.equal(fin.status, 'done')
@@ -156,55 +145,36 @@ test('员工 handoff_to：不能交给自己；交给剪辑师后按指示追加
   assert.ok(prompts.some((p) => p.sessionId === taskSessionIdOf('editor', t.id)))
 })
 
-test('取消：续拆报价等确认时取消，任务不再追加步骤、员工也不再开工', async () => {
+test('非免费：首次报价问一次，开工后的续拆不再问', async () => {
   let rounds = 0
-  const { svc, prompts } = setup(async (req) => {
-    if (req.employee.id === 'butler') {
-      rounds++
-      return { text: rounds === 1 ? RELAY_PLAN : EMPTY }
-    }
+  const { svc, events } = setup(async (req) => {
+    if (req.employee.id === 'butler') { rounds++; return { text: rounds === 1 ? RELAY_PLAN : EMPTY } }
     return { text: 'ok' }
   })
   const t = await svc.createTask({ goal: '复刻', assignTo: 'director' })
-  await until(() => svc.gate.pending(t.id).length === 1)
-  await svc.confirmQuote(t.id, true)
   await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
-  await svc.cancelTask(t.id)
-  await svc.settled(t.id)
-  const fin = svc.getTask(t.id)!
-  assert.equal(fin.status, 'canceled')
-  assert.equal(fin.steps.length, 1, '取消后不再追加步骤')
-  assert.equal(rounds, 1, '取消后不再续拆')
-  assert.equal(prompts.some((p) => p.sessionId === taskSessionIdOf('writer', t.id)), false)
-  assert.equal(svc.gate.pending(t.id).length, 0)
-})
-
-test('续拆报价被拒绝：停在当前进度（failed 说明原因），点继续可再来一轮', async () => {
-  const { svc } = setup(async (req) => {
-    if (req.employee.id === 'butler') return { text: /- c1「/.test(req.text) ? EMPTY : RELAY_PLAN }
-    if (req.employee.id === 'director') return { text: '第一棒完成' }
-    return { text: 'ok' }
-  })
-  const t = await svc.createTask({ goal: '复刻', assignTo: 'director' })
-  await until(() => svc.gate.pending(t.id).length === 1)
-  await svc.confirmQuote(t.id, true)
-  await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
-  await svc.confirmQuote(t.id, false)
-  await svc.settled(t.id)
-  const paused = svc.getTask(t.id)!
-  assert.equal(paused.status, 'failed')
-  assert.match(paused.reason!, /没确认后续报价/)
-  assert.equal(paused.steps.length, 1)
-  assert.equal(paused.continuations, undefined)
-
-  // 继续：预算重置，重新续拆并再问一次报价，确认后做完
-  await svc.resumeTask(t.id)
-  await until(() => svc.gate.pending(t.id).some((a) => a.kind === 'quote'))
-  assert.equal(svc.getTask(t.id)!.status, 'waiting_approval')
+  assert.equal(statusOf(svc, t.id), 'quoted')
   await svc.confirmQuote(t.id, true)
   await svc.settled(t.id)
   assert.equal(statusOf(svc, t.id), 'done')
   assert.equal(svc.getTask(t.id)!.steps.length, 4)
+  assert.equal(events.filter((e) => e.type === 'approval.requested' && e.approval.kind === 'quote').length, 1)
+})
+
+test('免费模式：点名任务 relay 续拆不问报价，全程无 quote 审批', async () => {
+  let rounds = 0
+  const engine: OfficeEngine = {
+    prompt: async (req) => (req.employee.id === 'butler' ? (++rounds === 1 ? { text: RELAY_PLAN } : { text: EMPTY }) : { text: 'ok' }),
+    endSession: async () => {},
+  }
+  const events: OfficeEvent[] = []
+  const svc = new TaskService({ engine, store: new MemStore(), gate: new ApprovalGate(), employees: EMPLOYEES, freeMode: () => true })
+  svc.onEvent((e) => events.push(e))
+  const t = await svc.createTask({ goal: '复刻', assignTo: 'director' })
+  await svc.settled(t.id)
+  assert.equal(statusOf(svc, t.id), 'done')
+  assert.equal(svc.getTask(t.id)!.steps.length, 4)
+  assert.equal(events.some((e) => e.type === 'approval.requested' && e.approval.kind === 'quote'), false)
 })
 
 test('任务结束（没在跑步骤）的会话不能再交接', async () => {
