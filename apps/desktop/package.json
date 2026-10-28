@@ -12,7 +12,7 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc -p . --noEmit",
-    "test": "node --import tsx --test src/main/*.test.ts",
+    "test": "node --import tsx --test src/main/*.test.ts src/renderer/src/**/*.test.ts",
     "dist:win": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --publish never",
     "dist:dir": "electron-vite build && electron-builder --config electron-builder.config.cjs --win --x64 --dir --publish never",
     "dist:win:dsh": "pnpm --filter @toolbox/agent dsh:prepare:win && pnpm run dist:win",

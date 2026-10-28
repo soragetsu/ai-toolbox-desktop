@@ -19,12 +19,14 @@ import { legacyOfficeTaskId } from '../../lib/office-navigation'
 import { routeQuery, subscribeRouteQuery } from '../../lib/route-query'
 import { OUTPUT_EXPIRED_HINT } from '../../lib/output-preview'
 import { chatForTask, resolveTaskFocus } from '../../lib/office-focus'
+import { ANCHOR_FALLBACK, resolveAnchor, wallOutput } from './shared/output-anchor'
 
 type Open =
   | { kind: 'approval'; id: string }
   | { kind: 'ops'; id: string }
   | { kind: 'board' } | { kind: 'dispatch' }
-  | { kind: 'output'; id: string; slot: number }
+  /** anchor：产出浮层贴哪；只有「点墙上画框」才用 gallery:<n>，从列表点开一律老板桌（画框只有 8 个） */
+  | { kind: 'output'; id: string; anchor: string }
   | { kind: 'brief'; id: string }
   | { kind: 'assign'; emp: string; steps: string[]; initial?: string }
 
@@ -135,7 +137,13 @@ function Office({ q, chats, openChat, openTaskChat }: { q: URLSearchParams } & O
       return
     }
     if (hit.startsWith('approval:')) { setOpen({ kind: 'approval', id: hit.slice(9) }); return }
-    if (hit.startsWith('gallery:')) { const n = Number(hit.slice(8)); const o = s.outputs[n - 1]; if (o) setOpen({ kind: 'output', id: o.id, slot: n }); return }
+    if (hit.startsWith('gallery:')) {
+      // 墙上第 n 个画框 = 当前任务第 n 条产出（不是全局产出数组的第 n 条）
+      const n = Number(hit.slice(8))
+      const o = wallOutput(s.outputs, activeTask(s)?.id ?? null, n)
+      if (o) setOpen({ kind: 'output', id: o.id, anchor: hit })
+      return
+    }
     if (hit === 'inbox') { const p = pendingApprovals(s); if (p.length === 1) setOpen({ kind: 'approval', id: p[0].id }); else reveal('inbox'); return }
     if (hit === 'bossDesk') {
       const t = activeTask(s)
@@ -194,12 +202,21 @@ function Office({ q, chats, openChat, openTaskChat }: { q: URLSearchParams } & O
       case 'ops': return `actor:${o.id}`
       case 'assign': return `actor:${o.emp}`
       case 'board': return 'board'
-      case 'output': return `gallery:${o.slot}`
+      case 'output': return o.anchor
       default: return 'bossDesk'
     }
   }
   const anchorKey = open ? anchorOf(open) : ''
-  const getPos = useMemo(() => () => scene.current?.anchor(anchorKey) ?? null, [anchorKey])
+  // 锚点解析失败不许静默（Anchored 拿到 null 就什么都不画）：退到老板桌，同一个锚点只 warn 一次
+  const warned = useRef(new Set<string>())
+  const getPos = useMemo(() => () => {
+    const r = resolveAnchor(anchorKey, (t) => scene.current?.anchor(t) ?? null)
+    if (r.fellBack && !warned.current.has(anchorKey)) {
+      warned.current.add(anchorKey)
+      console.warn(`[office] 浮层锚点「${anchorKey}」解析失败（成果墙画框只有 8 个），已兜底到 ${ANCHOR_FALLBACK}`)
+    }
+    return r.pos
+  }, [anchorKey])
   const close = () => { setOpen(null) }
 
   let overlay: JSX.Element | null = null
@@ -222,7 +239,7 @@ function Office({ q, chats, openChat, openTaskChat }: { q: URLSearchParams } & O
     } else if (open.kind === 'output') {
       const o = state.outputs.find((x) => x.id === open.id)
       overlay = o
-        ? box(o.name, <OutputPreview out={o} state={state} employees={employees} />, 320, 'done', '成果墙')
+        ? box(o.name, <OutputPreview out={o} state={state} employees={employees} />, 320, 'done', open.anchor.startsWith('gallery:') ? '成果墙' : '产出')
         : box('产出记录已过期', <p className="text-[12.5px] leading-relaxed text-[var(--ink-2)]" data-testid="output-expired">{OUTPUT_EXPIRED_HINT}</p>, 320, 'idle', '成果墙')
     } else if (open.kind === 'brief') {
       const b = state.briefs[open.id]
@@ -242,7 +259,7 @@ function Office({ q, chats, openChat, openTaskChat }: { q: URLSearchParams } & O
   const act: RailActions = {
     openApproval: (id) => { const a = pendingApprovals(store.get()).find((x) => x.id === id); if (!a) return; setFocus(a.taskId); flyTo(a.employeeId); setOpen({ kind: 'approval', id }) },
     openBrief: (id) => { setOpen({ kind: 'brief', id }) },
-    openOutput: (id) => { const s = store.get(); const n = s.outputs.findIndex((o) => o.id === id); if (n >= 0) setOpen({ kind: 'output', id, slot: n + 1 }); else setToast(OUTPUT_EXPIRED_HINT) },
+    openOutput: (id) => { const s = store.get(); if (!s.outputs.some((o) => o.id === id)) { setToast(OUTPUT_EXPIRED_HINT); return } setOpen({ kind: 'output', id, anchor: ANCHOR_FALLBACK }) },
     chatFor: (taskId) => chatForTask(chats, taskId)?.id,
     openChat: (id) => openChat?.(id),
     openChatFor: (task) => openTaskChat?.(task),

@@ -5,6 +5,7 @@
 import type { Employee, OfficeState } from '@toolbox/office'
 import type { Actor, Director } from '../shared/actors'
 import { bubbleFor, currentStep, STEP_TXT, TONE, type BubbleInfo } from '../shared/format'
+import { wallOutputs } from '../shared/output-anchor'
 import { BUDDY_TOP, CANG_H, SIT_SINK, drawCang, drawCangPaws, isSitPose, poseOf, rr, warmCang, type CangPose } from './cangcang'
 import { HH, HW, VV, floorPlane, groundPath, iso, toView, unIso, wallPlane, type Camera, type Pt } from './iso'
 import { BUILDING, CEILING_LIGHTS, CHALKBOARD, DESKS, FRAMES, ITEMS, OUTER_H, PAINTINGS, ROOMS, WALLS, WHITEBOARD, WORLD, WP, roomAt, type Item, type Wall } from './layout'
@@ -121,6 +122,8 @@ export class StudioRenderer {
     if (target === 'chalk') return this.project(0.3, CHALKBOARD.gy - CHALKBOARD.w / 2, CHALKBOARD.top - 0.2)
     if (target === 'inbox' || target === 'bossDesk') return this.project(2.6, 8.7, 0.5)
     if (target === 'door') return this.project(WP['boss.door'].x, WP['boss.door'].y, 0.8)
+    // gallery:<n> 只在 n 落在 8 个画框内才有坐标；超范围（产出第 9 条往后）返回 null，
+    // 由 OfficePage 的 resolveAnchor 兜底到 bossDesk 并 warn —— 不要在这里编一个坐标
     if (target.startsWith('gallery:')) { const fr = FRAMES[Number(target.slice(8)) - 1]; return fr ? this.project(fr.gx + fr.w / 2, 0.3, fr.top - fr.h) : null }
     if (target.startsWith('desk:')) { const d = DESKS[target.slice(5)]; return d ? this.project(d.x, d.y + 0.4, 0.6) : null }
     const it = ITEMS.find((i) => i.hit === target)
@@ -418,10 +421,10 @@ export class StudioRenderer {
     this.wallHit('chalk', 'y', 0.015, C.gy, C.top, C.w, C.h)
   }
 
-  /** 成果墙：交付的成果上墙 */
+  /** 成果墙：交付的成果上墙（画的是当前任务的产出，得和点画框时取的数一致） */
   private drawFrames(f: Frame) {
     const { ctx, base } = this
-    const outs = f.state.outputs
+    const outs = wallOutputs(f.state.outputs, f.state.activeTaskId)
     FRAMES.forEach((fr, i) => {
       const o = outs[i]
       ctx.save()
