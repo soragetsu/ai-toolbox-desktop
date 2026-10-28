@@ -60,3 +60,4 @@
   - 以 `unverifiable` / `conflict` 为主 → 才轮到改 R4 提示词或让核对按页逐条问；
   - 以 `no-evidence` 为主 → 加大 `MAX_VERIFY_BATCHES` 或提高取证页密度；
   - 若 R4 全是 `keep` 而 `passed` 仍为 0 → 说明是统计 / 流程 bug，回来改本 ADR。
+  - **实测 `round-failed` 为主，已按该条修细读预算与格式**

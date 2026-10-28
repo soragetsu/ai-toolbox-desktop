@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Kimi | K3.1 Pro | 正在做 | Kimi（2026-10-28 15:38 开始） | — |
+| [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 15:38 开始） | 2026-10-28 15:46 |
 | [TASK-OFFICE-CLICKTHROUGH](./TASK-OFFICE-CLICKTHROUGH.md) | 产出卡点开没反应 / 回不到原始对话 / 最近任务不聚焦 | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机点击验证） | Claude Sonnet 5.5（本会话，2026-10-28 15:37 开始） | 9397e80 |
 | [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（未跑 dev 人工项） | Claude（账号 A） | `61ac072` |
 | [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 已完成（未用真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 06:16 开始） | `b8df0fc` |

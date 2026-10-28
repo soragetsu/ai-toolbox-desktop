@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
 import type { LlmCallRequest, LlmContentPart, PluginContext } from '@toolbox/plugin-sdk'
-import { readClone } from '../src/index'
+import { EVENT_KINDS, FRAMINGS, normalize, r2Schema, readClone, validate } from '../src/index'
 
 /** 不依赖 ffmpeg 的读片诊断测试：手工拼一份 structure.json + 8 张拼图页，只跑 quick（粗读 → 核对 → 迁移） */
 
@@ -136,4 +136,59 @@ test('核对整轮失败 → round-failed 计一次，条目带原因码，原�
   assert.equal(d.attempts.length, 2, '格式不对重试一次')
   assert.equal(d.attempts[0].raw, '这不是 JSON，抱歉')
   assert.ok(d.attempts[0].errors.length > 0)
+})
+
+const r2With = (event: Record<string, unknown>, openQuestions?: unknown) => ({
+  events: [{ system: 'sys-1', kind: EVENT_KINDS[0], at: 1, serves: '提问钩子', evidence: ['p-overview-01#1'], ...event }],
+  shots: [],
+  ...(openQuestions === undefined ? {} : { openQuestions }),
+})
+
+test('细读归一化：events[].detail.text = null 视为缺省，事件与其它 detail 键保留', () => {
+  const schema = r2Schema(EVENT_KINDS, FRAMINGS)
+  const value = normalize(r2With({ detail: { text: null, color: '红色' }, word: null }), schema) as any
+  assert.deepEqual(validate(value, schema), [])
+  assert.equal(value.events.length, 1)
+  assert.equal('text' in value.events[0].detail, false)
+  assert.equal(value.events[0].detail.color, '红色')
+  assert.equal('word' in value.events[0], false, '其它可选字段的 null 同样视为缺省')
+})
+
+test('细读归一化：openQuestions 字符串数组归一为 { q } 并通过校验', () => {
+  const schema = r2Schema(EVENT_KINDS, FRAMINGS)
+  const value = normalize(r2With({}, ['为什么先展示失败结果？']), schema) as any
+  assert.deepEqual(value.openQuestions, [{ q: '为什么先展示失败结果？' }])
+  assert.deepEqual(validate(value, schema), [])
+})
+
+test('细读重试：Expected \',\' or \']\' 截断错误触发更大 maxTokens', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-diag-truncated-'))
+  const { dataDir, dir } = makeTask(root)
+  const f = fake(keepAll)
+  const requests: LlmCallRequest[] = []
+  let truncated = false
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    requests.push(req)
+    if (!truncated && /概览拼图/.test(textOf(req))) {
+      truncated = true
+      return { content: `{"events":[1${',2'.repeat(1200)}}`, provider: '假', model: 'fake' }
+    }
+    return f.llm(feature, req)
+  }
+  const r = await readClone({ taskId: 'diag1', depth: 'quick' }, ctxOf(dataDir, llm))
+  const r1 = requests.filter((req) => /概览拼图/.test(textOf(req)))
+  assert.equal(r1.length, 2)
+  assert.ok(r1[1].maxTokens! > r1[0].maxTokens!, `${r1[0].maxTokens} → ${r1[1].maxTokens}`)
+  assert.match(JSON.stringify(r1[1].messages), /JSON 被截断/)
+  assert.ok(r.warnings.some((w) => /粗读轮撞长度上限.*放大输出预算/.test(w)))
+  const d = JSON.parse(readFileSync(join(dir, 'read-rounds', 'R1-overview.json'), 'utf8'))
+  assert.match(d.attempts[0].errors[0], /Expected ',' or ']'/)
+})
+
+test('细读归一化：events[] 缺 at 仍然失败', () => {
+  const schema = r2Schema(EVENT_KINDS, FRAMINGS)
+  const input = r2With({}) as any
+  delete input.events[0].at
+  const value = normalize(input, schema)
+  assert.ok(validate(value, schema).some((e) => e === '$.events[0].at 缺失'))
 })

@@ -18,6 +18,17 @@ type SchemaType = 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolea
 
 const typeOf = (v: unknown): SchemaType => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'number') : (typeof v as SchemaType))
 
+export function normalize(v: unknown, s: Schema): unknown {
+  if (Array.isArray(v) && s.items) return v.map((x) => normalize(s.items?.type === 'object' && s.items.required?.includes('q') && typeof x === 'string' ? { q: x } : x, s.items!))
+  if (!v || typeof v !== 'object' || !s.properties) return v
+  const out = { ...(v as Record<string, unknown>) }
+  for (const [k, sub] of Object.entries(s.properties)) {
+    if (out[k] === null && !s.required?.includes(k)) delete out[k]
+    else if (out[k] !== undefined) out[k] = normalize(out[k], sub)
+  }
+  return out
+}
+
 /** 返回错误列表（空 = 通过），路径形如 $.events[2].at */
 export function validate(v: unknown, s: Schema, path = '$', out: string[] = []): string[] {
   if (out.length >= 20) return out

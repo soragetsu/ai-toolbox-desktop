@@ -11,7 +11,7 @@ import {
   r1Prompt, r2Prompt, retryPrompt, shapeHint, vocabForPrompt,
 } from './prompts'
 import { REPORT_FILE, renderReport } from './report'
-import { R4_SCHEMA, R5_SCHEMA, extractJson, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
+import { R4_SCHEMA, R5_SCHEMA, extractJson, normalize, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
 import { isLengthLimitError } from './script'
 import type { Analysis, Confidence, Downgrade, DowngradeCode, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
 
@@ -178,6 +178,13 @@ class Reader {
     let budget = readBudget({ images: nImg })
     let lastErr = ''
     this.lastLengthRetryBudget = 0
+    const growBudget = (raw?: string) => {
+      budget = readBudget({ images: nImg, attempt: 1 })
+      this.lastLengthRetryBudget = budget
+      if (raw !== undefined) messages.push({ role: 'assistant', content: raw })
+      messages.push({ role: 'user', content: raw === undefined ? '上一次在正文前就撞到输出长度上限。这次不要写任何思考过程，直接输出完整的 JSON 本体。' : '上一次输出的 JSON 被截断。这次不要写任何思考过程，直接输出完整的 JSON 本体。' })
+      this.warnings.push(`${round}轮撞长度上限，已放大输出预算到 ${budget}（maxTokens=${budget}）重试一次`)
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
       this.calls++
       this.images += nImg
@@ -194,10 +201,7 @@ class Reader {
         trace[trace.length - 1].callError = msg.slice(0, 500)
         if (isLengthLimitError(msg)) {
           if (attempt === 0) {
-            budget = readBudget({ images: nImg, attempt: 1 })
-            this.lastLengthRetryBudget = budget
-            messages.push({ role: 'user', content: `上一次在正文前就撞到输出长度上限。这次不要写任何思考过程，直接输出完整的 JSON 本体。` })
-            this.warnings.push(`${round}轮撞长度上限，已放大输出预算到 ${budget}（maxTokens=${budget}）重试一次`)
+            growBudget()
             continue
           }
           return fin({ ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` })
@@ -208,11 +212,17 @@ class Reader {
       let errors: string[]
       let value: any
       try {
-        value = extractJson(text)
+        value = normalize(extractJson(text), schema)
         errors = validate(value, schema)
         if (!errors.length && check) errors = check(value)
       } catch (e: any) {
-        errors = [String(e?.message ?? e)]
+        const msg = String(e?.message ?? e)
+        errors = [msg]
+        if (attempt === 0 && /Expected ',' or ']'|Unterminated string|Unexpected end of JSON input/i.test(msg)) {
+          trace[trace.length - 1].errors = errors
+          growBudget(String(text).slice(0, 8000))
+          continue
+        }
       }
       trace[trace.length - 1].errors = errors.slice(0, 10)
       if (!errors.length) return fin({ ok: true, value })
