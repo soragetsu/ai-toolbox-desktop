@@ -108,6 +108,31 @@ DSH 不负责在这台机器上把模型跑起来，也不替老板切模型 —
 
 ## 6. 并行规则（多 agent 同时在线时）
 
+> **2026-10-28 事故**：多个执行者同时在**同一个 checkout**（`D:\dh\ai整合运行\repo`）改文件，
+> 有人跑 `git pull --rebase --autostash`，把别人未提交的改动 stash 走、rebase 完再放回来。
+> 内容没丢，但这种共用目录迟早撞车 —— **一个任务一个 worktree，从下一张单开始强制**。
+
+### 6.1 开工前先建自己的 worktree（写进每张单的派发文案）
+
+```powershell
+git -C D:\dh\ai整合运行\repo worktree add D:\dh\ai整合运行\wt-<任务名> -b wt-<任务名> fix/dsh-upstream-free-billing
+cd D:\dh\ai整合运行\wt-<任务名>
+pnpm install --prefer-offline      # 第一次要装依赖；之后复用 store 很快
+```
+
+- 分支名 `wt-<任务名>`，**不要**在共享 checkout 上直接改
+- 完成时在 worktree 里提交、推 `wt-<任务名>`，由 DSH 复核后合并回主分支
+- 结束 `git worktree remove D:\dh\ai整合运行\wt-<任务名>`（DSH 负责清理）
+
+### 6.2 DSH 派单时必须做的三件事
+
+1. 在工单第一屏写清「**工作目录**：`D:\dh\ai整合运行\wt-<任务名>`」
+2. 派发文案第一段就带 `git worktree add ...` 命令
+3. 在 `docs/TASKS.md` 的「并行分组」里写清该单独占的目录，供相邻单避让
+
+### 6.3 其余约束
+
+
 - **同一个 checkout 只允许一个人改**；要并行就用 `git worktree` 各开一个（见 `CLAUDE.md` Git 流程）
 - 发现工作区里有别人**未提交**的改动 → 不要动那些文件，也不要把它们一起提交
 - 两个 Claude 账号并行时，避免同一模块 / 同一文件；工单在「范围」一节写清目录

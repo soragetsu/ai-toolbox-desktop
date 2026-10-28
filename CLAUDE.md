@@ -144,6 +144,7 @@ DSH 自己也算一个执行者（本机能跑测试 / 复现真机 bug / 读日
 - 开工前、开 PR 前：`git fetch && git rebase origin/main`。
 - 一个功能做完就开 PR，不攒大改动；后合并的一方负责解决冲突。
 - 提交信息用中文，格式 `类型(范围): 说明`，如 `feat(editor): ...`、`fix(server): ...`、`docs: ...`、`test(image): ...`。
+- **2026-10-28 起强制执行**：多个执行者共用同一 checkout 已经发生过 `pull --rebase --autostash` 把别人未提交改动 stash 走的事故。派单文案里必须带 `git worktree add D:\dh\ai整合运行\wt-<任务名> -b wt-<任务名> fix/dsh-upstream-free-billing`，在 worktree 里改、推 `wt-<任务名>`，由 DSH 合并。
 - 同一台机器上并行开发时，每个智能体用自己的 git worktree，不要在别人的工作目录里切分支：
   ```bash
   git worktree add ../ai-toolbox-<任务名> -b feat/<任务名> origin/main

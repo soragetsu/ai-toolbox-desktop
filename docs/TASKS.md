@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-CHAT-DEEPLINK](./TASK-CHAT-DEEPLINK.md) | `#/chat?task=` 在对话页内不触发 adoptTask（同页改 query 失效） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-CUSTOM-PRELINT](./TASK-CUSTOM-PRELINT.md) | 自定义动效层跨帧状态：静态预检 + SKILL 正确写法 | Claude（账号 B） | Opus 5.5 | 正在做 | Claude（账号 B） | — |
 | [TASK-READ-R2-BUDGET](./TASK-READ-R2-BUDGET.md) | 细读预算按转写长度自适应，撞长度上限最多放大两轮 | Kimi | K3.1 Pro | 正在做 | Kimi（2026-10-28 16:12 开始） | — |
 | [TASK-MAIN-READ-FENCE-AUDIT](./TASK-MAIN-READ-FENCE-AUDIT.md) | 审计主进程所有读文件入口（含 toolbox-media 协议）补只读根围栏 | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude Sonnet 5.5（本会话，2026-10-28 16:12 开始） | — |
