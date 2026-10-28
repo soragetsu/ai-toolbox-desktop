@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-COMPONENT-GATE](./TASK-COMPONENT-GATE.md) | 第三方渲染组件引导：复制官方安装命令 → agent 自动装 → 自动启用 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-VERIFY-EVIDENCE-POOL](./TASK-VERIFY-EVIDENCE-POOL.md) | 核对覆盖率：44 条因证据页不在本批被判 no-evidence | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-CHAT-LANE-WIRING](./TASK-CHAT-LANE-WIRING.md) | 对话 dsh 车道没接上：主进程未把 `sessions` 注入 `agent:chat` | Claude（账号 A） | Sonnet 5.5 | 已完成（真机由 DSH 补验） | Claude（账号 A） | 2026-10-28 |
 | [TASK-CHAT-FIRST-SAVE](./TASK-CHAT-FIRST-SAVE.md) | 全新用户首启不写盘：hydrate 后强制落盘一次 | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
