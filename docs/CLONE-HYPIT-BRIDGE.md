@@ -135,3 +135,49 @@ export const PRODUCT_SHOT = {
 | **T3 审阅最小版** | 逐帧步进 + 时间点评论（`Task.comments`）+ 交付可见 | Sonnet | 无 |
 
 三张互不重叠（`plugins/clone` / `plugins/render-kit` / `packages/office`+`renderer`），可并行。
+
+## 8. SVML 速查（2026-10-28 实跑踩坑，给写 .svml 的 agent 用）
+
+本机用 hypit 0.3.1 手写了一条 15 秒中文片（1080×1920，450 帧，零 provider），
+以下是**实测有效**的写法与五个坑：
+
+```svml
+<import as="time"  from="@hypit/timeline-author@1"/>
+<import as="space" from="@hypit/spatial@1"/>
+<import as="typo"  from="@hypit/text-fine@1"/>
+<import as="copy"  from="@hypit/text@1"/>
+<import as="film"  from="@hypit/film@1"/>
+<import as="html"  from="@hypit/html-video@1"/>
+<import as="look"  source="./look.svs"/>
+
+<!-- ① 时间窗：during 必须吃 Window（from/until），Instant 不行 -->
+<time:Window id="beat-hook" timeline={t.timeline} from="0.2s" until="4.8s"/>
+
+<!-- ② 版式：Flow 的 within 必须是 space:Frame（canvas.bounds 只能给父级） -->
+<space:Canvas id="canvas" width="1080" height="1920"/>
+<space:Frame id="safe" within={canvas.bounds} left="8%" top="8%" right="92%" bottom="92%"/>
+<space:Frame id="hook" within={safe} left="0%" top="24%" right="100%" bottom="54%"/>
+
+<!-- ③ 样式：font 只能挂在 typo:Style 上，Flow/Point 不接受 font 属性 -->
+<typo:Style id="hook-style" recipe={look.caption.hook} font={face-cn}/>
+
+<!-- ④ 动效：ItemKeyframe 用「帧」，Sequence 内的 Keyframe 用 0..1 进度 -->
+<typo:Motion id="rise-in">
+  <typo:ItemKeyframe at="0"  y="40" opacity="0"/>
+  <typo:ItemKeyframe at="14" y="0"  opacity="1" easing="ease-out"/>
+</typo:Motion>
+
+<typo:Flow id="hook-text" timeline={t.timeline} content={hook-copy} within={hook}
+  style={hook-style} motion={rise-in} z="40" align="center" block-align="center" during={beat-hook}/>
+```
+
+**五个坑（都踩过）**：
+
+1. **id 全局唯一** —— `space:Frame id="hook"` 与 `typo:Flow id="hook"` 冲突报 `MARKUP_COMPONENT_DUPLICATE`；命名用 `hook` / `hook-text`。
+2. **easing 白名单只有四个** —— `linear` / `ease-in` / `ease-out` / `ease-in-out`。写 `out-quint`、`settle`、`out-cubic` 会报 `animation keyframe N has an invalid easing`。
+3. **recipe 选择器必须是允许的根前缀** —— `text.*` 与 `typography.*` 都报 `SVS_RULE: Expected a dotted recipe path`；用 `caption.*` / `film.main` 可以。安全做法：照抄示例里的 `caption.*`。
+4. **`typo:Style` 的 recipe 必须真的存在** —— 少了对应规则会报 `typo:Style.recipe cannot resolve the required type`（不是「找不到」，容易误判）。
+5. **Sequence 要精确的单元数** —— `unit` + `start-index` + `end-index`（不含）+ `duration-frames` + `stagger-frames`；中文字数不确定时先别用 Sequence，用整段 `ItemKeyframe` 更稳。
+
+**这条样片的产物**：`zh-motion.mp4`（15s / 1080×1920 / 450 帧），三段动效分别是
+整段上浮淡入（`y` + `opacity`）、左侧擦除揭开（`clip-left`）、缩放落定（`scale` + `blur`）。
