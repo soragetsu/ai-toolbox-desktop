@@ -1,4 +1,4 @@
-import { definePlugin, defineTool, quoteCalls } from '@toolbox/plugin-sdk'
+import { definePlugin, defineTool, quoteCalls, type ToolPlugin } from '@toolbox/plugin-sdk'
 import { expectedCalls, expectedImages, readClone, visionRoute, type ReadInput, type ReadResult } from './read'
 import { runTemplate, type TemplateInput, type TemplateResult } from './template-tool'
 import { FORMAT_IDS } from './formats'
@@ -6,6 +6,8 @@ import { scriptEstimate, writeScript, type ScriptInput, type ScriptResult } from
 import { synthesizeVoice, voiceEstimate, type VoiceInput, type VoiceResult } from './voice'
 import { assetsEstimate, generateAssets, type AssetsInput, type AssetsResult } from './assets'
 import { buildClone, buildEstimate, type BuildInput, type BuildResult } from './build'
+import { detectHypit } from './hypit/run'
+import { runBuildViaHypit, type HypitToolInput, type HypitToolResult } from './hypit/tool'
 
 export * from './formats'
 export * from './schema'
@@ -23,9 +25,14 @@ export * from './voice'
 export * from './assets'
 export * from './build'
 export * from './guard'
+export * from './hypit/svml'
+export * from './hypit/run'
+export * from './hypit/tool'
 
 /** 插件 setup 时记住的设置（requiresApproval / estimate 拿不到 ctx，用它判断读图走云端还是自用 Key） */
 let settingsRef: Record<string, any> = {}
+/** hypit 探测结果：只有探测到才注册 clone.buildViaHypit（未安装时不出现，避免模型乱调） */
+let hypitReady = false
 
 const depthOf = (i: Partial<ReadInput> | undefined) => (i?.depth === 'quick' ? 'quick' : 'full')
 
@@ -43,8 +50,34 @@ export default definePlugin({
   version: '0.1.0',
   setup(ctx) {
     settingsRef = ctx.settings ?? {}
+    // 不阻塞启动：探测完成后 tools getter 即时生效
+    void detectHypit().then((found) => { hypitReady = Boolean(found) }, () => { hypitReady = false })
   },
-  tools: [
+  get tools() {
+    return hypitReady ? [...baseTools, buildViaHypitTool] : baseTools
+  },
+})
+
+const buildViaHypitTool = defineTool<HypitToolInput, HypitToolResult>({
+  name: 'clone.buildViaHypit',
+  description: '复刻出片（hypit 路线）：把 template.json 的字幕 / 大字 / 贴纸事件（含 motion：reveal 揭开、emphasis 变色、stagger 逐字）生成 hypit 项目（film.svml / look.svs），用本机已安装的第三方开源组件 Hypit 本地渲染（无 provider、不花钱）：check → plan → build → get，日志在 <工作区>/hypit/build.log。v1 只导出 caption / headline / sticker，graphic / broll / person 等进 warnings。失败或未安装返回 ok:false，请回退 clone.build（render-kit）',
+  parameters: {
+    type: 'object',
+    properties: {
+      taskId: { type: 'string', description: 'clone.template 用的 taskId：读该任务目录的 template.json' },
+      dir: { type: 'string', description: '或任务目录的本机路径' },
+      template: { type: 'object', description: 'template.json 路径或对象（优先于 taskId）' },
+      timeline: { type: 'object', description: '可选 clone.voice 的 target-timeline.json（路径或对象）：用真实配音帧；不给按槽位估时' },
+      script: { type: 'object', description: '可选 clone.script 的 script.json（路径或对象）：字幕用新文案；不给用参考片原文' },
+      width: { type: 'number' }, height: { type: 'number' },
+      workDir: { type: 'string', description: '写 hypit 项目的目录（默认任务工作区）' },
+    },
+  },
+  requiresApproval: false,
+  run: (i, ctx) => runBuildViaHypit(i, ctx),
+})
+
+const baseTools: ToolPlugin['tools'] = [
     defineTool<ReadInput, ReadResult>({
       name: 'clone.read',
       description:
@@ -159,5 +192,4 @@ export default definePlugin({
       estimate: buildEstimate,
       run: (i, ctx) => buildClone(i, ctx),
     }),
-  ],
-})
+]
