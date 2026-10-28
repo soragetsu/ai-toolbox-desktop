@@ -127,6 +127,8 @@ function Shell() {
                     <ExpertHall experts={experts} employees={employees} reload={reload} host={experts.find((e) => e.id === host)}
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
                       draft={draft ?? undefined} onDraftConsumed={() => setDraft(null)} links={{ conversation: active, append, linkTask, adoptTask }} />
+                  ) : page === 'office' ? (
+                    <OfficePage chats={recentChats} openChat={openChat} />
                   ) : Page && <Page />}
                 </PresenceContext.Provider>
               </motion.div>

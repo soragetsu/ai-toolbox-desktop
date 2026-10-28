@@ -302,7 +302,8 @@ export function OutputPreview({ out, state, employees }: { out: OutputRef; state
   const [viewer, setViewer] = useState(false)
   const kind = outputPreviewKind(out)
   const media = kind === 'image' || kind === 'video'
-  const open = () => (kind === 'other' ? openInFolder(out) : setViewer(true))
+  // other 也开窗（窗内说明 + 两个按钮），不再直接跳资源管理器
+  const open = () => setViewer(true)
   return (
     <div className="space-y-2.5">
       <button type="button" onClick={open} title="点击预览" data-testid="wall-output-open"
@@ -316,7 +317,7 @@ export function OutputPreview({ out, state, employees }: { out: OutputRef; state
       </button>
       {out.preview && <p className="whitespace-pre-wrap rounded-[10px] bg-[#F5F6F8] px-3 py-2 text-[12px]">{out.preview}</p>}
       <div className="flex flex-wrap items-center gap-1.5">
-        <Btn kind="go" onClick={open} data-testid="wall-output-preview">{media ? '播放 / 查看' : kind === 'other' ? '在文件夹中显示' : '预览内容'}</Btn>
+        <Btn kind="go" onClick={open} data-testid="wall-output-preview">{media ? '播放 / 查看' : kind === 'other' ? '查看详情' : '预览内容'}</Btn>
         {out.ref && !media && <Btn onClick={() => openWithSystem(out)}>用默认应用打开</Btn>}
         {out.ref && <Btn onClick={() => openInFolder(out)}>在文件夹中显示</Btn>}
       </div>

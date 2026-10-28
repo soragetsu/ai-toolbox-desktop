@@ -10,6 +10,7 @@ import { ArrowLeft, ChevronsLeft, ChevronsRight, Pencil, Plus, Trash2 } from 'lu
 import { isCustomEmployee, pendingApprovals, type Employee, type OfficeState, type Task } from '@toolbox/office'
 import { InboxList, StatsCard, Btn, Tag, credits, stepTone } from './overlays'
 import { ShellPromptCard } from '../../assistant/ShellPromptCard'
+import { NO_CHAT_HINT } from '../../../lib/office-focus'
 import { STEP_TXT, TASK_TXT, TONE, spendTxt, type Tone } from './format'
 
 export type RailTab = 'overview' | 'team'
@@ -39,6 +40,9 @@ export interface RailActions {
   cancelTask(id: string): void
   resumeTask(id: string): void
   dispatch(): void
+  /** 创建该任务的会话 id；没有 = 办公室直接下达的 */
+  chatFor(taskId: string): string | undefined
+  openChat(chatId: string): void
   editEmployee(draft: Partial<Employee>): void
 }
 
@@ -144,6 +148,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
   const name = (id: string) => employees.find((e) => e.id === id)?.name ?? id
   const quoteTotal = task.quote?.totalCredits ?? 0
   const live = task.status === 'running' || task.status === 'waiting_approval'
+  const chatId = act.chatFor(task.id)
   return (
     <div className="space-y-4" data-testid="rail-focus" data-task={task.id}>
       <div>
@@ -203,6 +208,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
         {expired && !!outs.length && <p className="mt-2 text-[12px] text-[var(--ink-4)]">部分产出记录已过期，旧版本未保存完整产出信息。</p>}
       </Section>
       <div className="flex flex-wrap gap-1.5">
+        <Btn disabled={!chatId} title={chatId ? '回到创建这条任务的对话' : NO_CHAT_HINT} onClick={() => chatId && act.openChat(chatId)} data-testid="rail-back-to-chat">回到对话</Btn>
         {state.briefs[task.id] && <Btn onClick={() => act.openBrief(task.id)}>看简报</Btn>}
         {task.status === 'failed' && <Btn kind="warn" onClick={() => act.resumeTask(task.id)}>从失败步骤继续</Btn>}
         {live && <Btn kind="bad" onClick={() => act.cancelTask(task.id)}>取消任务</Btn>}

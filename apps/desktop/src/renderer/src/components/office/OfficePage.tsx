@@ -17,6 +17,8 @@ import { BuddySheet } from './studio/BuddySheet'
 import { TASK_TXT, currentStep } from './shared/format'
 import { legacyOfficeTaskId } from '../../lib/office-navigation'
 import { routeQuery, subscribeRouteQuery } from '../../lib/route-query'
+import { OUTPUT_EXPIRED_HINT } from '../../lib/output-preview'
+import { chatForTask, resolveTaskFocus } from '../../lib/office-focus'
 
 type Open =
   | { kind: 'approval'; id: string }
@@ -30,14 +32,17 @@ type Open =
 const RAIL_BREAK = 1200
 const wide = () => innerWidth >= RAIL_BREAK
 
-export function OfficePage() {
+/** chats / openChat 由 App 传入：任务卡「回到对话」据此查会话并跳 #/chat（不传则该按钮置灰） */
+export interface OfficePageProps { chats?: { id: string; taskId?: string }[]; openChat?(id: string): void }
+
+export function OfficePage({ chats, openChat }: OfficePageProps = {}) {
   const [query, setQuery] = useState(() => routeQuery(location))
   useEffect(() => subscribeRouteQuery(window, () => setQuery(routeQuery(location))), [])
   if (query.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
-  return <Office q={query} />
+  return <Office q={query} chats={chats} openChat={openChat} />
 }
 
-function Office({ q }: { q: URLSearchParams }) {
+function Office({ q, chats, openChat }: { q: URLSearchParams } & OfficePageProps) {
   const { store, state, demo } = useOffice()
   const scene = useRef<SceneHandle>(null)
   const sysReduced = usePrefersReduced()
@@ -75,14 +80,17 @@ function Office({ q }: { q: URLSearchParams }) {
   }, [state, open])
   // 截图 / 调试：?open=board|chalk|inbox|dispatch|ops:<id>|approval（第一个待批）；chalk / inbox 映射到栏内
   const auto = useRef(q.get('open'))
-  const autoTask = useRef(q.get('task'))
+  // task= 每个 query 对象只消费一次：query 每变一次（含连点同一任务）都是新对象，会重新聚焦；
+  // 任务还没同步进 state 时不记，等 state 变化再试
+  const taskDone = useRef<URLSearchParams | null>(null)
   useEffect(() => {
     auto.current = q.get('open')
-    autoTask.current = q.get('task')
   }, [q])
   useEffect(() => {
-    const t = autoTask.current
-    if (t) { const id = t === 'active' ? state.activeTaskId : t; if (id && state.tasks[id]) { setFocus(id); setTab('overview'); autoTask.current = null } }
+    if (taskDone.current !== q) {
+      const hit = resolveTaskFocus(q.get('task'), state.activeTaskId, state.tasks)
+      if (hit) { taskDone.current = q; setFocus(hit.id); setTab('overview'); if (!wide()) setRailOpen(true) }
+    }
     const o = auto.current
     if (!o) return
     const legacyTask = legacyOfficeTaskId(o, state.tasks)
@@ -209,7 +217,9 @@ function Office({ q }: { q: URLSearchParams }) {
       overlay = box('下达任务', <DispatchCard busy={task && ['draft', 'quoted', 'running', 'waiting_approval'].includes(task.status) ? task : null} onSubmit={(goal) => { src.createTask({ goal }).catch(err); setOpen(null); scene.current?.home() }} />, 360, undefined, '写一句你想要的结果，交给管家')
     } else if (open.kind === 'output') {
       const o = state.outputs.find((x) => x.id === open.id)
-      if (o) overlay = box(o.name, <OutputPreview out={o} state={state} employees={employees} />, 320, 'done', '成果墙')
+      overlay = o
+        ? box(o.name, <OutputPreview out={o} state={state} employees={employees} />, 320, 'done', '成果墙')
+        : box('产出记录已过期', <p className="text-[12.5px] leading-relaxed text-[var(--ink-2)]" data-testid="output-expired">{OUTPUT_EXPIRED_HINT}</p>, 320, 'idle', '成果墙')
     } else if (open.kind === 'brief') {
       const b = state.briefs[open.id]
       overlay = box(`简报 · ${b?.title ?? ''}`, <BriefCard state={state} taskId={open.id} employees={employees} />, 380, 'done', '经理放在老板桌上的')
@@ -228,7 +238,9 @@ function Office({ q }: { q: URLSearchParams }) {
   const act: RailActions = {
     openApproval: (id) => { const a = pendingApprovals(store.get()).find((x) => x.id === id); if (!a) return; setFocus(a.taskId); flyTo(a.employeeId); setOpen({ kind: 'approval', id }) },
     openBrief: (id) => { setOpen({ kind: 'brief', id }) },
-    openOutput: (id) => { const s = store.get(); const n = s.outputs.findIndex((o) => o.id === id); if (n >= 0) setOpen({ kind: 'output', id, slot: n + 1 }) },
+    openOutput: (id) => { const s = store.get(); const n = s.outputs.findIndex((o) => o.id === id); if (n >= 0) setOpen({ kind: 'output', id, slot: n + 1 }); else setToast(OUTPUT_EXPIRED_HINT) },
+    chatFor: (taskId) => chatForTask(chats, taskId)?.id,
+    openChat: (id) => openChat?.(id),
     flyTo,
     openOps: (id) => setOpen({ kind: 'ops', id }),
     cancelTask: (id) => { src.cancelTask(id).catch(err) },

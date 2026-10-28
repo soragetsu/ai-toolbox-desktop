@@ -3,32 +3,19 @@ import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { FolderOpen, ExternalLink, X, TriangleAlert, FileText } from 'lucide-react'
 import type { OutputRef } from '@toolbox/office'
-import { AssetPreview } from './AssetPreview'
 import { EASE } from '../lib/motion'
+import { MEDIA_FAIL_HINT, OTHER_HINT, extOf, outputPreviewKind, type OutputPreviewKind } from '../lib/output-preview'
 
 /**
  * 产出预览（对话任务卡 / 执行栏 / 办公室成果墙共用）：
  * - .json：内置只读预览，格式化缩进 + 滚动时按需多渲（长文件不卡）
  * - .md / 文本：内置只读预览（标题 / 段落 / 列表 / 表格，手写解析，不引第三方库），仍可「用默认应用打开」
- * - 图片 / 视频：复用 AssetPreview（视频即播放器）
- * - 其它文件：由调用方直接「在文件夹中显示」
+ * - 图片 / 视频：窗内 <img>/<video>，加载失败给可见提示（kind=file 但后缀是图片 / 视频的同样按图片 / 视频）
+ * - 其它文件：开窗说明暂不支持窗内预览，并给「用默认应用打开 / 在文件夹中显示」
  * 按钮一律走现有的 files:openPath / files:showInFolder / files:readText。
  */
 
-export type OutputPreviewKind = 'json' | 'markdown' | 'text' | 'image' | 'video' | 'other'
-
-export const extOf = (p?: string) => (p ? (/\.([a-z0-9]+)(?:[?#].*)?$/i.exec(p)?.[1] ?? '').toLowerCase() : '')
-
-export function outputPreviewKind(o: OutputRef): OutputPreviewKind {
-  if (o.kind === 'image') return 'image'
-  if (o.kind === 'video') return 'video'
-  const ext = extOf(o.ref)
-  if (ext === 'json' || ext === 'jsonl') return 'json'
-  if (ext === 'md' || ext === 'markdown') return 'markdown'
-  if (/^(txt|csv|tsv|log|ya?ml|srt|ass|vtt)$/.test(ext)) return 'text'
-  if (!o.ref) return 'text'
-  return 'other'
-}
+export { extOf, outputPreviewKind, type OutputPreviewKind }
 
 /** 拆片报告：优先「…报告.md」，其次任意 Markdown 产出 */
 export function findReportOutput(outputs: OutputRef[]): OutputRef | undefined {
@@ -97,7 +84,7 @@ export function OutputViewer({ output, onClose }: { output: OutputRef | null; on
 
   if (!output) return null
   if ((kind === 'image' || kind === 'video') && output.ref) {
-    return <AssetPreview items={[{ path: output.ref, kind, name: output.name }]} index={0} onClose={onClose} onIndex={() => {}} srcOf={outputSrc} />
+    return <MediaViewer output={output} kind={kind} onClose={onClose} />
   }
 
   const lines = pretty?.split('\n') ?? []
@@ -126,7 +113,9 @@ export function OutputViewer({ output, onClose }: { output: OutputRef | null; on
           <button onClick={onClose} aria-label="关闭" className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] text-[var(--ink-3)] transition hover:bg-[var(--bg-hover)] hover:text-ink"><X size={16} /></button>
         </div>
         <div ref={body} onScroll={onScroll} className="min-h-0 flex-1 overflow-auto px-5 py-4" data-testid="output-viewer-body">
-          {error
+          {kind === 'other' && !error
+            ? <div className="flex items-start gap-2 rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-2)]" data-testid="output-unsupported"><TriangleAlert size={15} className="mt-px shrink-0 text-[var(--dot-wait)]" /><span>{OTHER_HINT}</span></div>
+            : error
             ? <div className="flex items-start gap-2 rounded-[var(--r-md)] bg-[var(--bg-sunken)] p-3 text-[12.5px] leading-relaxed text-[var(--ink-2)]"><TriangleAlert size={15} className="mt-px shrink-0 text-[var(--dot-wait)]" /><span>读不出这个文件：{error}<br />可以点下面的「用默认应用打开」，或「在文件夹中显示」。</span></div>
             : text == null
               ? <div className="py-10 text-center text-[12.5px] text-[var(--ink-3)]">读取中…</div>
@@ -143,6 +132,35 @@ export function OutputViewer({ output, onClose }: { output: OutputRef | null; on
           {!output.ref && <span className="text-[12px] text-[var(--ink-3)]">这条产出没有保存成本机文件（只有文字摘要）。</span>}
         </div>
       </motion.div>
+    </motion.div>,
+    document.body,
+  )
+}
+
+/** 图片 / 视频窗内预览：加载失败给可见提示（不再空白） */
+function MediaViewer({ output, kind, onClose }: { output: OutputRef; kind: 'image' | 'video'; onClose(): void }) {
+  const [failed, setFailed] = useState(false)
+  const ref = output.ref!
+  useEffect(() => setFailed(false), [ref])
+  const src = outputSrc(ref)
+  return createPortal(
+    <motion.div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6 backdrop-blur-xl" data-testid="output-viewer" data-kind={kind}
+      initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.16, ease: EASE }} onClick={onClose}>
+      <div className="flex max-h-full w-[min(900px,calc(100vw-72px))] flex-col gap-3" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-2 text-[13px] text-white">
+          <span className="min-w-0 flex-1 truncate" title={output.name}>{output.name}</span>
+          <button onClick={onClose} aria-label="关闭" className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"><X size={16} /></button>
+        </div>
+        {failed
+          ? <div className="flex items-start gap-2 rounded-[var(--r-md)] bg-[var(--bg-card)] p-4 text-[12.5px] leading-relaxed text-[var(--ink-2)]" data-testid="output-media-error"><TriangleAlert size={15} className="mt-px shrink-0 text-[var(--dot-wait)]" /><span>{MEDIA_FAIL_HINT}<br /><span className="break-all text-[var(--ink-3)]">{ref}</span></span></div>
+          : kind === 'video'
+            ? <video key={src} src={src} controls autoPlay onError={() => setFailed(true)} className="max-h-[calc(100vh-200px)] w-full rounded-[18px] bg-black" />
+            : <img key={src} src={src} alt={output.name} onError={() => setFailed(true)} className="max-h-[calc(100vh-200px)] w-full rounded-[18px] object-contain" />}
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => openWithSystem(output)} className="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[var(--ink)] px-3 text-[12px] font-medium text-[var(--bg-app)] hover:opacity-90" data-testid="output-open-system"><ExternalLink size={13} />用默认应用打开</button>
+          <button onClick={() => openInFolder(output)} className="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[var(--bg-card)] px-3 text-[12px] font-medium text-ink hover:bg-[var(--bg-hover)]" data-testid="output-reveal"><FolderOpen size={13} />在文件夹中显示</button>
+        </div>
+      </div>
     </motion.div>,
     document.body,
   )
