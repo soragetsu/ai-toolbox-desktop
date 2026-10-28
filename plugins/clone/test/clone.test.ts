@@ -326,3 +326,59 @@ test('readBudget：预算随图量与重试增长并封顶', () => {
   assert.ok(readBudget({ images: 2, attempt: 1 }) > readBudget({ images: 2 }))
   assert.equal(readBudget({ images: 999, attempt: 3 }), READ_MAX_TOKENS)
 })
+
+test('readBudget：800 字转写明显增加预算，超长输入仍不超过 16384', () => {
+  const base = readBudget()
+  assert.ok(readBudget({ textChars: 800 }) >= base + 400)
+  assert.ok(readBudget({ textChars: 800 }) <= READ_MAX_TOKENS)
+  assert.equal(readBudget({ textChars: 100000 }), READ_MAX_TOKENS)
+})
+
+test('clone.read：R2 连续撞长度上限可放大两轮，三次预算都落盘', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-r2-length-retry-'))
+  const task = await makeTask(root)
+  const f = fakeLlm()
+  const requests: LlmCallRequest[] = []
+  let failures = 0
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    requests.push(req)
+    if (roundOf(textOf(req)) === 'r2' && failures < 2) {
+      failures++
+      throw new Error('正文 0 字，finish_reason=length')
+    }
+    return f.llm(feature, req)
+  }
+  await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, llm))
+  const r2 = requests.filter((req) => roundOf(textOf(req)) === 'r2')
+  const first = r2.slice(0, 3)
+  assert.equal(first.length, 3)
+  assert.ok(first[1].maxTokens! > first[0].maxTokens!, `${first[0].maxTokens} → ${first[1].maxTokens}`)
+  assert.ok(first[2].maxTokens! > first[1].maxTokens!, `${first[1].maxTokens} → ${first[2].maxTokens}`)
+  const d = JSON.parse(readFileSync(join(task.dataDir, 'assets', task.taskId, 'read-rounds', 'R2-t1.json'), 'utf8'))
+  assert.equal(d.ok, true)
+  assert.deepEqual(d.attempts.map((a: any) => a.maxTokens), first.map((req) => req.maxTokens))
+})
+
+test('clone.read：R2 第三次仍撞长度上限，失败文案带最近 maxTokens', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-r2-length-fail-'))
+  const task = await makeTask(root)
+  const requests: LlmCallRequest[] = []
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    requests.push(req)
+    if (roundOf(textOf(req)) === 'r2') throw new Error('正文 0 字，finish_reason=length')
+    return fakeLlm().llm(feature, req)
+  }
+  await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, llm))
+  const d = JSON.parse(readFileSync(join(task.dataDir, 'assets', task.taskId, 'read-rounds', 'R2-t1.json'), 'utf8'))
+  assert.equal(d.ok, false)
+  assert.equal(d.attempts.length, 3)
+  assert.match(d.error, new RegExp(`最近一次 maxTokens=${d.attempts[2].maxTokens}`))
+  assert.equal(d.attempts[2].maxTokens, requests.filter((req) => roundOf(textOf(req)) === 'r2')[2].maxTokens)
+})
+
+test('readBudget：短转写只增加少量余量，贴近基础预算', () => {
+  const base = readBudget()
+  const short = readBudget({ textChars: 20 })
+  assert.ok(short >= base)
+  assert.ok(short - base <= 50, `${base} → ${short}`)
+})

@@ -30,10 +30,12 @@ export const MAX_WORDS_IN_PROMPT = 1500
 export const READ_MIN_TOKENS = 4096
 export const READ_MAX_TOKENS = 16384
 
-/** 读图一轮的输出预算：固定思考余量随长度重试翻倍，每图另留 120 token，最多到 READ_MAX_TOKENS */
-export function readBudget(o: { images?: number; attempt?: number } = {}): number {
+/** 读图一轮的输出预算：每 2 个输入字符经验性预留 1 token；长度重试时基础与文本余量一起翻倍，每图另留 120 token，封顶 16k */
+export function readBudget(o: { images?: number; attempt?: number; textChars?: number } = {}): number {
   const images = Math.max(0, Math.floor(Number(o.images) || 0))
-  const headroom = READ_MIN_TOKENS * (Number(o.attempt) >= 1 ? 2 : 1)
+  const attempt = Math.max(0, Math.floor(Number(o.attempt) || 0))
+  const textChars = Math.max(0, Math.floor(Number(o.textChars) || 0))
+  const headroom = (READ_MIN_TOKENS + Math.ceil(textChars / 2)) * 2 ** attempt
   return Math.min(READ_MAX_TOKENS, headroom + images * 120)
 }
 
@@ -165,9 +167,12 @@ class Reader {
     return { content: String(r?.choices?.[0]?.message?.content ?? ''), provider: '官方云端', model: 'deepseek-flash' }
   }
 
-  /** 一轮结构化问答：长度或格式失败自动重试一次；配额用尽向上抛，其他失败返回 ok: false */
+  /** 一轮结构化问答：普通格式失败重试一次；R2 长度失败最多放大两轮；配额用尽向上抛 */
   async ask<T>(round: string, user: LlmContentPart[], schema: Schema, tag: string, check?: (v: any) => string[]): Promise<Ask<T>> {
     const nImg = user.filter((p) => p.type === 'image').length
+    const isR2 = tag.startsWith('R2-')
+    const maxAttempts = isR2 ? 3 : 2
+    const textChars = isR2 ? user.reduce((n, p) => n + (p.type === 'text' ? p.text.length : 0), 0) : 0
     const pagesUsed = user.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^拼图页 ([\w.-]+)/gm)].map((m) => m[1]) : []))
     const trace: { attempt: number; maxTokens: number; raw?: string; errors?: string[]; callError?: string }[] = []
     const fin = async (res: Ask<T>): Promise<Ask<T>> => {
@@ -175,17 +180,17 @@ class Reader {
       return res
     }
     const messages: LlmCallRequest['messages'] = [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: user }]
-    let budget = readBudget({ images: nImg })
+    let budget = readBudget({ images: nImg, textChars })
     let lastErr = ''
     this.lastLengthRetryBudget = 0
-    const growBudget = (raw?: string) => {
-      budget = readBudget({ images: nImg, attempt: 1 })
+    const growBudget = (attempt: number, raw?: string) => {
+      budget = readBudget({ images: nImg, attempt, textChars })
       this.lastLengthRetryBudget = budget
       if (raw !== undefined) messages.push({ role: 'assistant', content: raw })
       messages.push({ role: 'user', content: raw === undefined ? '上一次在正文前就撞到输出长度上限。这次不要写任何思考过程，直接输出完整的 JSON 本体。' : '上一次输出的 JSON 被截断。这次不要写任何思考过程，直接输出完整的 JSON 本体。' })
       this.warnings.push(`${round}轮撞长度上限，已放大输出预算到 ${budget}（maxTokens=${budget}）重试一次`)
     }
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       this.calls++
       this.images += nImg
       let text: string
@@ -200,11 +205,11 @@ class Reader {
         const msg = String(e?.message ?? e)
         trace[trace.length - 1].callError = msg.slice(0, 500)
         if (isLengthLimitError(msg)) {
-          if (attempt === 0) {
-            growBudget()
+          if (attempt < maxAttempts - 1) {
+            growBudget(attempt + 1)
             continue
           }
-          return fin({ ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` })
+          return fin({ ok: false, error: `${round}调用失败${isR2 ? `（最近一次 maxTokens=${budget}）` : ''}：${msg.slice(0, 200)}` })
         }
         if (/\b429\b|rate.?limit|配额|额度/.test(msg)) { await fin({ ok: false, error: msg.slice(0, 200) }); throw new Error(msg) } // 服务端节流：不重试，直接上抛
         return fin({ ok: false, error: `${round}调用失败：${msg.slice(0, 200)}` })
@@ -218,18 +223,19 @@ class Reader {
       } catch (e: any) {
         const msg = String(e?.message ?? e)
         errors = [msg]
-        if (attempt === 0 && /Expected ',' or ']'|Unterminated string|Unexpected end of JSON input/i.test(msg)) {
+        if (attempt < maxAttempts - 1 && /Expected ',' or ']'|Unterminated string|Unexpected end of JSON input/i.test(msg)) {
           trace[trace.length - 1].errors = errors
-          growBudget(String(text).slice(0, 8000))
+          growBudget(attempt + 1, String(text).slice(0, 8000))
           continue
         }
       }
       trace[trace.length - 1].errors = errors.slice(0, 10)
       if (!errors.length) return fin({ ok: true, value })
       lastErr = errors.slice(0, 3).join('；')
+      if (attempt >= 1) break
       messages.push({ role: 'assistant', content: String(text).slice(0, 8000) }, { role: 'user', content: retryPrompt(errors) })
     }
-    return fin({ ok: false, error: `${round}输出两次都不符合格式：${lastErr}` })
+    return fin({ ok: false, error: `${round}输出${trace.length === 2 ? '两' : trace.length}次都不符合格式：${lastErr}` })
   }
 
   /** 最佳努力落盘到 <任务目录>/read-rounds/<name>.json；写失败不影响读片 */
