@@ -107,6 +107,23 @@ export function toHistory(items: Item[]): HistoryMsg[] {
   return placeholder ? [{ role: 'user', content: placeholder }, ...out] : out
 }
 
+/** 落盘用的防抖保存：连续调用只写最后一次；保存失败（同步抛错或 reject）只警告，不影响界面 */
+export function createDebouncedSaver<T>(save: (snapshot: T) => Promise<void> | void, delay = 400, warn: (...a: unknown[]) => void = console.warn) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const cancel = () => clearTimeout(timer)
+  const schedule = (snapshot: T) => {
+    cancel()
+    timer = setTimeout(() => {
+      try {
+        Promise.resolve(save(snapshot)).catch((e) => warn('[chat] 保存对话失败：', e))
+      } catch (e) {
+        warn('[chat] 保存对话失败：', e)
+      }
+    }, delay)
+  }
+  return { schedule, cancel }
+}
+
 /** 一段对话：群聊 + 各私聊；taskId 是明确「交给办公室」后关联的办公室任务（threadId ↔ officeTaskId）。 */
 export interface Conversation {
   id: string
@@ -173,11 +190,12 @@ export function useThreads(host: string, people: { employees?: Employee[]; exper
   }, [])
 
   /** 落盘：启动时从 <userData>/chat/threads.json 恢复，之后变更 debounce 写回（见 main/chat-store.ts） */
-  const hydrated = useRef(false)
+  /** hydrate 完成才开始写；完成本身也触发一次保存，保证全新配置下首启就有 threads.json */
+  const [hydrated, setHydrated] = useState(false)
   useEffect(() => {
     let alive = true
     const store = window.toolbox?.chat
-    if (!store) { hydrated.current = true; return }
+    if (!store) { setHydrated(true); return }
     store.load().then((snap) => {
       if (!alive) return
       const saved = (snap?.conversations ?? []).map(restoreConversation).filter((c): c is Conversation => !!c)
@@ -189,19 +207,17 @@ export function useThreads(host: string, people: { employees?: Employee[]; exper
         commit(() => merged)
         if (!cur.length || !cur.some((c) => c.id === activeRef.current)) { activeRef.current = wanted; setActive(wanted) }
       }
-    }).catch((e) => console.warn('[chat] 恢复对话失败：', e)).finally(() => { hydrated.current = true })
+    }).catch((e) => console.warn('[chat] 恢复对话失败：', e)).finally(() => { if (alive) setHydrated(true) })
     return () => { alive = false }
   }, [commit])
   useEffect(() => {
-    if (!hydrated.current) return
+    if (!hydrated) return
     const store = window.toolbox?.chat
     if (!store) return
-    const t = setTimeout(() => {
-      const conversations = convs.filter((c) => !isBlank(c))
-      store.save({ active, conversations }).catch((e) => console.warn('[chat] 保存对话失败：', e))
-    }, 400)
-    return () => clearTimeout(t)
-  }, [convs, active])
+    const saver = createDebouncedSaver(store.save)
+    saver.schedule({ active, conversations: convs.filter((c) => !isBlank(c)) })
+    return saver.cancel
+  }, [convs, active, hydrated])
 
   /** 关联办公室任务：一个任务只挂在一段对话上（宿主复用任务 id 时，旧对话解除关联） */
   const linkTask = useCallback((cid: string, taskId: string) => {

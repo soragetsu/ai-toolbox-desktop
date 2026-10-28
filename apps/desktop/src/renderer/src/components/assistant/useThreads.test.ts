@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { HISTORY_MAX_CHARS, HISTORY_MAX_MESSAGES, restoreConversation, toHistory, withFileContext } from './useThreads'
+import { createDebouncedSaver, HISTORY_MAX_CHARS, HISTORY_MAX_MESSAGES, restoreConversation, toHistory, withFileContext } from './useThreads'
 import type { Item } from './types'
 
 const user = (id: number, text: string, extra: Partial<Extract<Item, { kind: 'user' }>> = {}): Item => ({ kind: 'user', id: `u${id}`, text, mentions: [], ...extra })
@@ -50,4 +50,37 @@ test('restoreConversation：丢弃坏结构，流式中断的消息收尾', () =
   const it = c.threads.group[0] as Extract<Item, { kind: 'expert' }>
   assert.equal(it.done, true)
   assert.equal((it.parts[0] as any).status, 'error')
+})
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+test('hydrate 后无任何变更：保存一次，conversations 为 []', async () => {
+  const saved: unknown[] = []
+  // 全新配置：只有一条空白对话，过滤后为空；hydrate 完成时 effect 以此调用 schedule
+  createDebouncedSaver((s) => void saved.push(s), 10).schedule({ active: 'c-1', conversations: [] })
+  await wait(40)
+  assert.deepEqual(saved, [{ active: 'c-1', conversations: [] }])
+})
+
+test('连续两次变更合并成一次写，写的是最后一次', async () => {
+  const saved: unknown[] = []
+  const saver = createDebouncedSaver((s) => void saved.push(s), 20)
+  saver.schedule({ n: 1 })
+  saver.schedule({ n: 2 })
+  await wait(60)
+  assert.deepEqual(saved, [{ n: 2 }])
+  saver.schedule({ n: 3 })
+  saver.cancel()
+  await wait(40)
+  assert.equal(saved.length, 1)
+})
+
+test('save 抛错 / reject：不崩，只 warn', async () => {
+  const warns: unknown[][] = []
+  const warn = (...a: unknown[]) => void warns.push(a)
+  createDebouncedSaver(() => { throw new Error('同步炸') }, 5, warn).schedule({})
+  createDebouncedSaver(async () => { throw new Error('磁盘只读') }, 5, warn).schedule({})
+  await wait(40)
+  assert.equal(warns.length, 2)
+  assert.match(String(warns[0][0]), /保存对话失败/)
 })
