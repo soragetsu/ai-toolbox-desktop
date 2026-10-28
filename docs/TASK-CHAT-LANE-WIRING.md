@@ -1,6 +1,21 @@
 # 任务书 · 对话 dsh 通道没接上：主进程没把 `sessions` 注入 `agent:chat`
 
-> 状态：**正在做** ｜ 派发：**子代理执行** ｜ 执行者：Claude（账号 A） ｜ 模型：**Sonnet 5.5** ｜ 接手人：Claude（账号 A） ｜ 开始：2026-10-28 19:20 ｜ 完成：—
+> 状态：**已完成** ｜ 派发：**子代理执行** ｜ 执行者：Claude（账号 A） ｜ 模型：**Sonnet 5.5** ｜ 接手人：Claude（账号 A） ｜ 开始：2026-10-28 19:20 ｜ 完成：2026-10-28 19:5x（代码 `eaae86d`；真机三条由 DSH 在本机补验）
+
+## 结论与真机证据
+
+`eaae86d` 只改 7 行：抽出 `chatSessions()`（`chatDsh && core.status.mode === 'native'` 才返回），`agent:chat` 用它注入 `sessions`，`agentStatus` 加 `chatEngine`。引擎实现一行未动。
+
+| # | 检查 | 结果 |
+| --- | --- | --- |
+| 1 | 发一句后出现 `chat-<对话 id>` 会话 | ✅ `dsh/sessions/…/chat-c-4f7e8n311bs`，与 `chat/threads.json` 的 `active` 一致 |
+| 2 | 再发一句仍是同一会话 | ✅ 仍只有 1 个 `chat-` 目录；`session.v4.jsonl` 51.7 KB → 60.6 KB（19:53:33） |
+| 3 | dsh 不可用时回退直连 | ✅ 临时把 `settings.json` 的 `advancedAgent` 置 false（dsh 进程 0）→ 正常对话（消息 3→7），且该会话文件**大小与时间戳完全不变**，证明没走 dsh；测完已恢复并重启 |
+
+办公室任务未受影响（`office-*` 目录时间戳全不变）。
+
+**回退测试的正确手段**：改 `settings.json` 的 `advancedAgent`，不要改名 `resources/bin/dsh` ——
+dev 模式实际跑的是 `node_modules/@deepseek-ai/dsh/lib/bin.js`（`dshRuntimeDirs()` 的 hoisted 逻辑）。
 
 ## 0. 一句话
 
