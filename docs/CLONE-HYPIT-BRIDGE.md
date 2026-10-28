@@ -1,3 +1,5 @@
+> **2026-10-28 决策（ADR-004）**：渲染归 hypit，我们自己的 `render-kit` 冻结；`.svml` 生成器**不生成 motion**（静态但清晰），
+> 动效由 hypit 组件自带。本文 §4 的六态运动语义保留为「我们引擎的既有能力」，不再是复刻链路的一环。
 # 复刻能力差距与改造方案（对照 hypit，2026-10-28）
 
 > 状态：设计稿 ｜ 依据：`docs/adr/ADR-003-hypit-integration.md` §7 实测、`docs/clone/SPEC-HYPIT-BEHAVIOR.md`、
