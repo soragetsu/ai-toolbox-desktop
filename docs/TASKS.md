@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-CHAT-LANE-WIRING](./TASK-CHAT-LANE-WIRING.md) | 对话 dsh 车道没接上：主进程未把 `sessions` 注入 `agent:chat` | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude（账号 A，2026-10-28 19:20 开始） | — |
+| [TASK-CHAT-LANE-WIRING](./TASK-CHAT-LANE-WIRING.md) | 对话 dsh 车道没接上：主进程未把 `sessions` 注入 `agent:chat` | Claude（账号 A） | Sonnet 5.5 | 已完成（真机由 DSH 补验） | Claude（账号 A） | 2026-10-28 |
 | [TASK-CHAT-FIRST-SAVE](./TASK-CHAT-FIRST-SAVE.md) | 全新用户首启不写盘：hydrate 后强制落盘一次 | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
 | [TASK-CHAT-DSH-ENGINE](./TASK-CHAT-DSH-ENGINE.md) | 架构：对话（专家团）改走 dsh 会话（ADR-002 + 生命周期 + 回退） | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B，2026-10-28 20:03 开始） | 2026-10-28 20:21（21241df） |
 | [TASK-CHAT-PERSIST](./TASK-CHAT-PERSIST.md) | 对话落盘到 `userData/chat`，发送时裁剪历史 | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
