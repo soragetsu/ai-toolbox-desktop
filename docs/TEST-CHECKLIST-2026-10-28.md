@@ -7,6 +7,10 @@
 
 ## A 组 · 纯点击（约 3 分钟）
 
+> **2026-10-28 20:2x 实测：A1 / A2 / A3 / A4 全过**（浮层+窗内播放可用、产出折叠正常、回到对话连点两次都聚焦、取消任务生效）。
+> 对应工单已从「未真机验证」改为「真机已验」：OUTPUT-PREVIEW、OFFICE-CLICKTHROUGH、EVENT-LOG-AND-CANCEL、BACKTOCCHAT。
+
+
 ### A1 产出浮层与播放（TASK-OUTPUT-PREVIEW / TASK-OUTPUT-ANCHOR）
 
 1. 侧栏「最近」→ 点 `task_mvrwgv37_1`（今天 17:16 那条复刻）

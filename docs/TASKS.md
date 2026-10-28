@@ -23,16 +23,16 @@
 | [TASK-MAIN-READ-FENCE-AUDIT](./TASK-MAIN-READ-FENCE-AUDIT.md) | 审计主进程所有读文件入口（含 toolbox-media 协议）补只读根围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（真机已验：越界读/打开被拒，正常路径可用） | Claude Sonnet 5.5（本会话，2026-10-28 16:12 开始） | `d68c06e` |
 | [TASK-BACKTOCCHAT](./TASK-BACKTOCCHAT.md) | 「回到对话」点了仍然没反应（已改一版，需现场定位断点） | DeepSeek（另一窗口） | deepseek-flash | 已完成 | DeepSeek（2026-10-28 16:08 开始） | d150000 |
 | [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 15:38 开始） | 2026-10-28 15:46 |
-| [TASK-OFFICE-CLICKTHROUGH](./TASK-OFFICE-CLICKTHROUGH.md) | 产出卡点开没反应 / 回不到原始对话 / 最近任务不聚焦 | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机点击验证） | Claude Sonnet 5.5（本会话，2026-10-28 15:37 开始） | 9397e80 |
+| [TASK-OFFICE-CLICKTHROUGH](./TASK-OFFICE-CLICKTHROUGH.md) | 产出卡点开没反应 / 回不到原始对话 / 最近任务不聚焦 | Claude（账号 A） | Sonnet 5.5 | 已完成（真机已验：产出折叠+点击正常） | Claude Sonnet 5.5（本会话，2026-10-28 15:37 开始） | 9397e80 |
 | [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（未跑 dev 人工项） | Claude（账号 A） | `61ac072` |
 | [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 已完成（未用真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 06:16 开始） | `b8df0fc` |
 | [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 已完成 | Kimi | `3332179` |
 | [TASK-READ-ESTIMATE](./TASK-READ-ESTIMATE.md) | 读片调用次数预估偏低（报价不准）：把分批核对计入 | Kimi | K3.1 Pro | 已完成 | Kimi | `19e9d96` |
 | [TASK-OFFICE-NAV-AND-OUTPUTS](./TASK-OFFICE-NAV-AND-OUTPUTS.md) | 侧栏「最近」点任务没反应 + 已完成任务产出栏空（无持久化） | Kimi | K3.1 Pro | 已完成 | Kimi | `adfb148` |
 | [TASK-CUSTOM-LAYER-DETERMINISM](./TASK-CUSTOM-LAYER-DETERMINISM.md) | 自定义动效层「同一帧两次渲染不一致」+ main.js 编码错误说明 | Claude（账号 B） | Opus 5.5 | 已完成（定性指向脚本跨帧状态，原脚本未复核；未在 Electron 上跑） | Claude（账号 B） | 本分支 `fix(render-kit): 自定义层不确定性给出差异证据…` |
-| [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 已完成（未用真机验证） | 2026-10-28 | 4084d32 |
+| [TASK-EVENT-LOG-AND-CANCEL](./TASK-EVENT-LOG-AND-CANCEL.md) | 直连模式落事件流水（P2-9）+ 取消后不再刷「不再执行工具」（P2-12） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机已验：取消任务生效） | 2026-10-28 | 4084d32 |
 | [TASK-SHELL-ARTIFACT-INSPECT](./TASK-SHELL-ARTIFACT-INSPECT.md) | 审批把本任务产物当可疑文件，只读检查过不了（P1-7 + P1-8） | Kimi | K3.1 Pro | 已完成 | Kimi | `7aa6f08` |
-| [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机手动验收待做） | Claude（账号 A） | `81e5685` |
+| [TASK-OUTPUT-PREVIEW](./TASK-OUTPUT-PREVIEW.md) | 交付产出没有预览图、点击不能播（成片未登记 + 预览白名单只认 `data`） | Claude（账号 A） | Sonnet 5.5 | 已完成（真机已验：浮层+窗内播放） | Claude（账号 A） | `81e5685` |
 | [TASK-CLONE-READ-QUALITY](./TASK-CLONE-READ-QUALITY.md) | 读片「画面文字」核对全部降级（复刻看不出动效的根） | Claude（账号 B） | Opus 5.5 | 已完成（待真机复核，见 ADR-001） | Claude（账号 B） | `ace4112` |
 | [TASK-CLONE-BUILD-FREEFORM](./TASK-CLONE-BUILD-FREEFORM.md) | 复刻自由化：`clone.build` 收 `events`、模板改为可选 | Kimi | K3.1 Pro | 已完成 | Kimi | `d42341b` |
 | [TASK-P2-11-READ-BUDGET](./TASK-P2-11-READ-BUDGET.md) | 读图撞输出长度上限时放大预算重试一次 | Kimi | K3.1 Pro | 已完成 | Kimi | `d8c0b56` |
