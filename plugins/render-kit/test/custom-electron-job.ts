@@ -66,7 +66,8 @@ async function main() {
     memory: await preview(layerDir(ws, 'g-memory', `${draw}window.__frame = (f) => { const a = []; for (;;) a.push(new Float64Array(1 << 24)) }\n`), 'g-memory'),
     loop: await preview(layerDir(ws, 'g-loop', `${draw}window.__frame = (f) => { if (f > 5) for (;;) {} }\n`), 'g-loop'),
     blank: await preview(layerDir(ws, 'g-blank', 'window.__frame = () => {}\n'), 'g-blank'),
-    stateful: await preview(layerDir(ws, 'g-state', `${draw}let n = 0\nwindow.__frame = (f) => { n++; __rk.stage.firstChild.style.width = (n * 7) + 'px' }\n`, {}, 30), 'g-state'),
+    // 显式关预检（prelint:false）：要测的是运行时逐帧比对，预检命中同一脚本另见 custom-prelint.test.ts
+    stateful: await preview(layerDir(ws, 'g-state', `${draw}// 本夹具故意非确定（模块级计数器），用于验证运行时逐帧比对\nlet n = 0\nwindow.__frame = (f) => { n++; __rk.stage.firstChild.style.width = (n * 7) + 'px' }\n`, { 'layer.json': JSON.stringify({ kind: 'render-kit.custom', version: 1, durationFrames: 30, prelint: false }) }, 30), 'g-state'),
     throws: await preview(layerDir(ws, 'g-throw', `${draw}window.__frame = (f) => {\n  document.getElementById('nope').style.left = '1px'\n}\n`), 'g-throw'),
   }
   const allClosed = windows.every((w) => w.isDestroyed())

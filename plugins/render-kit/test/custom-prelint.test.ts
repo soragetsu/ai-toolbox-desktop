@@ -73,3 +73,25 @@ test('预检：可关——参数 / layer.json 的 prelint:false 都直接放行
   assert.equal(loadCustomLayer('m', ws2).manifest.prelint, false)
   assert.throws(() => loadCustomLayer('m', layerDir(src, { prelint: 'no' })), (e: any) => e.report.stage === 'load' && /prelint/.test(e.report.message))
 })
+
+test('预检：两个运行时不确定性夹具（motion/counter、g-state）的计数器脚本，预检默认开启时在出片前就拦下', () => {
+  // 与 custom-determinism.test.ts / custom-electron-job.ts 里的夹具同一脚本（那两处显式 prelint:false，去测运行时逐帧比对）
+  const draw = 'window.__setup = (c) => { c.stage.innerHTML = "<div style=\\"width:100px;height:100px;background:red\\"></div>" }\n'
+  const cases: [string, string][] = [
+    [`let n = 0\nwindow.__frame = (f) => { n++; document.getElementById('t').textContent = 'n=' + n }\n`, 'main.js:2'],
+    [`${draw}let n = 0\nwindow.__frame = (f) => { n++; __rk.stage.firstChild.style.width = (n * 7) + 'px' }\n`, 'main.js:3'],
+  ]
+  for (const [src, where] of cases) {
+    const ws = layerDir(src)
+    assert.throws(() => loadCustomLayer('m', ws), (e: any) => {
+      assert.ok(e instanceof CustomLayerError, String(e))
+      assert.equal(e.report.stage, 'lint')
+      assert.equal(e.report.where, where)
+      assert.match(e.report.message, new RegExp(`${where.replace('.', '\\.')} .*「n」`))
+      assert.match(e.message, /静态检查失败/)
+      return true
+    })
+    // 同一脚本显式 prelint:false 才放行（交给运行时逐帧比对）
+    assert.equal(loadCustomLayer('m', layerDir(src, { prelint: false })).manifest.prelint, false)
+  }
+})
