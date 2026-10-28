@@ -1,3 +1,5 @@
+> **2026-10-29 更新（TASK-SVML-PRIMITIVE-MOTION）**：复刻 = 把读片结果翻译成**原语关键帧**（`typo:Motion` + `typo:ItemKeyframe`：rise / wipe / pop / settle），**不是组件映射**；hypit 只有原语、没有 steps/points 等场景组件，下方 ADR-004「不生成 motion」一句已被本条取代（`typo:Stroke` 仍禁用）。
+>
 > **2026-10-28 决策（ADR-004）**：渲染归 hypit，我们自己的 `render-kit` 冻结；`.svml` 生成器**不生成 motion**（静态但清晰），
 > 动效由 hypit 组件自带。本文 §4 的六态运动语义保留为「我们引擎的既有能力」，不再是复刻链路的一环。
 # 复刻能力差距与改造方案（对照 hypit，2026-10-28）

@@ -4,7 +4,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SCAFFOLD_PLACEHOLDER, buildSvml, buildSvs, scaffoldSvml, type ClipEvent, type HypitProjectInput } from './svml'
+import { HYPIT_EASINGS, MOTION_MIN_FRAMES, SCAFFOLD_PLACEHOLDER, buildSvml, buildSvs, motionSpecOf, scaffoldSvml, type ClipEvent, type HypitProjectInput } from './svml'
 import { buildViaHypit } from './run'
 
 const slots = [
@@ -37,19 +37,6 @@ test('3 段 caption + 1 headline → 4 个 typo:Flow，id 不冲突，during 全
   // within 只引用已声明的 space:Frame
   const frames = new Set([...svml.matchAll(/<space:Frame id="([^"]+)"/g)].map((m) => m[1]))
   for (const m of svml.matchAll(/<typo:Flow [^>]*within=\{([^}]+)\}/g)) assert.ok(frames.has(m[1]))
-})
-
-test('不生成 typo:Motion / typo:Keyframe，motion 传入时每个事件记一条 warning', () => {
-  const events: ClipEvent[] = [
-    { id: 'r', system: 'sys-caption', at: { cue: 's1' }, motion: { kind: 'reveal', durationMs: 500 } },
-    { id: 'e', system: 'sys-headline', text: '大字', at: { cue: 's2' }, motion: { kind: 'emphasis', easing: 'out-quint' } },
-    { id: 's', system: 'sys-sticker', text: '限时', at: { cue: 's3' }, motion: { kind: 'stagger', units: 2 } },
-    { id: 'n', system: 'sys-caption', at: { cue: 's3' } },
-  ]
-  const { svml, warnings } = buildSvml(base(events))
-  assert.doesNotMatch(svml, /typo:Motion|typo:Keyframe|typo:ItemKeyframe|typo:Sequence|motion=|opacity=|easing=/)
-  for (const id of ['r', 'e', 's']) assert.equal(warnings.filter((w) => w === `motion 已按 ADR-004 忽略：${id}`).length, 1, id)
-  assert.equal(warnings.filter((w) => w.includes('motion 已按')).length, 3)
 })
 
 test('文字样式静态高对比：caption 白字，只有 Fill', () => {
@@ -121,16 +108,110 @@ test('scaffoldSvml：3 段文案 → 3 个 time:Window，帧数与 slots 一致'
   assert.deepEqual(warnings, [])
 })
 
-test('输出里不含 typo:Stroke 也不含 typo:Motion（脚手架与静态兜底都一样）', () => {
+test('脚手架不含 typo:Motion / typo:Stroke（动效只在自动模式里写）', () => {
   const input = base([
     { id: 'c', system: 'sys-caption', at: { cue: 's1' }, motion: { kind: 'reveal' } },
     { id: 'h', system: 'headline', text: '大字', at: { cue: 's2' }, motion: { kind: 'emphasis' } },
-    { id: 's', system: 'sticker', text: '限时', at: { cue: 's3' } },
   ])
-  for (const { svml } of [scaffoldSvml(input), buildSvml(input)]) {
-    assert.doesNotMatch(svml, /typo:Stroke/)
-    assert.doesNotMatch(svml, /typo:Motion/)
+  const { svml } = scaffoldSvml(input)
+  assert.doesNotMatch(svml, /typo:Stroke|typo:Motion|ItemKeyframe/)
+})
+
+// ---- TASK-SVML-PRIMITIVE-MOTION：事件 → 原语关键帧 ----
+
+interface Kf { at: number; attrs: string; easing?: string }
+/** 解析 svml：每个 Motion id → 关键帧；每个元素 id → { motion, window } */
+function parseMotion(svml: string) {
+  const motions = new Map<string, Kf[]>()
+  for (const m of svml.matchAll(/<typo:Motion id="([^"]+)">([\s\S]*?)<\/typo:Motion>/g)) {
+    motions.set(m[1], [...m[2].matchAll(/<typo:ItemKeyframe at="(\d+)"([^/]*)\/>/g)].map((k) => ({ at: Number(k[1]), attrs: k[2], easing: /easing="([^"]+)"/.exec(k[2])?.[1] })))
   }
+  const windows = new Map([...svml.matchAll(/<time:Window id="([^"]+)" from="(\d+)f" until="(\d+)f"\/>/g)].map((m) => [m[1], Number(m[3]) - Number(m[2])]))
+  const elems = [...svml.matchAll(/<typo:(?:Flow|Point) id="([^"]+)"[^>]*during=\{t\.([^}]+)\}[^>]*?(?: motion=\{([^}]+)\})?[^>]*\/>/g)]
+    .map((m) => ({ id: m[1], len: windows.get(m[2])!, kfs: m[3] ? motions.get(m[3]) : undefined }))
+  return { motions, elems }
+}
+
+test('三类事件（headline / caption / sticker）各生成 motion，at 在窗口内且 start+dur ≤ 窗口', () => {
+  const { svml, warnings } = buildSvml(base([
+    { id: 'h', system: 'headline', text: '大字金句', at: { cue: 's1' } },
+    { id: 'c', system: 'sys-caption', at: { cue: 's2' } },
+    { id: 's', system: 'sticker', text: '限时', at: { cue: 's3' } },
+  ]))
+  const { elems } = parseMotion(svml)
+  assert.equal(elems.length, 3)
+  for (const e of elems) {
+    assert.ok(e.kfs && e.kfs.length === 2, `${e.id} 有两帧关键帧（起点 0 时不补 at=0）`)
+    for (const k of e.kfs!) assert.ok(k.at >= 0 && k.at < e.len, `${e.id} at=${k.at} 在窗口 ${e.len} 帧内`)
+    const dur = e.kfs![1].at - e.kfs![0].at
+    assert.ok(dur >= MOTION_MIN_FRAMES, `${e.id} 时长 ${dur} ≥ ${MOTION_MIN_FRAMES}`)
+    assert.ok(e.kfs![0].at + dur <= e.len)
+  }
+  const byId = new Map(elems.map((e) => [e.id, e.kfs!]))
+  assert.match(byId.get('ev-h')![0].attrs, /y="60" opacity="0"/)
+  assert.match(byId.get('ev-h')![1].attrs, /y="0" opacity="1"/)
+  assert.match(byId.get('ev-c')![0].attrs, /clip-left="100"/)
+  assert.match(byId.get('ev-s')![0].attrs, /scale="0.7" opacity="0"/)
+  // 30fps × 420ms = 12.6 → 13 帧
+  assert.equal(byId.get('ev-h')![1].at - byId.get('ev-h')![0].at, 13)
+  assert.deepEqual(warnings, [])
+  assert.deepEqual(motionSpecOf({ id: 'x', system: 'headline' }, 30), { kind: 'rise', from: 'bottom', startFrame: 0, durationFrames: 13, easing: 'ease-out' })
+  assert.equal(motionSpecOf({ id: 'g', system: 'sys-graphic' }, 30), undefined)
+  assert.equal(motionSpecOf({ id: 'g', system: 'sys-graphic' }, 30, { firstInWindow: true })?.kind, 'settle')
+})
+
+test('窗口很短（< 6 帧）：缩短 duration 并记 warning，不生成越界关键帧', () => {
+  const input = base([{ id: 'h', system: 'headline', text: '快', at: { cue: 'tiny' } }])
+  input.slots = [...slots, { id: 'tiny', startFrame: 10, endFrame: 14 }]
+  const { svml, warnings } = buildSvml(input)
+  const [e] = parseMotion(svml).elems
+  assert.equal(e.len, 4)
+  for (const k of e.kfs!) assert.ok(k.at >= 0 && k.at < e.len, `at=${k.at} 越界`)
+  assert.equal(e.kfs![0].at, 0)
+  assert.equal(e.kfs![1].at, 3)
+  assert.ok(warnings.some((w) => w.startsWith('事件 h：窗口只有 4 帧') && w.includes('缩短')), warnings.join('\n'))
+})
+
+test('同 cue 两条事件：startFrame 依次错开 duration/2', () => {
+  const { svml } = buildSvml(base([
+    { id: 'a', system: 'headline', text: '第一句', at: { cue: 's2' } },
+    { id: 'b', system: 'sticker', text: '第二句', at: { cue: 's2' } },
+  ]))
+  const byId = new Map(parseMotion(svml).elems.map((e) => [e.id, e.kfs!]))
+  assert.equal(byId.get('ev-a')![0].at, 0)
+  assert.equal(byId.get('ev-a')!.length, 2)
+  // 错开的条目：at=0 先压住起始态（真机实测首帧前不保持），再在 ⌊13/2⌋=6 帧起动
+  const b = byId.get('ev-b')!
+  assert.deepEqual(b.map((k) => k.at), [0, 6, 19])
+  assert.equal(b[0].attrs, b[1].attrs)
+  assert.match(b[0].attrs, /opacity="0"/)
+})
+
+test('easing 非法输入 → 规整为 ease-out 并记 warning；合法值原样', () => {
+  const { svml, warnings } = buildSvml(base([
+    { id: 'bad', system: 'headline', text: '大字', at: { cue: 's1' }, motion: { easing: 'spring' } },
+    { id: 'ok', system: 'sys-caption', at: { cue: 's2' }, motion: { easing: 'ease-in-out' } },
+  ]))
+  const byId = new Map(parseMotion(svml).elems.map((e) => [e.id, e.kfs!]))
+  assert.equal(byId.get('ev-bad')![1].easing, 'ease-out')
+  assert.equal(byId.get('ev-ok')![1].easing, 'ease-in-out')
+  assert.equal(warnings.filter((w) => w.includes('easing') && w.includes('spring') && w.includes('ease-out')).length, 1)
+  assert.ok(!warnings.some((w) => w.includes('ease-in-out') && w.includes('ok')))
+})
+
+test('输出扫描：自动模式不含 typo:Stroke，easing 全在白名单，不改 color', () => {
+  const { svml } = buildSvml(base([
+    { id: 'c', system: 'sys-caption', at: { cue: 's1' }, motion: { kind: 'reveal', easing: 'out-quint' } },
+    { id: 'h', system: 'headline', text: '大字', at: { cue: 's1' }, motion: { kind: 'emphasis', easing: 'settle' } },
+    { id: 's', system: 'sticker', text: '限时', at: { cue: 's3' }, motion: { easing: 'in-back' } },
+  ]))
+  assert.doesNotMatch(svml, /typo:Stroke/)
+  assert.match(svml, /<typo:Motion /)
+  const easings = [...svml.matchAll(/easing="([^"]*)"/g)].map((m) => m[1])
+  assert.ok(easings.length >= 3)
+  for (const e of easings) assert.ok((HYPIT_EASINGS as readonly string[]).includes(e), `非法 easing：${e}`)
+  assert.doesNotMatch(svml, /out-quint|settle"|in-back/)
+  assert.doesNotMatch(svml.match(/<typo:Motion[\s\S]*<\/typo:Motion>/)![0], /color=/)
 })
 
 test('skill 不存在 → buildViaHypit 走脚手架静态版兜底仍能出片（mock hypit）', { skip: process.platform === 'win32' && 'mock 用 shebang 脚本' }, async () => {

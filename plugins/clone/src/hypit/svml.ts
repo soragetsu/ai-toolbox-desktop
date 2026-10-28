@@ -4,11 +4,13 @@
  * 分工（ADR-004「Skill 结合方式」）：组件选择与编排由**员工 + hypit skill** 完成，这里不内置组件知识。
  *   - `scaffoldSvml`：只出骨架——imports、time:Clock / Timeline + 每段文案的 time:Window、space:Canvas + safe / f-headline / f-caption、
  *     media:Font、typo:Style，以及一段占位注释（员工照 skill 在那里补组件实例）。不含任何组件实例。
- *   - `buildSvml`：「脚手架静态版」兜底（没装 skill / 员工没写 film.svml 时用）：骨架 + 最朴素的静态文字（caption / headline / sticker），
- *     graphic / broll / person 等进 warnings。
+ *   - `buildSvml`：自动模式（没装 skill / 员工没写 film.svml 时用）：骨架 + caption / headline / sticker 文字 +
+ *     **按读片事件规则化写出的原语关键帧**（TASK-SVML-PRIMITIVE-MOTION：rise / wipe / pop / settle，`typo:Motion` + `typo:ItemKeyframe`），
+ *     graphic / broll / person 等进 warnings。复刻 = 原语关键帧，不是组件映射；这里不做组件库。
  * 遵守 CLONE-HYPIT-BRIDGE §8 的坑：
  *   ① id 全局唯一：段窗口 `w-<槽位>`，事件 `ev-<id>`，配套节点再加前缀（w- 窗口 / c- 文案 / p- 锚点），重名自动加序号；
- *   ② 不生成 motion / keyframe（ADR-004，动效归 hypit 组件）；传入的 motion 只记 warning。normalizeEasing 与 ClipMotion 保留供将来重开；
+ *   ② 关键帧的 `at` 是 during 窗口内的相对帧，且 start + duration ≤ 窗口最后一帧（越界按窗口缩短并记 warning）；
+ *      不改 color（text-fine 只允许 Sequence 单元级改色）；easing 只出四个白名单值（非法输入规整为 ease-out 并记 warning）；
  *   ③ 样式 recipe 走 `caption.*` / `film.main`；
  *   ④ during 一律指向 time:Timeline 下声明的 time:Window；
  *   ⑤ within 先声明 space:Frame（canvas.bounds 只给最外层 safe）。
@@ -47,6 +49,68 @@ export interface ClipEvent {
   startFrame?: number
   /** 不含 */
   endFrame?: number
+}
+
+/** 一条事件的原语动效（相对 occurrence 窗口；TASK-SVML-PRIMITIVE-MOTION §2.1） */
+export interface MotionSpec {
+  kind: 'rise' | 'wipe' | 'settle' | 'pop' | 'slide'
+  from?: 'bottom' | 'top' | 'left' | 'right'
+  /** 相对 occurrence 窗口 */
+  startFrame: number
+  /** 由 420ms×fps/1000 换算（事件 motion.durationMs 优先），最少 6 帧 */
+  durationFrames: number
+  easing?: HypitEasing
+}
+
+/** 默认动效时长（毫秒）与最少帧数 */
+export const MOTION_DEFAULT_MS = 420
+export const MOTION_MIN_FRAMES = 6
+
+/**
+ * 事件 → 动效规则（v1，简单可预期；不是组件库）：
+ *   headline → rise（自下升起淡入）｜ caption → wipe（左侧擦除揭开）｜ sticker → pop（缩放弹出淡入）；
+ *   其它可导出事件若是所在窗口的第 1 条 → settle（轻缩放落定淡入）；再其它 → undefined（静态）。
+ * startFrame 恒为 0：同 cue 错开与按窗口缩短由 buildSvml 统一做（需要看到同窗口的其它事件）。
+ * easing 取事件 motion.easing 规整后的值（非法值由 buildSvml 记 warning）。
+ */
+export function motionSpecOf(e: ClipEvent, fps: number, opts: { firstInWindow?: boolean } = {}): MotionSpec | undefined {
+  const role = roleOf(e)
+  const kind: MotionSpec['kind'] | undefined = role === 'headline' ? 'rise' : role === 'caption' ? 'wipe' : role === 'sticker' ? 'pop' : opts.firstInWindow ? 'settle' : undefined
+  if (!kind) return undefined
+  const f = Number.isFinite(fps) && fps > 0 ? fps : 30
+  const ms = typeof e.motion?.durationMs === 'number' && Number.isFinite(e.motion.durationMs) && e.motion.durationMs > 0 ? e.motion.durationMs : MOTION_DEFAULT_MS
+  const durationFrames = Math.max(MOTION_MIN_FRAMES, int((ms * f) / 1000))
+  const easing = normalizeEasing(e.motion?.easing).easing
+  return {
+    kind,
+    ...(kind === 'rise' ? { from: 'bottom' as const } : kind === 'wipe' ? { from: 'left' as const } : {}),
+    startFrame: 0,
+    durationFrames,
+    easing,
+  }
+}
+
+/** 关键帧两端的属性（只用 y / scale / opacity / clip-left，不改 color） */
+const KEYFRAMES: Record<MotionSpec['kind'], [string, string]> = {
+  rise: ['y="60" opacity="0"', 'y="0" opacity="1"'],
+  wipe: ['clip-left="100"', 'clip-left="0"'],
+  pop: ['scale="0.7" opacity="0"', 'scale="1" opacity="1"'],
+  settle: ['scale="0.94" opacity="0"', 'scale="1" opacity="1"'],
+  slide: ['x="-80" opacity="0"', 'x="0" opacity="1"'],
+}
+
+/** 一个 typo:Motion 块（at 为窗口内相对帧） */
+function motionLines(id: string, m: MotionSpec): string[] {
+  const [a, b] = KEYFRAMES[m.kind]
+  const easing = normalizeEasing(m.easing).easing
+  return [
+    `  <typo:Motion id="${id}">`,
+    // 真机实测：hypit 在首个关键帧之前不保持它的值（错开的条目会先完整闪现）→ 起点 > 0 时在 at=0 补一帧起始态
+    ...(m.startFrame > 0 ? [`    <typo:ItemKeyframe at="0" ${a}/>`] : []),
+    `    <typo:ItemKeyframe at="${m.startFrame}" ${a}/>`,
+    `    <typo:ItemKeyframe at="${m.startFrame + m.durationFrames}" ${b} easing="${easing}"/>`,
+    '  </typo:Motion>',
+  ]
 }
 
 /** 槽位 → 时间窗（帧，endFrame 不含） */
@@ -102,6 +166,7 @@ interface Planned {
   start: number
   end: number
   point?: { x: number; y: number }
+  motion?: MotionSpec
 }
 
 function stickerPoint(e: ClipEvent, W: number, H: number, n: number): { x: number; y: number } {
@@ -145,6 +210,8 @@ function planEvents(input: HypitProjectInput, total: number, W: number, H: numbe
   const slots = new Map(input.slots.map((s) => [s.id, s]))
   const textOf = new Map(input.text.map((t) => [t.slotId, t.text]))
   const planned: Planned[] = []
+  /** 每个 cue（无 cue 时按起始帧）已排了几条：首条判 settle、后续错开 */
+  const cueCount = new Map<string, number>()
   let stickers = 0
   for (const e of input.events) {
     const label = String(e?.id ?? '?')
@@ -178,13 +245,38 @@ function planEvents(input: HypitProjectInput, total: number, W: number, H: numbe
     let id = `ev-${slug(label)}`
     for (let k = 2; used.has(id); k++) id = `ev-${slug(label)}-${k}`
     used.add(id)
-    if (e.motion) warnings.push(`motion 已按 ADR-004 忽略：${label}`)
-    planned.push({
+    const p: Planned = {
       id, role, text, start, end,
       ...(role === 'sticker' ? { point: stickerPoint(e, W, H, stickers++) } : {}),
-    })
+    }
+    const groupKey = cue ? `cue:${cue}` : `frame:${start}`
+    const firstInWindow = !cueCount.has(groupKey)
+    const order = cueCount.get(groupKey) ?? 0
+    cueCount.set(groupKey, order + 1)
+    const ez = normalizeEasing(e.motion?.easing)
+    if (ez.changed) warnings.push(`事件 ${label}：easing「${String(e.motion?.easing)}」不在白名单（linear / ease-in / ease-out / ease-in-out），已规整为 ${ez.easing}`)
+    const spec = motionSpecOf(e, input.fps, { firstInWindow })
+    if (spec) p.motion = fitMotion(spec, order, end - start, label, warnings)
+    planned.push(p)
   }
   return planned
+}
+
+/**
+ * 把动效塞进窗口：同 cue 第 order 条错开 order × ⌊dur/2⌋ 帧；
+ * 末关键帧不得超过窗口最后一帧（len-1）——放不下先前移起点，仍放不下就缩短 duration，并记 warning。
+ */
+function fitMotion(spec: MotionSpec, order: number, len: number, label: string, warnings: string[]): MotionSpec {
+  const last = Math.max(1, len - 1)
+  let dur = spec.durationFrames
+  let start = spec.startFrame + order * Math.floor(dur / 2)
+  if (start + dur > last) {
+    const want = `${start}+${dur}`
+    if (dur > last) dur = last
+    start = Math.max(0, Math.min(start, last - dur))
+    warnings.push(`事件 ${label}：窗口只有 ${len} 帧，动效 ${spec.kind}（${want} 帧）已按窗口缩短为 ${start}+${dur}`)
+  }
+  return { ...spec, startFrame: start, durationFrames: dur }
 }
 
 /** 骨架 + 可选的静态文字；planned 为 null = 纯骨架（占位注释，不含组件实例） */
@@ -242,7 +334,8 @@ function renderSvml(input: HypitProjectInput, planned: Planned[] | null, segs: S
   for (const p of items) {
     L.push('')
     L.push(`  <copy:Value id="c-${p.id}">${p.text}</copy:Value>`)
-    const common = `timeline={t.timeline} content={c-${p.id}} during={t.w-${p.id}}`
+    if (p.motion) L.push(...motionLines(`m-${p.id}`, p.motion))
+    const common = `timeline={t.timeline} content={c-${p.id}} during={t.w-${p.id}}${p.motion ? ` motion={m-${p.id}}` : ''}`
     if (p.role === 'sticker') {
       L.push(`  <typo:Point id="${p.id}" ${common} point={p-${p.id}} style={st-sticker} z="60"/>`)
     } else if (p.role === 'headline') {
@@ -278,7 +371,7 @@ export function scaffoldSvml(input: HypitProjectInput): { svml: string; warnings
   return { svml: renderSvml(input, null, segs, W, H, total), warnings }
 }
 
-/** 脚手架静态版（兜底）：骨架 + 静态文字；没装 skill / 员工没写 film.svml 时直接出片用 */
+/** 自动模式（兜底）：骨架 + 文字 + 规则化原语关键帧；没装 skill / 员工没写 film.svml 时直接出片用 */
 export function buildSvml(input: HypitProjectInput): { svml: string; warnings: string[] } {
   const warnings: string[] = []
   const { W, H, total } = dims(input)
