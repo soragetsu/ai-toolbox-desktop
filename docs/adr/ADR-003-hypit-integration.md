@@ -167,3 +167,25 @@
 - `clone.buildViaHypit`：独立插件 `component-hypit`，`tools` 是 getter，按最近一次探测决定是否出现；stdout 原样存 `<projectDir>/builds/<id>/hypit-build.log`，结果带组件名与版本。`plugins/clone` 与 `packages/office` 未改，回退路径不变。
 - 界面：`components/ComponentGate.tsx`（剪辑页顶部，未安装才显示）+ 设置「组件」分区（常驻）。确认框显示命令全文与工作目录。
 - 未验证：真实 `npx skills add hypit-ai/hypit -g` 会把 `hypit` 装到哪里（-g 位置由官方安装器决定，若不在 PATH 也不在组件目录，探测会认为未安装）；`hypit build/get` 的真实参数格式按本 ADR §4.3 写，未对照真 CLI。
+
+## 7. 实测结论（2026-10-28，本机）
+
+用 `github.com/hypit-ai/hypit`（v0.3.1）在本机跑通三条，全部**零外部费用**：
+
+| 实验 | 命令 | 结果 |
+| --- | --- | --- |
+| A. 英文纯动画示例 | `plan/build/get`（`examples/semantic-composition`） | `Preflight ready`，3 个请求全本地，240 帧 / 8 秒，43 秒出片 |
+| B. 中文纯动画（换成参考片台词） | 同上，字体换 `@fontsource-variable/noto-sans-sc` | 9 秒 / 270 帧，中文正常，气泡逐条弹出 |
+| C. 中文大字 + 关键词变色 | `typo:Style` + `typo:Span` + `typo:Flow` | 出片成功，关键词按 `accent` style 变红 |
+
+**结论：渲染与素材生成完全解耦** —— `plan` 里 29 个请求中 14 个是 Provider（生成素材），15 个是本地（渲染/对齐/混流）。
+「只复刻动效」不需要任何 provider，因此**不花钱也能验证质量**。
+
+**尚未跑通的三点（写给自己，别当成已支持）**：
+
+1. 版式：`typo:Flow within={canvas.bounds}` 默认贴左上并被裁切，正确做法要走 `spatial:Frame/Point` 定位（未摸到写法）。
+2. 入场动效：`motion={...}` 存在但 README 没给完整示例；Studio 可逐帧调，说明 API 在。
+3. 分段时序：`during` 要传 Window，`Instant` 不能直接用。
+
+**这三点正是它 skill 文档覆盖的内容**（`skills/hypit/references/creation/script-and-time.md` 16KB、`reference-video.md` 16KB），
+所以落点不是「我们自己学会 SVML」，而是**让员工通过 skill 学会**（对应 §2 Tier B / Tier A）。
