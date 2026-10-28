@@ -1,6 +1,6 @@
 # 任务书 · 「回到对话」点了仍然没反应
 
-> 状态：**正在做** ｜ 派发：**子代理执行** ｜ 执行者：DeepSeek（另一个窗口） ｜ 模型：**deepseek-flash（同模型，独立会话）** ｜ 接手人：DeepSeek（deepseek-flash，本会话） ｜ 开始：2026-10-28 16:08 ｜ 完成：—
+> 状态：**已完成** ｜ 派发：**子代理执行** ｜ 执行者：DeepSeek（另一个窗口） ｜ 模型：**deepseek-flash（同模型，独立会话）** ｜ 接手人：DeepSeek（deepseek-flash，本会话） ｜ 开始：2026-10-28 16:08 ｜ 完成：2026-10-28 16:26（`d150000`）
 
 ## 0. 一句话
 
@@ -64,3 +64,23 @@ pnpm build
 - 提交信息：`fix(office-ui): 回到对话确保跳转并预填任务目标`
 - commit message 里写清：断点在哪一环、实际打出来的值是什么、怎么修的
 - 更新 `docs/TASKS.md` 状态
+
+## 7. 结论（2026-10-28，`d150000`）
+
+**断点在第 2 环。** 真机（Electron 真窗口 + 隔离 APPDATA，Playwright 点
+`[data-testid=rail-back-to-chat]`）用临时日志打出来的实际值：
+
+| # | 实际值 | 判定 |
+| --- | --- | --- |
+| 1 按钮版本 | `{disabled: false, chatId: null, taskId: 'task_b2c_loose'}` | 通：已是新版按钮（标题下方、可点） |
+| 2 回调接线 | App 侧 `{openChat: 'function', openTaskChat: 'function'}`；Office 侧 `{openChatFor: 'function', openTaskChat: 'undefined'}` | **断**：86b91db 在 App 里写了 `openTaskChat`，却没传给 `<OfficePage>` |
+| 3 跳转 | 修复前一条 `go()` 日志都没有；修复后 `{'page: office, hash: #/office?rail=open'}` → `{'page: chat, hash: #/chat'}` | 通：跨页切换正常触发重渲染 |
+| 4 草稿 | `{text: '把这条任务的目标填进对话输入框', files: []}`，`onDraftConsumed` 随后立即被调用 | 通 |
+
+修法：只补接线 —— `App.tsx` 的 `<OfficePage … openTaskChat={openTaskChat} />`；`OfficePage.tsx`
+的 props 注释改成「三个回调缺一不可，按钮始终可点，漏传只会静默没反应」。`go()` 与草稿链路未动。
+
+附带记录（本次不改）：`#/chat?task=<id>` 的 `adoptTask` 只在 ExpertHall 挂载时跑一次，
+已经处于 chat 页时再设同一个 hash 不会重渲染，因此那条深链在「已在 chat 页」时不生效 ——
+这是 ?task= 路由自己的限制，与「回到对话」按钮无关（按钮只在办公室页可用，page 一定不是 chat）。
+
