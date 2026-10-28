@@ -25,9 +25,13 @@
 
 ## 3. 映射表：我们的读片事件 → 组件
 
-读片输出（`template.json`）里 `system` 的实际分布（真机 `task_mvs2v6kg_1`）与建议落点：
+读片输出（`template.json`）里 `system` 的实际分布（真机 `task_mvs2v6kg_1`）与建议落点。
 
-| 我们的 system | 实际条数 | 建议 hypit 组件 | 备注 |
+> **组件选择 = 员工 + hypit skill**（ADR-004「Skill 结合方式」、TASK-HYPIT-SKILL-EMPLOYEE）：下表只作参考，**不写进代码**。
+> `svml.ts` 只出骨架（`scaffoldSvml`：时间窗 / Frame / Style + 占位注释）与「脚手架静态版」兜底（`buildSvml`：静态 caption / headline / sticker）；
+> 具体用哪个组件、怎么编排，由剪辑师照 hypit skill 写进 `<工作区>/hypit/film.svml`。生成器不输出 `typo:Stroke`（会吞掉字形填充），描边改用 `look.svs` 的 `stroke-width` / `stroke-color`。
+
+| 我们的 system | 实际条数 | 建议 hypit 组件（**组件选择 = 员工 + skill**） | 备注 |
 | --- | --- | --- | --- |
 | `sys-caption` | 21 | `captions` / `caption-fine`（按角色） | 逐词高亮走 caption 的 word 属性 |
 | `sys-graphic` | 12 | `breakdown` / `stat` / `visual-track` clip | 有数字→`stat`；结构拆解→`breakdown`；纯图卡→`visual-track` |
@@ -39,7 +43,7 @@
 | `sys-motion` | 2 | `transition` | 转场类 |
 | 自定义层 `custom` | 2 | 保留为 `custom`（HTML 层） | 白底自绘仍可用，但限制时长占比 |
 
-**结论**：9 类里 7 类能直接对上，`circle-layout`（环形布局）和 `motion` 需要新写 kit 或改判。
+**结论**：9 类里 7 类能直接对上，`circle-layout`（环形布局）和 `motion` 由员工按 skill 组合现有组件或改判（ADR-004：我们不新写 kit）。
 
 ## 4. 缺的那块：运动语义（本方案核心）
 

@@ -2,13 +2,17 @@
  * clone.buildViaHypit 执行器（TASK-HYPIT-BUILD §2.2）：写 hypit 项目 → check → plan → build --follow → get final.video。
  * hypit 由用户自行安装（ADR-003 红线：不打包、不代下载）；探测不到返回 ok:false「组件未安装」，由调用方回退 clone.build（render-kit）。
  * 不抛错：任何失败都折成 { ok:false, error, log }，全量 stdout/stderr 落 <workDir>/hypit/build.log。
+ * film.svml 来源（TASK-HYPIT-SKILL-EMPLOYEE §2.2）：<workDir>/hypit/film.svml 已由员工照 hypit skill 写好（有 film:Film、无静态版标记）→ 原样使用；
+ * 否则写「脚手架静态版」buildSvml 兜底出片，并在日志里说明（未装 skill 时注明「动效缺失」）；员工没写完的半成品先另存 film.svml.bak 再覆盖。
+ * 骨架每次另存 film.scaffold.svml 供员工照 skill 填写。
  */
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { appendFile, copyFile, mkdir, writeFile } from 'node:fs/promises'
+import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { resolveFont } from '@toolbox/plugin-analyze'
-import { HYPIT_FONT_FILE, buildProjectPackage, buildRuntimeProfile, buildSvml, buildSvrun, buildSvs, type HypitProjectInput } from './svml'
+import { HYPIT_FONT_FILE, STATIC_FALLBACK_MARK, buildProjectPackage, buildRuntimeProfile, buildSvml, buildSvrun, buildSvs, scaffoldSvml, type HypitProjectInput } from './svml'
 
 const IS_WIN = process.platform === 'win32'
 const PROBE_TIMEOUT_MS = 5_000
@@ -79,6 +83,21 @@ export function parseBuildId(stdout: string): string | undefined {
   return /\bbuild(?:\s*id)?[\s:=]+([A-Za-z0-9][\w-]{5,})/i.exec(t)?.[1]
 }
 
+/** hypit skill 目录（`npx skills add hypit-ai/hypit -g` 装到 ~/.agents/skills/hypit）；只读、只用于判断是否降级 */
+export function hypitSkillDirs(): string[] {
+  const homes = [process.env.USERPROFILE, process.env.HOME, homedir()].filter((x): x is string => typeof x === 'string' && Boolean(x))
+  return [...new Set(homes.map((h) => join(h, '.agents', 'skills', 'hypit')))]
+}
+
+export function detectHypitSkill(dir?: string): string | undefined {
+  return (dir ? [dir] : hypitSkillDirs()).find((d) => existsSync(join(d, 'SKILL.md')))
+}
+
+/** film.svml 是员工写完的：已有 film:Film 输出、且不是生成器的静态版（占位注释没删不影响判断） */
+export function isAuthoredSvml(svml: string): boolean {
+  return svml.includes('<film:Film') && !svml.includes(STATIC_FALLBACK_MARK)
+}
+
 export type BuildViaHypitResult =
   | { ok: true; mp4: string; buildId: string; version: string; dir: string; warnings: string[] }
   | { ok: false; error: string; log: string; warnings?: string[] }
@@ -93,6 +112,8 @@ export interface BuildViaHypitOptions {
   fontPath?: string
   settings?: Record<string, any>
   timeoutMs?: number
+  /** hypit skill 目录（测试用；默认 ~/.agents/skills/hypit） */
+  skillDir?: string
 }
 
 export async function buildViaHypit(opts: BuildViaHypitOptions): Promise<BuildViaHypitResult> {
@@ -110,17 +131,34 @@ export async function buildViaHypit(opts: BuildViaHypitOptions): Promise<BuildVi
     const font = opts.fontPath ?? resolveFont(opts.settings)
     if (!font || !existsSync(font)) return { ok: false, error: '找不到内置字体得意黑（resources/fonts）', log: '' }
 
-    const { svml, warnings } = buildSvml(opts.input)
+    const svmlPath = join(dir, 'film.svml')
+    let existing = ''
+    try { existing = await readFile(svmlPath, 'utf8') } catch {}
+    const authored = isAuthoredSvml(existing)
+    const skill = detectHypitSkill(opts.skillDir)
+    const warnings: string[] = []
+    let svml = existing
+    if (!authored) {
+      const r = buildSvml(opts.input)
+      svml = r.svml
+      warnings.push(...r.warnings)
+      warnings.push(skill
+        ? '员工还没按 hypit skill 写 film.svml：本次用脚手架静态版出片（无组件动效）'
+        : '未装 hypit skill：降级为脚手架静态版出片，动效缺失')
+    }
     await mkdir(join(dir, dirname(HYPIT_FONT_FILE)), { recursive: true })
+    if (!authored && existing.trim() && !existing.includes(STATIC_FALLBACK_MARK)) await writeFile(join(dir, 'film.svml.bak'), existing)
     await Promise.all([
       writeFile(join(dir, 'package.json'), buildProjectPackage()),
       writeFile(join(dir, 'hypit.runtime.json'), buildRuntimeProfile()),
       writeFile(join(dir, 'look.svs'), buildSvs()),
-      writeFile(join(dir, 'film.svml'), svml),
+      writeFile(join(dir, 'film.scaffold.svml'), scaffoldSvml(opts.input).svml),
+      ...(authored ? [] : [writeFile(svmlPath, svml)]),
       writeFile(join(dir, 'film.svrun'), buildSvrun()),
       writeFile(logPath, `# hypit ${found.version}（第三方组件，用户自行安装；以下输出原样保存）\n`),
     ])
     await copyFile(font, join(dir, HYPIT_FONT_FILE))
+    await note(authored ? '使用员工编写的 film.svml（按 hypit skill 编排）' : `film.svml = 脚手架静态版（骨架见 film.scaffold.svml${skill ? `，skill：${skill}` : ''}）`)
     for (const w of warnings) await note(`! ${w}`)
 
     const timeoutMs = opts.timeoutMs ?? STEP_TIMEOUT_MS

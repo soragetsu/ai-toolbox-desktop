@@ -60,7 +60,7 @@ export default definePlugin({
 
 const buildViaHypitTool = defineTool<HypitToolInput, HypitToolResult>({
   name: 'clone.buildViaHypit',
-  description: '复刻出片（hypit 路线）：把 template.json 的字幕 / 大字 / 贴纸事件（含 motion：reveal 揭开、emphasis 变色、stagger 逐字）生成 hypit 项目（film.svml / look.svs），用本机已安装的第三方开源组件 Hypit 本地渲染（无 provider、不花钱）：check → plan → build → get，日志在 <工作区>/hypit/build.log。v1 只导出 caption / headline / sticker，graphic / broll / person 等进 warnings。失败或未安装返回 ok:false，请回退 clone.build（render-kit）',
+  description: '复刻出片（hypit 路线）：在 <工作区>/hypit/ 写 hypit 项目（骨架 film.scaffold.svml / look.svs / runtime），用本机已安装的第三方开源组件 Hypit 本地渲染（无 provider、不花钱）：check → plan → build → get，日志在 <工作区>/hypit/build.log。组件编排由你照 hypit skill 写进 hypit/film.svml（有就原样用）；没写或没装 skill 时用脚手架静态版（只有字幕 / 大字 / 贴纸静态文字，无动效）。不生成 motion，不用 typo:Stroke。失败或未安装返回 ok:false，请回退 clone.build（render-kit）',
   parameters: {
     type: 'object',
     properties: {

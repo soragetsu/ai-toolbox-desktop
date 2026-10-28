@@ -1,13 +1,19 @@
 /**
- * 读片事件 → hypit 的 .svml / .svs / runtime 配置（纯函数，可单测；TASK-HYPIT-BUILD §2.1）。
+ * 读片事件 → hypit 的 .svml / .svs / runtime 配置（纯函数，可单测；TASK-HYPIT-BUILD §2.1、TASK-HYPIT-SKILL-EMPLOYEE）。
  *
- * v1 只导出文字三类：caption（逐段字幕）/ headline（大字）/ sticker（小标签）；graphic / broll / person 等进 warnings。
- * 遵守 CLONE-HYPIT-BRIDGE §8 的五个坑：
- *   ① id 全局唯一：事件一律 `ev-<id>`，配套节点再加前缀（w- 窗口 / c- 文案 / p- 锚点），重名自动加序号；
- *   ② 不再生成 motion / keyframe（ADR-004，动效归 hypit 组件）；传入的 motion 只记 warning。normalizeEasing 与 ClipMotion 保留供将来重开；
+ * 分工（ADR-004「Skill 结合方式」）：组件选择与编排由**员工 + hypit skill** 完成，这里不内置组件知识。
+ *   - `scaffoldSvml`：只出骨架——imports、time:Clock / Timeline + 每段文案的 time:Window、space:Canvas + safe / f-headline / f-caption、
+ *     media:Font、typo:Style，以及一段占位注释（员工照 skill 在那里补组件实例）。不含任何组件实例。
+ *   - `buildSvml`：「脚手架静态版」兜底（没装 skill / 员工没写 film.svml 时用）：骨架 + 最朴素的静态文字（caption / headline / sticker），
+ *     graphic / broll / person 等进 warnings。
+ * 遵守 CLONE-HYPIT-BRIDGE §8 的坑：
+ *   ① id 全局唯一：段窗口 `w-<槽位>`，事件 `ev-<id>`，配套节点再加前缀（w- 窗口 / c- 文案 / p- 锚点），重名自动加序号；
+ *   ② 不生成 motion / keyframe（ADR-004，动效归 hypit 组件）；传入的 motion 只记 warning。normalizeEasing 与 ClipMotion 保留供将来重开；
  *   ③ 样式 recipe 走 `caption.*` / `film.main`；
  *   ④ during 一律指向 time:Timeline 下声明的 time:Window；
  *   ⑤ within 先声明 space:Frame（canvas.bounds 只给最外层 safe）。
+ * 不输出 `typo:Stroke`（TASK-HYPIT-SKILL-EMPLOYEE §2.4：实测 placement="outside" 会吞掉字形填充，白字变深灰）；
+ * 需要描边时在 look.svs 的 recipe 里用 stroke-width / stroke-color。
  * 同一输入两次生成逐字节相同：不带时间戳、不依赖对象遍历之外的顺序。
  */
 
@@ -109,18 +115,37 @@ function stickerPoint(e: ClipEvent, W: number, H: number, n: number): { x: numbe
   return { x: int(W * (n % 2 ? 0.28 : 0.72)), y: int(H * 0.3) }
 }
 
-export function buildSvml(input: HypitProjectInput): { svml: string; warnings: string[] } {
-  const warnings: string[] = []
-  const W = int(input.canvas.width) || 1080
-  const H = int(input.canvas.height) || 1920
-  const fps = input.fps > 0 ? input.fps : 30
-  const total = Math.max(1, int(input.durationFrames))
+/** 骨架里的占位注释（员工照 hypit skill 在这里补组件实例；run.ts 据此判断 film.svml 是否已被员工改写） */
+export const SCAFFOLD_PLACEHOLDER = '<!-- 在这里按 hypit skill 的组件词汇补 typo:Flow / 其他组件 -->'
+/** 静态兜底版的标记行：带这一行的 film.svml 视为生成器产物，重跑会覆盖 */
+export const STATIC_FALLBACK_MARK = '<!-- clone:static-fallback 生成器写入的静态版；员工改写后请删掉本行 -->'
+
+interface SegWindow { id: string; start: number; end: number }
+
+/** 每段文案一个 time:Window（帧数取 slots；没有对应槽位或不足 2 帧的跳过并记 warning） */
+function segmentWindows(input: HypitProjectInput, total: number, used: Set<string>, warnings: string[]): SegWindow[] {
+  const slots = new Map(input.slots.map((s) => [s.id, s]))
+  const out: SegWindow[] = []
+  for (const t of input.text) {
+    const s = slots.get(t.slotId)
+    if (!s) { warnings.push(`文案段 ${t.slotId}：没有对应槽位，跳过时间窗`); continue }
+    const start = Math.max(0, int(s.startFrame))
+    const end = Math.min(total, int(s.endFrame))
+    if (end - start < 2) { warnings.push(`文案段 ${t.slotId}：时间窗不足 2 帧（${start}–${end}），跳过`); continue }
+    let id = `w-${slug(t.slotId)}`
+    for (let k = 2; used.has(id); k++) id = `w-${slug(t.slotId)}-${k}`
+    used.add(id)
+    out.push({ id, start, end })
+  }
+  return out
+}
+
+/** 读片事件 → 可导出的静态文字（只有兜底版用） */
+function planEvents(input: HypitProjectInput, total: number, W: number, H: number, used: Set<string>, warnings: string[]): Planned[] {
   const slots = new Map(input.slots.map((s) => [s.id, s]))
   const textOf = new Map(input.text.map((t) => [t.slotId, t.text]))
-  const used = new Set<string>()
   const planned: Planned[] = []
   let stickers = 0
-
   for (const e of input.events) {
     const label = String(e?.id ?? '?')
     const role = roleOf(e)
@@ -159,10 +184,17 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
       ...(role === 'sticker' ? { point: stickerPoint(e, W, H, stickers++) } : {}),
     })
   }
+  return planned
+}
 
+/** 骨架 + 可选的静态文字；planned 为 null = 纯骨架（占位注释，不含组件实例） */
+function renderSvml(input: HypitProjectInput, planned: Planned[] | null, segs: SegWindow[], W: number, H: number, total: number): string {
+  const fps = input.fps > 0 ? input.fps : 30
+  const items = planned ?? []
   const L: string[] = []
   L.push('<?svml using="@hypit/markup@1"?>')
   L.push('<svml>')
+  if (planned) L.push(`  ${STATIC_FALLBACK_MARK}`)
   L.push('  <import as="time" from="@hypit/timeline-author@1"/>')
   L.push('  <import as="space" from="@hypit/spatial@1"/>')
   L.push('  <import as="media" from="@hypit/media@1"/>')
@@ -174,30 +206,40 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
   L.push('')
   L.push(`  <time:Clock id="clock" frame-rate="${fps}"/>`)
   L.push(`  <time:Timeline id="t" clock={clock} end="${total}f">`)
-  for (const p of planned) L.push(`    <time:Window id="w-${p.id}" from="${p.start}f" until="${p.end}f"/>`)
+  for (const w of segs) L.push(`    <time:Window id="${w.id}" from="${w.start}f" until="${w.end}f"/>`)
+  for (const p of items) L.push(`    <time:Window id="w-${p.id}" from="${p.start}f" until="${p.end}f"/>`)
   L.push('  </time:Timeline>')
   L.push('')
   L.push(`  <space:Canvas id="canvas" width="${W}" height="${H}"/>`)
   L.push('  <space:Frame id="safe" within={canvas.bounds} left="8%" top="8%" right="92%" bottom="92%"/>')
   L.push('  <space:Frame id="f-headline" within={safe} left="0%" top="12%" right="100%" bottom="40%"/>')
   L.push('  <space:Frame id="f-caption" within={safe} left="0%" top="70%" right="100%" bottom="90%"/>')
-  for (const p of planned) if (p.point) L.push(`  <space:Point id="p-${p.id}" x="${p.point.x}" y="${p.point.y}"/>`)
+  for (const p of items) if (p.point) L.push(`  <space:Point id="p-${p.id}" x="${p.point.x}" y="${p.point.y}"/>`)
   L.push('')
+  // 只用 Fill（+ 贴纸的 Box）；不输出 typo:Stroke（§2.4：会吞掉字形填充）。要描边改 look.svs 的 stroke-width / stroke-color。
   L.push(`  <media:Font id="face-cn" src="./${HYPIT_FONT_FILE}" weight="400" style="oblique"/>`)
   L.push('  <typo:Style id="st-caption" recipe={look.caption.points} font={face-cn}>')
   L.push('    <typo:Fill color="#ffffff"/>')
-  L.push('    <typo:Stroke color="#111111" width="4" placement="outside"/>')
   L.push('  </typo:Style>')
   L.push('  <typo:Style id="st-headline" recipe={look.caption.hook} font={face-cn}>')
   L.push('    <typo:Fill color="#ffd400"/>')
-  L.push('    <typo:Stroke color="#111111" width="4" placement="outside"/>')
   L.push('  </typo:Style>')
   L.push('  <typo:Style id="st-sticker" recipe={look.caption.accent} font={face-cn}>')
   L.push('    <typo:Fill color="#111111"/>')
   L.push('    <typo:Box target="content" color="#ffd400" padding="10 22" radius="14"/>')
   L.push('  </typo:Style>')
 
-  for (const p of planned) {
+  if (!planned) {
+    L.push('')
+    L.push(`  ${SCAFFOLD_PLACEHOLDER}`)
+    L.push('  <!-- 时间窗：' + (segs.length ? segs.map((w) => `t.${w.id}`).join(' / ') : '（无）') + '；区域：safe / f-headline / f-caption；样式：st-caption / st-headline / st-sticker -->')
+    L.push('')
+    L.push('  <!-- 补完组件后：在 film:Film 里为每个组件加一行 film:Track（source 指向组件的 .visual），并加 html:Video 输出 final -->')
+    L.push('</svml>')
+    return L.join('\n') + '\n'
+  }
+
+  for (const p of items) {
     L.push('')
     L.push(`  <copy:Value id="c-${p.id}">${p.text}</copy:Value>`)
     const common = `timeline={t.timeline} content={c-${p.id}} during={t.w-${p.id}}`
@@ -212,12 +254,38 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
 
   L.push('')
   L.push('  <film:Film id="main" canvas={canvas.canvas} timeline={t.timeline} appearance={look.film.main}>')
-  for (const p of planned) L.push(`    <film:Track source={${p.id}.visual}/>`)
+  for (const p of items) L.push(`    <film:Track source={${p.id}.visual}/>`)
   L.push('  </film:Film>')
   L.push('  <html:Video id="final" composition={main.composition} timeline={t.timeline}/>')
   L.push('</svml>')
+  return L.join('\n') + '\n'
+}
+
+function dims(input: HypitProjectInput) {
+  return {
+    W: int(input.canvas.width) || 1080,
+    H: int(input.canvas.height) || 1920,
+    total: Math.max(1, int(input.durationFrames)),
+  }
+}
+
+/** 骨架：给员工照 hypit skill 补组件实例用；不含任何组件实例、不含 motion / Stroke */
+export function scaffoldSvml(input: HypitProjectInput): { svml: string; warnings: string[] } {
+  const warnings: string[] = []
+  const { W, H, total } = dims(input)
+  const used = new Set<string>()
+  const segs = segmentWindows(input, total, used, warnings)
+  return { svml: renderSvml(input, null, segs, W, H, total), warnings }
+}
+
+/** 脚手架静态版（兜底）：骨架 + 静态文字；没装 skill / 员工没写 film.svml 时直接出片用 */
+export function buildSvml(input: HypitProjectInput): { svml: string; warnings: string[] } {
+  const warnings: string[] = []
+  const { W, H, total } = dims(input)
+  // 只声明用到的事件窗口（与此前真机出片验证过的结构一致，避免多出未引用的段窗口）
+  const planned = planEvents(input, total, W, H, new Set<string>(), warnings)
   if (!planned.length) warnings.push('没有可导出的 caption / headline / sticker 事件：片子只有底色')
-  return { svml: L.join('\n') + '\n', warnings }
+  return { svml: renderSvml(input, planned, [], W, H, total), warnings }
 }
 
 /** 本地 runtime：只有 html.local + media.local，无任何 provider（零外部费用） */

@@ -111,6 +111,7 @@ pnpm test:dsh     # = pnpm --filter @toolbox/agent test:dsh
 - **工具变化需重启 dsh**：工具在启动时经 patch 注册；`chat()` 发现工具集合变化会自动重启子进程。
 - **会话持久化**：dsh 会把会话写入 `$DSH_HOME/sessions`，应用重启后目前不 `session/resume`，而是新建会话 + 折叠历史。
 - **事件类型新增**：`AgentEvent` 新增了 `fallback`，前端如做穷尽 switch 需补一个分支。
+- **复刻任务的组件编排由 hypit skill 指导，代码不内置组件知识**（ADR-004「Skill 结合方式」、TASK-HYPIT-SKILL-EMPLOYEE）：`clone.buildViaHypit` 只在 `<工作区>/hypit/` 给骨架 `film.scaffold.svml`（时间窗 / 区域 / 样式），剪辑师照 hypit skill 写 `film.svml` → `hypit check` → 出片；没装 skill 或没写时用脚手架静态版出片（无动效）。注意：本文 D0 的 pre-execute 兜底把 `read` 限在本任务工作区，dsh 原生 skill 机制也还没接入，员工要读 `~/.agents/skills/hypit` 需另行放行或把 skill 接成 dsh skill（未做）。
 
 ## P0 摸底结论（2026-10-23，办公室 P0-a）
 

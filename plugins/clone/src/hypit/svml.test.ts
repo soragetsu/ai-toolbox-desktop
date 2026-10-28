@@ -1,9 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildSvml, buildSvs, type ClipEvent, type HypitProjectInput } from './svml'
+import { SCAFFOLD_PLACEHOLDER, buildSvml, buildSvs, scaffoldSvml, type ClipEvent, type HypitProjectInput } from './svml'
 import { buildViaHypit } from './run'
 
 const slots = [
@@ -51,10 +52,9 @@ test('不生成 typo:Motion / typo:Keyframe，motion 传入时每个事件记一
   assert.equal(warnings.filter((w) => w.includes('motion 已按')).length, 3)
 })
 
-test('文字样式静态高对比：caption 白字，描边 ≤ 4', () => {
+test('文字样式静态高对比：caption 白字，只有 Fill', () => {
   const { svml } = buildSvml(base([{ id: 'c', system: 'sys-caption', at: { cue: 's1' } }]))
-  assert.match(svml, /<typo:Style id="st-caption"[^>]*>\s*<typo:Fill color="#ffffff"\/>/)
-  for (const m of svml.matchAll(/<typo:Stroke [^>]*width="(\d+)"/g)) assert.ok(Number(m[1]) <= 4, m[1])
+  assert.match(svml, /<typo:Style id="st-caption"[^>]*>\s*<typo:Fill color="#ffffff"\/>\s*<\/typo:Style>/)
 })
 
 test('graphic / broll 事件不进 svml，进 warnings', () => {
@@ -89,6 +89,88 @@ test('hypit 不存在 → buildViaHypit 返回 ok:false「组件未安装」，�
     const r = await buildViaHypit({ workDir: dir, input: base([]), bin: join(dir, 'no-such-hypit') })
     assert.equal(r.ok, false)
     if (!r.ok) assert.equal(r.error, '组件未安装')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+const noComments = (svml: string) => svml.replace(/<!--[\s\S]*?-->/g, '')
+
+test('scaffoldSvml：含 Window / Frame / Style 与占位注释，不含任何组件实例', () => {
+  const { svml } = scaffoldSvml(base([
+    { id: 'c', system: 'sys-caption', at: { cue: 's1' } },
+    { id: 'h', system: 'headline', text: '大字', at: { cue: 's2' } },
+    { id: 's', system: 'sticker', text: '限时', at: { cue: 's3' } },
+  ]))
+  assert.match(svml, /<time:Clock id="clock"/)
+  assert.match(svml, /<time:Window id="/)
+  for (const f of ['safe', 'f-headline', 'f-caption']) assert.match(svml, new RegExp(`<space:Frame id="${f}"`))
+  assert.match(svml, /<media:Font id="face-cn"/)
+  for (const st of ['st-caption', 'st-headline', 'st-sticker']) assert.match(svml, new RegExp(`<typo:Style id="${st}"`))
+  assert.ok(svml.includes(SCAFFOLD_PLACEHOLDER), '含占位注释')
+  const code = noComments(svml)
+  assert.doesNotMatch(code, /<typo:(Flow|Point|Path|Motion)\b|<copy:Value\b|<film:Track\b|<space:Point\b|大字|限时|第一段字幕/)
+  const all = ids(code)
+  assert.equal(new Set(all).size, all.length, `id 重复：${all.join(',')}`)
+})
+
+test('scaffoldSvml：3 段文案 → 3 个 time:Window，帧数与 slots 一致', () => {
+  const { svml, warnings } = scaffoldSvml(base([]))
+  const wins = [...svml.matchAll(/<time:Window id="([^"]+)" from="(\d+)f" until="(\d+)f"\/>/g)].map((m) => ({ id: m[1], start: Number(m[2]), end: Number(m[3]) }))
+  assert.deepEqual(wins, slots.map((s) => ({ id: `w-${s.id}`, start: s.startFrame, end: s.endFrame })))
+  assert.deepEqual(warnings, [])
+})
+
+test('输出里不含 typo:Stroke 也不含 typo:Motion（脚手架与静态兜底都一样）', () => {
+  const input = base([
+    { id: 'c', system: 'sys-caption', at: { cue: 's1' }, motion: { kind: 'reveal' } },
+    { id: 'h', system: 'headline', text: '大字', at: { cue: 's2' }, motion: { kind: 'emphasis' } },
+    { id: 's', system: 'sticker', text: '限时', at: { cue: 's3' } },
+  ])
+  for (const { svml } of [scaffoldSvml(input), buildSvml(input)]) {
+    assert.doesNotMatch(svml, /typo:Stroke/)
+    assert.doesNotMatch(svml, /typo:Motion/)
+  }
+})
+
+test('skill 不存在 → buildViaHypit 走脚手架静态版兜底仍能出片（mock hypit）', { skip: process.platform === 'win32' && 'mock 用 shebang 脚本' }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'hypit-noskill-'))
+  try {
+    const bin = join(dir, 'fake-hypit')
+    await writeFile(bin, [
+      '#!/usr/bin/env node',
+      "const fs = require('node:fs')",
+      'const a = process.argv.slice(2)',
+      "if (a[0] === 'version') { console.log(JSON.stringify({ version: '0.0.0-mock' })); process.exit(0) }",
+      "if (a[0] === 'build') { console.log(JSON.stringify({ buildId: 'b-mock-0001' })); process.exit(0) }",
+      "if (a[0] === 'get') { fs.writeFileSync(a[a.indexOf('--to') + 1], 'mp4'); process.exit(0) }",
+      'process.exit(0)',
+      '',
+    ].join('\n'))
+    await chmod(bin, 0o755)
+    const font = join(dir, 'font.ttf')
+    await writeFile(font, 'ttf')
+    const r = await buildViaHypit({
+      workDir: dir, bin, fontPath: font, skillDir: join(dir, 'no-such-skill'),
+      input: base([{ id: 'c1', system: 'sys-caption', at: { cue: 's1' } }]),
+    })
+    assert.equal(r.ok, true, JSON.stringify(r))
+    if (r.ok) {
+      assert.ok(existsSync(r.mp4))
+      assert.ok(r.warnings.some((w) => w.includes('未装 hypit skill') && w.includes('动效缺失')), r.warnings.join('\n'))
+    }
+    const film = await readFile(join(dir, 'hypit', 'film.svml'), 'utf8')
+    assert.match(film, /<typo:Flow id="ev-c1"/)
+    assert.doesNotMatch(film, /typo:Stroke/)
+    assert.ok((await readFile(join(dir, 'hypit', 'film.scaffold.svml'), 'utf8')).includes(SCAFFOLD_PLACEHOLDER))
+    assert.match(await readFile(join(dir, 'hypit', 'build.log'), 'utf8'), /未装 hypit skill/)
+
+    // 员工照 skill 写好的 film.svml（有 film:Film、无静态版标记）→ 原样使用，不被覆盖
+    const authored = film.replace(/\s*<!-- clone:static-fallback[^>]*-->/, '')
+    await writeFile(join(dir, 'hypit', 'film.svml'), authored)
+    const r2 = await buildViaHypit({ workDir: dir, bin, fontPath: font, skillDir: join(dir, 'no-such-skill'), input: base([]) })
+    assert.equal(r2.ok, true)
+    assert.equal(await readFile(join(dir, 'hypit', 'film.svml'), 'utf8'), authored)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
