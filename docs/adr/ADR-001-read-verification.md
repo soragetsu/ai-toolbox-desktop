@@ -62,6 +62,23 @@
 
 **没做**：没放宽 schema 必填、没动 `MAX_IMAGES_PER_CALL`、没改 R2 / R3 / R5、没改 `verdict` 判据与 R4 提示词。
 
+### 补充（2026-10-28，[TASK-VERIFY-EVIDENCE-POOL](../TASK-VERIFY-EVIDENCE-POOL.md)）：按证据页成组排批，无证据 / 超上限如实记原因
+
+**为什么**：分批后 `task_mvs2v6kg_1` 为 `passed 39 / dropped 1 / unverified 44（全是 no-evidence）`。逐批看 `R4-verify-1..4` 的判定数是 10 + 10 + 10 + 10 = 40，
+即**进了核对的 40 条全部拿到了判定**；84 个条目里剩下的 44 条是被 `buildClaims` 的 `CLAIM_LIMIT = 40` 截掉的（注释是「超出核对上限（40 条）」），根本没进任何批。
+工单把原因归为「证据页不在本批图里」只说对了一半：旧选图逻辑确有「结论只要有**一个**证据页在池里就进批」的问题（跨页结论可能只带到一部分证据），但这次的 44 条主因是条数上限。
+
+**改了什么**（`plugins/clone/src/read.ts`）：
+
+1. `buildClaims` 不再截断，所有条目都生成结论并记 `pages`（证据引用的图）与 `checkable`（有图或有字可查）；钩子无证据时沿用旧行为（不生成结论、不计入统计）。
+2. 新增纯函数 `planVerifyBatches`：确定性贪心——每批以剩下的第一条起头，反复挑「加进来新增页最少」的结论，直到 10 条或再加就超 6 张图；**每条结论的证据页都 ⊆ 本批的图**，图 = 这批证据页的并集（同页结论只带 1 页，不凑满 6 张）。
+3. 没进批的原因分三类，不占批次、不发请求，统一记 `no-evidence`（原因码不新增），说明写在 `downgrade.note` 和 `R4-claims.json` 的新字段 `skip` 里：
+   `no-evidence`（本来就没有可核对证据，比如只引用镜头 id）、`pages-over-call`（一条结论证据就跨 > 6 张图）、`over-limit`（排满 `MAX_VERIFY_BATCHES` 批后剩下的，另记 `unsentPages`）。
+4. `CLAIM_LIMIT` = `MAX_VERIFY_BATCHES × VERIFY_CLAIMS_PER_BATCH` = **80**（原 40）。`expectedCalls` 的 R4 部分随之按 8 批报价：quick 2–10 次、full 2–17 次（原 2–6 / 2–13）。**代价**：80 条以上的片子核对轮从 4 次涨到 8 次，每批仍带全文转写。
+5. `R4-claims.json` 只增字段（`pages`、`skip`），已有字段与 `R4-verify-<批>.json` 格式不变。
+
+**没做**：没放宽 `verdict` 判据、没动 `MAX_IMAGES_PER_CALL` / `VERIFY_CLAIMS_PER_BATCH` / `MAX_VERIFY_BATCHES`、没动 R2 / R3 / R5 与提示词。
+
 ### 否决 / 暂缓的方案
 
 - **放宽到「1 页证据 + low confidence」**：代码里没有这个门槛可放宽（事实 2）；加一个「low」档只会再制造一种状态，却不会让 `passed` 变大。
@@ -78,7 +95,8 @@
 - **复核条件（有真机数据后）**：看 `analysis.checks.reasons`。
   - 以 `round-failed` 为主 → 去修细读 / 读字的预算与格式（P2-11 之后的残留），**不要**动核对门槛；
   - 以 `unverifiable` / `conflict` 为主 → 才轮到改 R4 提示词或让核对按页逐条问；
-  - 以 `no-evidence` 为主 → 加大 `MAX_VERIFY_BATCHES` 或提高取证页密度；
+  - 以 `no-evidence` 为主 → 先看 `R4-claims.json` 的 `skip.why`：`over-limit` 多 → 条目超过 80 条，考虑先合并 / 去重事件再核对，或加大 `MAX_VERIFY_BATCHES`；`no-evidence` 多 → 细读 / 读字给的证据不是图也不是字，回去修取证；`pages-over-call` 多 → 单条结论证据过散，考虑让模型只引用最关键的页；
   - 若 R4 全是 `keep` 而 `passed` 仍为 0 → 说明是统计 / 流程 bug，回来改本 ADR。
   - **实测 `round-failed` 为主，已按该条修细读预算与格式**
   - **实测 `round-failed` 也来自核对轮本身**（`task_mvrwgv37_1`：40 条 + 6 张图一批、预算 4816 → 8912 均在正文前撞上限）→ 已改为按结论数分批 + 批内预算（见 Decision「补充」）。下次复核：先看 `R4-verify-*.json` 是否还有 `ok=false`，再看 `R4-claims.json` 里 `round-failed` 是否只集中在个别批；若分批后仍各批都撞上限，再考虑减小 `VERIFY_CLAIMS_PER_BATCH` 或单独抬核对的基础预算，**仍不动判定门槛**
+  - **实测 `no-evidence` 44 条来自条数上限**（`task_mvs2v6kg_1`：84 条只核 40 条）→ 已改为按证据页成组排批 + 上限 80（见 Decision「补充 · EVIDENCE-POOL」）。下次复核：`no-evidence` 应只剩 `skip.why` 可解释的条目，`passed` 应接近「进批条数 − drop」；若进了批仍大量 `unverifiable`，再轮到看 R4 提示词。**未真机验证**
