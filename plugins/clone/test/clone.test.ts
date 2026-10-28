@@ -109,11 +109,11 @@ test('读图选择：不跟随统一模型；云端才审批；报价', () => {
   assert.match(tool.estimate!({}, 'cloud').items[0].note!, /1024 token/)
 })
 
-test('expectedCalls：quick / full 返回真实流程区间，full 覆盖实测 12 次', () => {
+test('expectedCalls：quick / full 返回真实流程区间（核对按 40 条 / 每批 10 条 = 4 批），full 覆盖实测 12 次', () => {
   const quick = expectedCalls('quick')
   const full = expectedCalls('full')
-  assert.deepEqual(quick, { min: 2, max: 5 })
-  assert.deepEqual(full, { min: 2, max: 12 })
+  assert.deepEqual(quick, { min: 2, max: 6 })
+  assert.deepEqual(full, { min: 2, max: 13 })
   assert.ok(quick.min < quick.max)
   assert.ok(full.min <= 12 && 12 <= full.max)
 })
@@ -123,7 +123,11 @@ test('verifyBatches：无结论不核对，结论很多但页少也封顶', () =
   assert.equal(verifyBatches(5, 0), 0)
   assert.equal(verifyBatches(1, 1), 1)
   assert.equal(verifyBatches(100, 1), MAX_VERIFY_BATCHES)
-  assert.equal(verifyBatches(1, 100), MAX_VERIFY_BATCHES)
+  assert.equal(verifyBatches(1000, 1000), MAX_VERIFY_BATCHES)
+  assert.equal(verifyBatches(1, 100), 1, '一条结论不需要多批')
+  assert.equal(verifyBatches(10, 6), 1)
+  assert.equal(verifyBatches(40, 6), 4, '40 条结论即使都在 6 张图里也按每批 10 条拆')
+  assert.equal(verifyBatches(40, 40), 7, '每条引用不同页时按每批 6 张图估')
 })
 
 test('clone.read estimate：按上限报价，文本展示区间与分批增量', () => {
