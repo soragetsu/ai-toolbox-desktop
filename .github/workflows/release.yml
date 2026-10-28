@@ -160,13 +160,15 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: |
-          shopt -s nullglob
           cd apps/desktop/release
           gh release delete test-mac --yes --cleanup-tag >/dev/null 2>&1 || true
           gh release create test-mac --draft \
             --title "macOS 测试包 ${GITHUB_SHA:0:7}" \
             --notes "手动触发的测试包（publish=none）：不含 dsh，高级模式走直连。commit ${GITHUB_SHA}，构建于 $(date -u +%FT%TZ)。"
-          gh release upload test-mac *.dmg *.zip *.blockmap latest-mac.yml --clobber
+          # 只传 mac target 一定会产出的 dmg / zip。不要加 latest-mac.yml 和 *.blockmap：
+          # publish=none 时 electron-builder 不生成 latest-mac.yml，而 gh 会把参数当 glob 展开，匹配不到直接报
+          # "no matches found for `latest-mac.yml`" 并退出 1（2026-10-28 实测），整个 job 就算失败。
+          gh release upload test-mac *.dmg *.zip --clobber
 
       - uses: actions/upload-artifact@v6
         # 额度满时不把 job 判失败：包已经传进上面的 draft Release 了
