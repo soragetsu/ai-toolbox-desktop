@@ -13,6 +13,18 @@
 2. 找不到任何入口回到「创建这条任务的那个对话」——对话页里只有新建的会话列表，任务卡上没有回链。
 3. 侧栏「最近」点一条办公室任务，页面只是停在/回到办公室，右侧并没有显示那条任务的步骤与产出。
 
+### 1.1 老板 15:2x 复现补充（截图佐证）
+
+- 右侧「产出」已经能列出 **17 条**（说明产出持久化已生效），可见的有 `structure.json` / `analysis.json` / `timeline.json` / `拆片报告.md` / `template.json` 等。
+- **只有 json 点得开**：点 `analysis.json` 会弹窗，视频 / 图片 / 其它类型点了没有窗。
+- 点侧栏「最近」那条任务，右侧确实显示了一张任务卡（有「← 全部任务」和标题），但**不是刚点的那一条**——停在原来的活动任务上。
+
+所以两个怀疑要写进日志验证：
+
+1. `outputPreviewKind(out)` 对不同 `kind` 的分支：`video` / `image` 走 `setViewer(true)` → `OutputViewer`；`other` 走 `openInFolder`（直接开资源管理器，不弹窗）。若 `kind` 判成 `other`，表现就是「点了没窗」；若判成 `text` 才能弹（json/md 正是 text）。
+2. 「最近」聚焦：`OfficePage.tsx` 的 `autoTask` ref 只在 `q` 变化时同步，且聚焦 effect 里 `if (id && state.tasks[id])` 才 `setFocus`；要确认点击后 `q.get('task')` 是否真是被点的那条 id（可能 `officeTaskQuery` 没被 `go()` 拼进 hash，或被 `recentChats` 分支抢走）。
+
+**复现请开控制台**：点「最近」打印 `location.hash`，点产出打印 `out.kind` 与 `outputPreviewKind(out)`，把结果写进 commit message。
 ## 2. 代码定位（逐个查，不要凭猜）
 
 ### A 产出卡点击
