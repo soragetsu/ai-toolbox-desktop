@@ -3,8 +3,8 @@
  *
  * v1 只导出文字三类：caption（逐段字幕）/ headline（大字）/ sticker（小标签）；graphic / broll / person 等进 warnings。
  * 遵守 CLONE-HYPIT-BRIDGE §8 的五个坑：
- *   ① id 全局唯一：事件一律 `ev-<id>`，配套节点再加前缀（w- 窗口 / c- 文案 / m- 动效 / p- 锚点），重名自动加序号；
- *   ② easing 只输出 linear | ease-in | ease-out | ease-in-out，别的值规整并记 warning；
+ *   ① id 全局唯一：事件一律 `ev-<id>`，配套节点再加前缀（w- 窗口 / c- 文案 / p- 锚点），重名自动加序号；
+ *   ② 不再生成 motion / keyframe（ADR-004，动效归 hypit 组件）；传入的 motion 只记 warning。normalizeEasing 与 ClipMotion 保留供将来重开；
  *   ③ 样式 recipe 走 `caption.*` / `film.main`；
  *   ④ during 一律指向 time:Timeline 下声明的 time:Window；
  *   ⑤ within 先声明 space:Frame（canvas.bounds 只给最外层 safe）。
@@ -95,61 +95,7 @@ interface Planned {
   text: string
   start: number
   end: number
-  motion: string[]
   point?: { x: number; y: number }
-}
-
-function motionFrames(ms: number | undefined, fps: number, fallback: number, max: number) {
-  const f = typeof ms === 'number' && ms > 0 ? Math.round((ms * fps) / 1000) : fallback
-  return Math.max(1, Math.min(f, Math.max(1, max - 1)))
-}
-
-/** 角色默认入场 + 事件 motion.kind → typo:Motion 的子元素 */
-function motionOf(e: ClipEvent, role: Role, span: number, fps: number, label: string, warnings: string[]): string[] {
-  const m = e.motion
-  const { easing, changed } = normalizeEasing(m?.easing)
-  if (changed) warnings.push(`${label}：easing「${String(m?.easing)}」hypit 不支持，已规整为 ${easing}`)
-  const dur = motionFrames(m?.durationMs, fps, role === 'caption' ? 8 : 14, span)
-  const rise = (dy: number) => [
-    `<typo:ItemKeyframe at="0" y="${dy}" opacity="0"/>`,
-    `<typo:ItemKeyframe at="${dur}" y="0" opacity="1" easing="${easing}"/>`,
-  ]
-  const base = role === 'headline' ? rise(60)
-    : role === 'sticker' ? [`<typo:ItemKeyframe at="0" scale="0.6" opacity="0"/>`, `<typo:ItemKeyframe at="${dur}" scale="1" opacity="1" easing="${easing}"/>`]
-    : rise(24)
-  const kind = m?.kind ? String(m.kind) : ''
-  if (!kind) return base
-  if (kind === 'reveal') {
-    const side = m?.from === 'bottom' ? 'clip-top' : 'clip-left'
-    return [`<typo:ItemKeyframe at="0" ${side}="100" opacity="1"/>`, `<typo:ItemKeyframe at="${dur}" ${side}="0" opacity="1" easing="${easing}"/>`]
-  }
-  if (kind === 'emphasis') {
-    const color = typeof e.style?.color === 'string' && /^#[0-9a-f]{3,8}$/i.test(e.style.color) ? e.style.color : '#ffd400'
-    const peak = Math.min(dur, Math.max(1, span - 1))
-    // 每个关键帧写全同一组属性（y / opacity / color），先上浮淡入再变色
-    return [
-      `<typo:ItemKeyframe at="0" y="24" opacity="0" color="#ffffff"/>`,
-      ...(peak >= 2 ? [`<typo:ItemKeyframe at="${Math.floor(peak / 2)}" y="0" opacity="1" color="#ffffff" easing="${easing}"/>`] : []),
-      `<typo:ItemKeyframe at="${peak}" y="0" opacity="1" color="${color}" easing="${easing}"/>`,
-    ]
-  }
-  if (kind === 'stagger') {
-    const units = typeof m?.units === 'number' && Number.isInteger(m.units) && m.units > 0 ? m.units : 0
-    if (!units) {
-      warnings.push(`${label}：stagger 未给单元数（motion.units），v1 退回整段入场（§8 坑 5）`)
-      return base
-    }
-    const step = Math.max(1, Math.round(((m?.staggerMs && m.staggerMs > 0 ? m.staggerMs : 60) * fps) / 1000))
-    const unitDur = Math.max(1, Math.min(dur, span - 1))
-    return [
-      `<typo:Sequence id="s-${label}" unit="grapheme" start-index="0" end-index="${units}" duration-frames="${unitDur}" stagger-frames="${step}">`,
-      `  <typo:Keyframe at="0" y="24" opacity="0"/>`,
-      `  <typo:Keyframe at="1" y="0" opacity="1" easing="${easing}"/>`,
-      `</typo:Sequence>`,
-    ]
-  }
-  warnings.push(`${label}：motion.kind「${kind}」v1 不导出，用默认入场`)
-  return base
 }
 
 function stickerPoint(e: ClipEvent, W: number, H: number, n: number): { x: number; y: number } {
@@ -207,9 +153,9 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
     let id = `ev-${slug(label)}`
     for (let k = 2; used.has(id); k++) id = `ev-${slug(label)}-${k}`
     used.add(id)
+    if (e.motion) warnings.push(`motion 已按 ADR-004 忽略：${label}`)
     planned.push({
       id, role, text, start, end,
-      motion: motionOf(e, role, end - start, fps, id, warnings),
       ...(role === 'sticker' ? { point: stickerPoint(e, W, H, stickers++) } : {}),
     })
   }
@@ -240,11 +186,11 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
   L.push(`  <media:Font id="face-cn" src="./${HYPIT_FONT_FILE}" weight="400" style="oblique"/>`)
   L.push('  <typo:Style id="st-caption" recipe={look.caption.points} font={face-cn}>')
   L.push('    <typo:Fill color="#ffffff"/>')
-  L.push('    <typo:Stroke color="#111111" width="6" placement="outside"/>')
+  L.push('    <typo:Stroke color="#111111" width="4" placement="outside"/>')
   L.push('  </typo:Style>')
   L.push('  <typo:Style id="st-headline" recipe={look.caption.hook} font={face-cn}>')
   L.push('    <typo:Fill color="#ffd400"/>')
-  L.push('    <typo:Stroke color="#111111" width="8" placement="outside"/>')
+  L.push('    <typo:Stroke color="#111111" width="4" placement="outside"/>')
   L.push('  </typo:Style>')
   L.push('  <typo:Style id="st-sticker" recipe={look.caption.accent} font={face-cn}>')
   L.push('    <typo:Fill color="#111111"/>')
@@ -254,10 +200,7 @@ export function buildSvml(input: HypitProjectInput): { svml: string; warnings: s
   for (const p of planned) {
     L.push('')
     L.push(`  <copy:Value id="c-${p.id}">${p.text}</copy:Value>`)
-    L.push(`  <typo:Motion id="m-${p.id}">`)
-    for (const k of p.motion) L.push(`    ${k}`)
-    L.push('  </typo:Motion>')
-    const common = `timeline={t.timeline} content={c-${p.id}} motion={m-${p.id}} during={t.w-${p.id}}`
+    const common = `timeline={t.timeline} content={c-${p.id}} during={t.w-${p.id}}`
     if (p.role === 'sticker') {
       L.push(`  <typo:Point id="${p.id}" ${common} point={p-${p.id}} style={st-sticker} z="60"/>`)
     } else if (p.role === 'headline') {

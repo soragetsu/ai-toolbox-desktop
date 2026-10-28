@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildSvml, buildSvs, HYPIT_EASINGS, type ClipEvent, type HypitProjectInput } from './svml'
+import { buildSvml, buildSvs, type ClipEvent, type HypitProjectInput } from './svml'
 import { buildViaHypit } from './run'
 
 const slots = [
@@ -38,19 +38,23 @@ test('3 段 caption + 1 headline → 4 个 typo:Flow，id 不冲突，during 全
   for (const m of svml.matchAll(/<typo:Flow [^>]*within=\{([^}]+)\}/g)) assert.ok(frames.has(m[1]))
 })
 
-test('motion.kind = reveal → typo:Motion 含 clip-left', () => {
-  const { svml } = buildSvml(base([{ id: 'r', system: 'sys-caption', at: { cue: 's2' }, motion: { kind: 'reveal', durationMs: 500 } }]))
-  const m = /<typo:Motion id="m-ev-r">([\s\S]*?)<\/typo:Motion>/.exec(svml)
-  assert.ok(m)
-  assert.match(m[1], /clip-left="100"/)
-  assert.match(m[1], /clip-left="0"/)
+test('不生成 typo:Motion / typo:Keyframe，motion 传入时每个事件记一条 warning', () => {
+  const events: ClipEvent[] = [
+    { id: 'r', system: 'sys-caption', at: { cue: 's1' }, motion: { kind: 'reveal', durationMs: 500 } },
+    { id: 'e', system: 'sys-headline', text: '大字', at: { cue: 's2' }, motion: { kind: 'emphasis', easing: 'out-quint' } },
+    { id: 's', system: 'sys-sticker', text: '限时', at: { cue: 's3' }, motion: { kind: 'stagger', units: 2 } },
+    { id: 'n', system: 'sys-caption', at: { cue: 's3' } },
+  ]
+  const { svml, warnings } = buildSvml(base(events))
+  assert.doesNotMatch(svml, /typo:Motion|typo:Keyframe|typo:ItemKeyframe|typo:Sequence|motion=|opacity=|easing=/)
+  for (const id of ['r', 'e', 's']) assert.equal(warnings.filter((w) => w === `motion 已按 ADR-004 忽略：${id}`).length, 1, id)
+  assert.equal(warnings.filter((w) => w.includes('motion 已按')).length, 3)
 })
 
-test('非法 easing 被规整成合法值 + 一条 warning', () => {
-  const { svml, warnings } = buildSvml(base([{ id: 'e', system: 'sys-headline', text: '大字', at: { cue: 's1' }, motion: { kind: 'reveal', easing: 'out-quint' } }]))
-  assert.doesNotMatch(svml, /out-quint/)
-  for (const m of svml.matchAll(/easing="([^"]+)"/g)) assert.ok((HYPIT_EASINGS as readonly string[]).includes(m[1]), m[1])
-  assert.equal(warnings.filter((w) => w.includes('out-quint')).length, 1)
+test('文字样式静态高对比：caption 白字，描边 ≤ 4', () => {
+  const { svml } = buildSvml(base([{ id: 'c', system: 'sys-caption', at: { cue: 's1' } }]))
+  assert.match(svml, /<typo:Style id="st-caption"[^>]*>\s*<typo:Fill color="#ffffff"\/>/)
+  for (const m of svml.matchAll(/<typo:Stroke [^>]*width="(\d+)"/g)) assert.ok(Number(m[1]) <= 4, m[1])
 })
 
 test('graphic / broll 事件不进 svml，进 warnings', () => {
