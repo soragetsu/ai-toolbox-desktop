@@ -19,8 +19,10 @@ export const VISION_FEATURE = 'clone.vision'
 export const CACHE_FILE = 'clone-read.json'
 /** 每一轮的原始输出 / 校验错误落盘目录（任务目录下），出问题时直接看 */
 export const ROUNDS_DIR = 'read-rounds'
-/** 核对轮最多分几批（每批 ≤ MAX_IMAGES_PER_CALL 张图），让引用不同拼图页的结论都有机会被核对 */
-export const MAX_VERIFY_BATCHES = 3
+/** 核对轮最多分几批（每批 ≤ MAX_IMAGES_PER_CALL 张图、≤ VERIFY_CLAIMS_PER_BATCH 条结论）：40 条通常 4 批，图分散时最多 8 批 */
+export const MAX_VERIFY_BATCHES = 8
+/** 核对轮每批最多几条结论：40 条 + 6 张图塞一批时实测正文前就撞长度上限、整批 round-failed（TASK-VERIFY-BATCHING） */
+export const VERIFY_CLAIMS_PER_BATCH = 10
 /** 一次读片最多核对多少条结论 */
 const CLAIM_LIMIT = 40
 /** 每次请求最多几张图（C1-C2-BRIEF §4.2：R4 ≤ 6，单段细读 2–3） */
@@ -87,18 +89,18 @@ export function visionSelectionKey(settings: Record<string, any>) {
 }
 export const visionRoute = (settings: Record<string, any>) => (visionSelectionKey(settings) === 'cloud' ? 'cloud' : 'own')
 
-/** 按结论数与可用页数保守估计 R4 批数；claims / pages 都是非负数量，0 结论或 0 可用页时不核对 */
+/** 按结论数与引用页数估计 R4 批数（每批 ≤ 10 条结论、≤ 6 张图；一条结论至少占一页，页数按 min(结论, 页) 计）；0 结论或 0 可用页时不核对 */
 export function verifyBatches(claims: number, pages: number): number {
   const nClaims = Math.max(0, Math.floor(Number(claims) || 0))
   const nPages = Math.max(0, Math.floor(Number(pages) || 0))
   if (!nClaims || !nPages) return 0
-  return Math.min(MAX_VERIFY_BATCHES, Math.max(1, Math.ceil(Math.max(nClaims, nPages) / MAX_IMAGES_PER_CALL)))
+  return Math.min(MAX_VERIFY_BATCHES, Math.max(1, Math.ceil(nClaims / VERIFY_CLAIMS_PER_BATCH), Math.ceil(Math.min(nClaims, nPages) / MAX_IMAGES_PER_CALL)))
 }
 
-/** 正常流程的调用区间：R1 / R5 各 1 次，R2 最多 6 段，R3 最多 1 次，R4 按证据分 0–3 批；失败重试另计 */
+/** 正常流程的调用区间：R1 / R5 各 1 次，R2 最多 6 段，R3 最多 1 次，R4 按结论数分 0–4 批（图很分散时可能更多）；失败重试另计 */
 export const expectedCalls = (depth: 'quick' | 'full'): { min: number; max: number } => {
   const base = 2
-  const verifyMax = verifyBatches(CLAIM_LIMIT, MAX_IMAGES_PER_CALL * MAX_VERIFY_BATCHES)
+  const verifyMax = verifyBatches(CLAIM_LIMIT, MAX_IMAGES_PER_CALL) // 正常情况：40 条结论都落在同一组 6 张图里 → 4 批
   return depth === 'quick'
     ? { min: base, max: base + verifyMax }
     : { min: base, max: base + MAX_SECTIONS + 1 + verifyMax }
@@ -168,11 +170,11 @@ class Reader {
   }
 
   /** 一轮结构化问答：普通格式失败重试一次；R2 长度失败最多放大两轮；配额用尽向上抛 */
-  async ask<T>(round: string, user: LlmContentPart[], schema: Schema, tag: string, check?: (v: any) => string[]): Promise<Ask<T>> {
+  async ask<T>(round: string, user: LlmContentPart[], schema: Schema, tag: string, check?: (v: any) => string[], budgetChars?: number): Promise<Ask<T>> {
     const nImg = user.filter((p) => p.type === 'image').length
     const isR2 = tag.startsWith('R2-')
     const maxAttempts = isR2 ? 3 : 2
-    const textChars = isR2 ? user.reduce((n, p) => n + (p.type === 'text' ? p.text.length : 0), 0) : 0
+    const textChars = budgetChars ?? (isR2 ? user.reduce((n, p) => n + (p.type === 'text' ? p.text.length : 0), 0) : 0)
     const pagesUsed = user.flatMap((p) => (p.type === 'text' ? [...p.text.matchAll(/^拼图页 ([\w.-]+)/gm)].map((m) => m[1]) : []))
     const trace: { attempt: number; maxTokens: number; raw?: string; errors?: string[]; callError?: string }[] = []
     const fin = async (res: Ask<T>): Promise<Ask<T>> => {
@@ -505,16 +507,23 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const outcomes = new Map<string, string>()
   let remaining = claims
   for (let batch = 1; batch <= MAX_VERIFY_BATCHES && remaining.length; batch++) {
-    const imgs = pickImages(r, remaining)
-    const list = remaining.filter((c) => c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && imgs.includes(im)) || r.ev.hasWord(x) }))
+    const pool6 = pickImages(r, remaining)
+    const inPool = (c: Claim) => c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && pool6.includes(im)) || r.ev.hasWord(x) })
+    // 每批 ≤ VERIFY_CLAIMS_PER_BATCH 条：同一组图能覆盖的结论再按条数切，不再整组一次送
+    const list = remaining.filter(inPool).slice(0, VERIFY_CLAIMS_PER_BATCH)
     if (!list.length) break
+    const used = new Set(list.flatMap((c) => c.evidence.map((x) => r.ev.imageOf(x)).filter((x): x is string => !!x)))
+    const imgs = pool6.filter((im) => used.has(im)) // 只带这批结论引用到的图
     for (const c of list) covered.set(c.id, batch)
-    const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`), '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
+    const claimLines = list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`)
+    const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...claimLines, '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
     for (const im of imgs) {
       const page = [...r.ev.pages.values()].find((p) => p.path === im)
       parts.push({ type: 'text', text: page ? `拼图页 ${page.id}：` : `帧 ${im}：` }, await r.image(im))
     }
-    const a = await r.ask<{ verdicts: Verdict[] }>('核对', parts, R4_SCHEMA, `R4-verify-${batch}`)
+    // 批内预算 = readBudget(图数, 本批结论字符数)：判定逐条回写，输出量随结论条数 / 长度涨；转写每批相同，不计入
+    const claimChars = claimLines.reduce((n, l) => n + l.length, 0)
+    const a = await r.ask<{ verdicts: Verdict[] }>('核对', parts, R4_SCHEMA, `R4-verify-${batch}`, undefined, claimChars)
     if (a.ok) {
       for (const v of a.value.verdicts) {
         const prev = verdicts.get(v.id)
@@ -522,7 +531,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
         verdicts.set(v.id, v)
       }
     } else {
-      r.downgrade(`核对轮失败，结论都标为未核对：${a.error}`)
+      r.downgrade(`核对第 ${batch} 批失败，这批 ${list.length} 条结论标为未核对（其它批照常）：${a.error}`)
       for (const c of list) roundFailed.add(c.id)
     }
     remaining = remaining.filter((c) => !covered.has(c.id))
