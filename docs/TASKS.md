@@ -12,12 +12,12 @@
 | [TASK-EDITOR-OWNERSHIP](./TASK-EDITOR-OWNERSHIP.md) | 画面编排权交给剪辑师（按读片证据选素材与工具）+ 出片自检 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-QUOTE-SKIP-FREE](./TASK-QUOTE-SKIP-FREE.md) | 免费模式下跳过「确认报价」阻塞卡，拆完直接开工 | Claude（账号 A） | Sonnet 5.5 | 已完成（代码与单测；真机截图待验） | Claude Sonnet 5.5 账号 A · 2026-10-29 | 2026-10-29 |
 | [TASK-PROGRESS-AND-CANCEL](./TASK-PROGRESS-AND-CANCEL.md) | 进度条改「已用时间」+ 读片阶段上报；取消/交接不进审批 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
-| [TASK-HYPIT-WARN-FIX](./TASK-HYPIT-WARN-FIX.md) | 有动效却报「脚手架静态版出片」（告警判定错） | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude Sonnet 5.5 账号 A · 2026-10-29 01:58 | — |
+| [TASK-HYPIT-WARN-FIX](./TASK-HYPIT-WARN-FIX.md) | 有动效却报「脚手架静态版出片」（告警判定错） | Claude（账号 A） | Sonnet 5.5 | 已完成（8701195） | Claude Sonnet 5.5 账号 A · 2026-10-29 01:58 | — |
 | [TASK-SVML-PRIMITIVE-MOTION](./TASK-SVML-PRIMITIVE-MOTION.md) | 生成器改「按读片结果写原语关键帧」（rise/wipe/pop/settle），不做组件库 | Claude（账号 B） | Opus 5.5 | 已完成（单测 + 真机 15s 片已验） | Claude Opus 5.5（账号 B），开始 2026-10-29 02:01 | 2026-10-29 02:51 `3352d80` |
 | [TASK-HYPIT-SKILL-EMPLOYEE](./TASK-HYPIT-SKILL-EMPLOYEE.md) | `.svml` 改脚手架，组件编排由 hypit skill 指导（员工写） | Claude（账号 B） | Opus 5.5 | 已完成（代码与单测；真机待验） | Claude Opus 5.5（账号 B），开始 2026-10-29 01:21 | 2026-10-29 `f83aee3` |
-| [TASK-HYPIT-NO-MOTION](./TASK-HYPIT-NO-MOTION.md) | 生成器不再生成 motion（静态但清晰，动效交给组件） | Claude（账号 A） | Sonnet 5.5 | 正在做（接手：Claude Sonnet 5.5 账号 A） | 2026-10-29 00:06 | — |
+| [TASK-HYPIT-NO-MOTION](./TASK-HYPIT-NO-MOTION.md) | 生成器不再生成 motion（静态但清晰，动效交给组件） | Claude（账号 A） | Sonnet 5.5 | 已完成（1f589a0） | 2026-10-29 00:06 | — |
 | [TASK-COMPONENT-INSTALL-FIX](./TASK-COMPONENT-INSTALL-FIX.md) | 组件安装失败：命令交互式 + 只装 skill 没装 CLI（改多步非交互） | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude（账号 A，2026-10-28 开始） | 2026-10-28 |
-| [TASK-HYPIT-BUILD](./TASK-HYPIT-BUILD.md) | `clone.buildViaHypit` + `.svml` 生成器（事件→组件，失败回退 render-kit） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-HYPIT-BUILD](./TASK-HYPIT-BUILD.md) | `clone.buildViaHypit` + `.svml` 生成器（事件→组件，失败回退 render-kit） | Claude（账号 B） | Opus 5.5 | 已完成（4139c68） | — | — |
 | [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 22:27 开始） | 2026-10-28 22:55 |
 | [TASK-PROMPT-TEMPLATES](./TASK-PROMPT-TEMPLATES.md) | 提示词分块模板 + 轴参数（同输入逐字节稳定） | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
 | [TASK-COMPONENT-CATALOG](./TASK-COMPONENT-CATALOG.md) | 组件库入口（检测+引导+能力发现） | — | — | **暂缓**（等复刻闭环，见工单 §5） | — | — |
