@@ -35,6 +35,15 @@
 - `docs/DSH.md` 补一句：复刻任务的组件编排由 hypit skill 指导，代码不内置组件知识；
 - `docs/CLONE-HYPIT-BRIDGE.md` §3 表格标注「组件选择 = 员工 + skill」。
 
+### 2.4 必须顺手修掉：不要生成 `typo:Stroke`
+
+实测证据（2026-10-29）：`<typo:Stroke color="#111111" width="4" placement="outside"/>` 会**吞掉字形填充** ——
+同一条片，只删掉 Stroke，文字就从「深灰看不清」变成「金黃/白色清晰」。所以：
+
+- 脚手架与 `scaffoldSvml` **不输出 `typo:Stroke`**；
+- 需要描边时（例如深色实拍底），用 `look.svs` 里的 `stroke-width`/`stroke-color`（Recipe 层）而不是 Style 子元素，
+  并在工单末尾写清验证方法。
+
 ## 3. 不要做
 
 - 不要修改 hypit skill 的内容（官方维护，我们只读）

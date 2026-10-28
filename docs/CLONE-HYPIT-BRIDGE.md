@@ -183,3 +183,6 @@ export const PRODUCT_SHOT = {
 
 **这条样片的产物**：`zh-motion.mp4`（15s / 1080×1920 / 450 帧），三段动效分别是
 整段上浮淡入（`y` + `opacity`）、左侧擦除揭开（`clip-left`）、缩放落定（`scale` + `blur`）。
+
+**第六个坑（2026-10-29 实测）**：`<typo:Stroke width="4" placement="outside"/>` 会吞掉字形填充 —— 白字会变成深灰「看不清」。
+同一条片只删 Stroke 就恢复正常。需要描边时用 `look.svs` 的 `stroke-width`/`stroke-color`，别用 Style 子元素。
