@@ -18,13 +18,25 @@ type SchemaType = 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolea
 
 const typeOf = (v: unknown): SchemaType => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'number') : (typeof v as SchemaType))
 
-export function normalize(v: unknown, s: Schema): unknown {
-  if (Array.isArray(v) && s.items) return v.map((x) => normalize(s.items?.type === 'object' && s.items.required?.includes('q') && typeof x === 'string' ? { q: x } : x, s.items!))
+export function normalize(v: unknown, s: Schema, onDrop?: () => void): unknown {
+  if (Array.isArray(v) && s.items) {
+    const question = s.items.type === 'object' && s.items.required?.includes('q')
+    return v.flatMap((x) => {
+      if (question && typeof x === 'string') return [{ q: x }]
+      if (question && x && typeof x === 'object' && !Array.isArray(x)) {
+        const item = x as Record<string, unknown>
+        const q = ['q', 'question', 'text', 'title'].map((k) => item[k]).find((text) => typeof text === 'string' && text.trim())
+        if (!q) { onDrop?.(); return [] }
+        return [normalize({ ...item, q }, s.items!, onDrop)]
+      }
+      return [normalize(x, s.items!, onDrop)]
+    })
+  }
   if (!v || typeof v !== 'object' || !s.properties) return v
   const out = { ...(v as Record<string, unknown>) }
   for (const [k, sub] of Object.entries(s.properties)) {
     if (out[k] === null && !s.required?.includes(k)) delete out[k]
-    else if (out[k] !== undefined) out[k] = normalize(out[k], sub)
+    else if (out[k] !== undefined) out[k] = normalize(out[k], sub, onDrop)
   }
   return out
 }
@@ -57,17 +69,21 @@ export function validate(v: unknown, s: Schema, path = '$', out: string[] = []):
   return out
 }
 
+export const isJsonTruncationError = (message: string) => /Expected ',' or '(?:\]|})'|Unterminated string|Unexpected end of JSON input|after property value/i.test(message)
+
 /** 从模型回复里取 JSON：容忍 ```json 围栏、前后多余文字、<think> 块 */
 export function extractJson(text: string): unknown {
   let t = String(text ?? '').replace(/<think>[\s\S]*?<\/think>/g, '').trim()
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(t)
   if (fence) t = fence[1].trim()
+  let parseError: unknown
   try {
     return JSON.parse(t)
-  } catch { /* 再试截取 */ }
+  } catch (e) { parseError = e }
   const a = t.indexOf('{')
   const b = t.lastIndexOf('}')
   if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1))
+  if (parseError instanceof Error && isJsonTruncationError(parseError.message)) throw parseError
   throw new Error('回复里没有 JSON 对象')
 }
 

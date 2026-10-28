@@ -382,3 +382,37 @@ test('readBudget：短转写只增加少量余量，贴近基础预算', () => {
   assert.ok(short >= base)
   assert.ok(short - base <= 50, `${base} → ${short}`)
 })
+
+test('clone.read：openQuestions 空对象丢弃并计 dropped，不让 R2 整段失败', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-empty-question-'))
+  const task = await makeTask(root)
+  const f = fakeLlm()
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    const res = await f.llm(feature, req)
+    if (roundOf(textOf(req)) === 'r2') return { ...res, content: JSON.stringify({ events: [], shots: [], openQuestions: [{}] }) }
+    return res
+  }
+  const r = await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, llm))
+  const a = JSON.parse(readFileSync(r.outputs[0], 'utf8'))
+  assert.equal(a.checks.dropped, 3, '两段各丢弃 1 个空问题，另有 1 个无效证据系统')
+  assert.equal(a.checks.reasons?.['round-failed'], undefined)
+  assert.equal(f.calls.filter((c) => c.round === 'r2').length, 2)
+  const d = JSON.parse(readFileSync(join(task.dataDir, 'assets', task.taskId, 'read-rounds', 'R2-t1.json'), 'utf8'))
+  assert.equal(d.ok, true)
+  assert.deepEqual(d.value.openQuestions, [])
+})
+
+test('clone.read：R2-t1 长转写按自适应预算一次通过', { skip: !hasFfmpeg && '没有 ffmpeg' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'clone-long-transcript-'))
+  const task = await makeTask(root)
+  const s: Structure = JSON.parse(readFileSync(task.structurePath, 'utf8'))
+  s.speech.words = Array.from({ length: 800 }, (_, k) => ({ id: k < 4 ? `w${k + 1}` : `w-long-${k}`, seg: 'u1', text: '长', startMs: 200 + (k % 10) * 10, endMs: 300 + (k % 10) * 10 })) as any
+  writeFileSync(task.structurePath, JSON.stringify(s, null, 2))
+  const f = fakeLlm()
+  await readClone({ taskId: task.taskId }, ctxOf(task.dataDir, f.llm))
+  const d = JSON.parse(readFileSync(join(task.dataDir, 'assets', task.taskId, 'read-rounds', 'R2-t1.json'), 'utf8'))
+  assert.equal(d.ok, true)
+  assert.equal(d.attempts.length, 1)
+  assert.ok(d.attempts[0].maxTokens > readBudget({ images: d.images }))
+  assert.ok(d.attempts[0].maxTokens <= READ_MAX_TOKENS)
+})

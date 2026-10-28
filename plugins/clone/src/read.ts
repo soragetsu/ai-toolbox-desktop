@@ -11,7 +11,7 @@ import {
   r1Prompt, r2Prompt, retryPrompt, shapeHint, vocabForPrompt,
 } from './prompts'
 import { REPORT_FILE, renderReport } from './report'
-import { R4_SCHEMA, R5_SCHEMA, extractJson, normalize, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
+import { R4_SCHEMA, R5_SCHEMA, extractJson, isJsonTruncationError, normalize, r1Schema, r2Schema, r3Schema, validate, type Schema } from './schema'
 import { isLengthLimitError } from './script'
 import type { Analysis, Confidence, Downgrade, DowngradeCode, OnScreenText, OpenQuestion, Timeline, TimelineEvent, TimelineSection } from './types'
 
@@ -217,13 +217,13 @@ class Reader {
       let errors: string[]
       let value: any
       try {
-        value = normalize(extractJson(text), schema)
+        value = normalize(extractJson(text), schema, () => { this.checks.dropped++ })
         errors = validate(value, schema)
         if (!errors.length && check) errors = check(value)
       } catch (e: any) {
         const msg = String(e?.message ?? e)
         errors = [msg]
-        if (attempt < maxAttempts - 1 && /Expected ',' or ']'|Unterminated string|Unexpected end of JSON input/i.test(msg)) {
+        if (attempt < maxAttempts - 1 && isJsonTruncationError(msg)) {
           trace[trace.length - 1].errors = errors
           growBudget(attempt + 1, String(text).slice(0, 8000))
           continue

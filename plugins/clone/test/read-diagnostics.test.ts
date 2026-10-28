@@ -192,3 +192,44 @@ test('细读归一化：events[] 缺 at 仍然失败', () => {
   const value = normalize(input, schema)
   assert.ok(validate(value, schema).some((e) => e === '$.events[0].at 缺失'))
 })
+
+async function truncationBudget(raw: string) {
+  const root = mkdtempSync(join(tmpdir(), 'clone-diag-truncation-'))
+  const { dataDir, dir } = makeTask(root)
+  const f = fake(keepAll)
+  const requests: LlmCallRequest[] = []
+  let truncated = false
+  const llm: PluginContext['llm'] = async (feature, req) => {
+    requests.push(req)
+    if (!truncated && /概览拼图/.test(textOf(req))) {
+      truncated = true
+      return { content: raw, provider: '假', model: 'fake' }
+    }
+    return f.llm(feature, req)
+  }
+  await readClone({ taskId: 'diag1', depth: 'quick' }, ctxOf(dataDir, llm))
+  const r1 = requests.filter((req) => /概览拼图/.test(textOf(req)))
+  const d = JSON.parse(readFileSync(join(dir, 'read-rounds', 'R1-overview.json'), 'utf8'))
+  return { r1, d }
+}
+
+test("细读重试：Expected ',' or '}' after property value 触发放大预算", async () => {
+  const { r1, d } = await truncationBudget('{"events":{"a":1 "b":2}}')
+  assert.equal(r1.length, 2)
+  assert.ok(r1[1].maxTokens! > r1[0].maxTokens!)
+  assert.match(d.attempts[0].errors[0], /Expected ',' or '}' after property value/)
+})
+
+test('细读重试：Unexpected end of JSON input 触发放大预算', async () => {
+  const { r1, d } = await truncationBudget('{"events":')
+  assert.equal(r1.length, 2)
+  assert.ok(r1[1].maxTokens! > r1[0].maxTokens!)
+  assert.match(d.attempts[0].errors[0], /Unexpected end of JSON input/)
+})
+
+test('细读归一化：openQuestions 缺 q 时依次使用 question / text / title', () => {
+  const schema = r2Schema(EVENT_KINDS, FRAMINGS)
+  const value = normalize(r2With({}, [{ question: '问题 A' }, { text: '问题 B' }, { title: '问题 C' }]), schema) as any
+  assert.deepEqual(value.openQuestions.map((q: any) => q.q), ['问题 A', '问题 B', '问题 C'])
+  assert.deepEqual(validate(value, schema), [])
+})
