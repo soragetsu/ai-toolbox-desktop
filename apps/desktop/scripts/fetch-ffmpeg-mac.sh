@@ -43,7 +43,20 @@ fetch_arch() { # arm64 | x64
     local expected=${!var}
     local url="https://ffmpeg.martin-riedl.de/download/macos/$remote/$build/$tool.zip"
     echo "下载 $url"
-    curl -fsSL --retry 3 --retry-delay 5 -o "$tmp/$tool.zip" "$url"
+    # 该站点偶尔在传输中途断开（CI 上实测 curl: (92) HTTP/2 stream ... INTERNAL_ERROR，7 分钟后失败）：
+    # 强制 HTTP/1.1 + 内层重试 + 外层 3 次重下，避免一次抖动毁掉整轮打包
+    local attempt
+    for attempt in 1 2 3; do
+      if curl -fsSL --http1.1 --retry 3 --retry-delay 5 --retry-all-errors \
+        --connect-timeout 30 --speed-limit 1024 --speed-time 60 \
+        -o "$tmp/$tool.zip" "$url"; then
+        break
+      fi
+      echo "下载失败（第 $attempt/3 次，$tool $arch）" >&2
+      rm -f "$tmp/$tool.zip"
+      if [[ $attempt == 3 ]]; then rm -rf "$tmp"; exit 1; fi
+      sleep 10
+    done
     local actual; actual=$(sha256 "$tmp/$tool.zip")
     if [[ $expected == print ]]; then
       echo "⚠ 未校验：$tool.zip（$arch）实际 SHA256 = $actual"
