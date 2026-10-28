@@ -313,7 +313,12 @@ const api = {
     pickFile: (): Promise<TaskFile[]> => ipcRenderer.invoke('files:pickFile'),
     pickDir: (): Promise<string | null> => ipcRenderer.invoke('files:pickDir'),
     /** 拖拽进来的 File → 本地绝对路径（Electron 32+ 已移除 File.path） */
-    pathOf: (f: File) => webUtils.getPathForFile(f),
+    pathOf: (f: File) => {
+      const p = webUtils.getPathForFile(f)
+      // 登记为用户授权路径（只读预览 / 打开 / isDir 才认它）；同步发送，保证随后的 isDir / mediaUrl 已能放行
+      if (p) ipcRenderer.sendSync('files:grantDropped', p)
+      return p
+    },
     showInFolder: (p: string) => ipcRenderer.invoke('files:showInFolder', p),
     openPath: (p: string) => ipcRenderer.invoke('files:openPath', p),
     /** 只读预览文本类产出（.json / .md / .txt 等），超过 512KB 截断 */

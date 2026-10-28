@@ -1,7 +1,7 @@
 import { protocol, net, shell, clipboard, nativeImage, type CustomScheme } from 'electron'
-import { pathToFileURL } from 'node:url'
-import { existsSync } from 'node:fs'
 import { isInside, isInsideAny } from './asset-roots'
+import { assertReadable } from './read-guard'
+import { serveAsset } from './file-fence'
 
 export { isInside, isInsideAny }
 
@@ -23,36 +23,29 @@ export const assetScheme: CustomScheme = {
 /**
  * 只读预览的根：dataDir 之外可加 extraReadRoots（agent 产物目录 <userData>/workspaces）。
  * 写操作（copyAsset 等）仍只认 dataDir，见下面的 assertInside。
+ * 校验含 realpath 复核（符号连结 / junction 逃逸、不存在一律 404），见 file-fence.ts 的 serveAsset。
  */
 export function handleAssetProtocol(roots: { dataDir: string; extraReadRoots?: string[] }) {
   const readRoots = [roots.dataDir, ...(roots.extraReadRoots ?? [])]
-  protocol.handle(ASSET_SCHEME, async (req) => {
-    try {
-      const u = new URL(req.url)
-      const p = decodeURIComponent(u.pathname.replace(/^\/+/, ''))
-      if (!isInsideAny(readRoots, p) || !existsSync(p)) return new Response('Not Found', { status: 404 })
-      // 透传 Range 等请求头，视频可拖动
-      return net.fetch(pathToFileURL(p).toString(), { headers: req.headers })
-    } catch {
-      return new Response('Bad Request', { status: 400 })
-    }
-  })
+  protocol.handle(ASSET_SCHEME, (req) => serveAsset(req, readRoots, (url, init) => net.fetch(url, init)))
 }
+
+export const ASSET_OUTSIDE_ERROR = '只能操作素材库内的文件'
 
 export function assertInside(dataDir: string, p: string) {
-  if (typeof p !== 'string' || !isInside(dataDir, p)) throw new Error('只能操作素材库内的文件')
+  if (typeof p !== 'string' || !isInside(dataDir, p)) throw new Error(ASSET_OUTSIDE_ERROR)
 }
 
-/** 在文件夹中显示：只读，可用于所有读根 */
-export function revealAsset(roots: string[], p: string) {
-  if (typeof p !== 'string' || !isInsideAny(roots, p)) throw new Error('只能操作素材库内的文件')
-  shell.showItemInFolder(p)
+/** 在文件夹中显示：只读，可用于所有读根；须已存在且 realpath 仍在根内 */
+export async function revealAsset(roots: string[], p: string) {
+  shell.showItemInFolder(await assertReadable(roots, p, { error: ASSET_OUTSIDE_ERROR }))
 }
 
-/** 复制图片到剪贴板（同时带上文件路径文本，方便粘贴到聊天软件或文件管理器） */
-export function copyAsset(dataDir: string, p: string) {
+/** 复制图片到剪贴板（同时带上文件路径文本，方便粘贴到聊天软件或文件管理器）；仍只认 dataDir，并做 realpath 复核 */
+export async function copyAsset(dataDir: string, p: string) {
   assertInside(dataDir, p)
-  const img = nativeImage.createFromPath(p)
+  const real = await assertReadable([dataDir], p, { error: ASSET_OUTSIDE_ERROR })
+  const img = nativeImage.createFromPath(real)
   if (img.isEmpty()) {
     clipboard.writeText(p)
     return { image: false }

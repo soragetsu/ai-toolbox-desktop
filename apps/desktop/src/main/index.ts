@@ -18,6 +18,7 @@ import { getToken, isOffline, OFFLINE_ERROR, registerAuthIpc, trackResponse } fr
 import { loadSettings, saveSettings, sanitizePatch, type UserSettings } from './settings'
 import { assetScheme, handleAssetProtocol, revealAsset, copyAsset, isInside } from './assets'
 import { mediaScheme, registerMediaHandlers } from './media'
+import { ReadGrants } from './read-grants'
 import { dshUpstream, llmCall, llmTarget, registerLlmIpc, type DshUpstream, type LlmHost } from './llm'
 import { bindSpeechSettings, registerSpeechIpc } from './speech'
 import { bindGrsaiSettings, registerGrsaiIpc } from './grsai'
@@ -326,7 +327,8 @@ app.whenReady().then(async () => {
   initCreativeCustomLayer(userSettings)
   initCreativeFullAccess(userSettings)
   handleAssetProtocol({ dataDir, extraReadRoots: [assetReadRoot()] })
-  registerMediaHandlers(() => [dataDir, assetReadRoot()])
+  // 只读根之外，用户亲自选择 / 拖入过的路径也可预览与打开（持久化在 userData，见 read-grants.ts）
+  registerMediaHandlers(() => [dataDir, assetReadRoot()], new ReadGrants(join(app.getPath('userData'), 'read-grants.json')))
   createWindow()
   registerDouyinBrowser(win)
   // 跟随系统主题时，系统深浅色切换后同步窗口底色

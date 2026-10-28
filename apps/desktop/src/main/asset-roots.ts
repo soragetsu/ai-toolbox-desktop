@@ -10,3 +10,8 @@ export function isInside(root: string, p: string) {
 export function isInsideAny(roots: string[], p: string) {
   return typeof p === 'string' && roots.some((r) => isInside(r, p))
 }
+
+/** p 就是 base 本身，或位于 base 之内（用户亲自选择的文件 / 文件夹授权用：选中的文件夹本身也要能判断） */
+export function isSameOrInside(base: string, p: string) {
+  return typeof p === 'string' && (relative(resolve(base), resolve(p)) === '' || isInside(base, p))
+}
