@@ -10,7 +10,7 @@
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-OFFICE-CLICKTHROUGH](./TASK-OFFICE-CLICKTHROUGH.md) | 产出卡点开没反应 / 回不到原始对话 / 最近任务不聚焦 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
-| [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
+| [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-IPC-GUARDS](./TASK-IPC-GUARDS.md) | 启动时 office IPC 噪音 + `files:readText` 无路径围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（未跑 dev 人工项） | Claude（账号 A） | `61ac072` |
 | [TASK-ARTIFACT-READ-FENCE](./TASK-ARTIFACT-READ-FENCE.md) | 工作区围栏与产物位置矛盾（P2-10）：智能体读不到工具产出 | Claude（账号 B） | Opus 5.5 | 已完成（未用真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 06:16 开始） | `b8df0fc` |
 | [TASK-E2E-MEMORY-CLASSIFY](./TASK-E2E-MEMORY-CLASSIFY.md) | custom-e2e 的 g-memory 用例一直红（分配失败被记成 frame） | Kimi | K3.1 Pro | 已完成 | Kimi | `3332179` |
@@ -27,15 +27,17 @@
 （待接的排最上面，已完成的行保留，方便回溯谁做过什么。）
 
 ## 并行分组（避免撞文件）
+## 并行分组（只有两张待接，互不撞文件）
 
-| 组 | 工单 | 独占目录 |
-| --- | --- | --- |
-| A | IPC-GUARDS | `apps/desktop/src/main/{index,media}.ts`、`packages/office` 的读取入口 |
-| B | ARTIFACT-READ-FENCE | `packages/plugin-sdk/src/workspace.ts`、`packages/agent/src/dsh/`（只读 mode）、`docs/adr/` |
-| C | E2E-MEMORY-CLASSIFY | `plugins/render-kit/test/`、`src/custom-render.ts` 的阶段映射 |
+| 组 | 工单 | 执行者 / 模型 | 独占目录 |
+| --- | --- | --- | --- |
+| A | OFFICE-CLICKTHROUGH | Claude 账号 A / Sonnet 5.5 | `components/office/*`、`components/Sidebar.tsx`、`App.tsx`、`lib/route-query.ts` |
+| B | READ-NORMALIZE | Kimi / K3.1 Pro | `plugins/clone/src/{read,schema}.ts`、`plugins/clone/test/`、`docs/adr/ADR-001*` |
 
-A 与 C 同属 `packages/agent` 但文件不重叠；C 已完成，A 可以直接开工。
-B 与两者都不冲突。
+两张没有交集，可以同时开工。
 
-下一批候选（等有空余执行者再派）：工作区围栏策略（P2-10，`packages/plugin-sdk/src/workspace.ts`，建议 Opus）、
-`custom-e2e` 的 `g-memory` 断言（`plugins/render-kit/test/`，建议 Haiku）、读片 `expectedCalls` 因分批核对偏低（`plugins/clone/src/read.ts`，建议 Sonnet）。
+## 下一批候选（等有人交单再派，别提前开工）
+
+- 自定义动效层「定性为脚本跨帧状态」这条要复核（`plugins/render-kit`，建议 Opus）
+- 读片 `expectedCalls` 之外，读图预算上限是否要跟着 R2 长度一起提（`plugins/clone`，建议 Sonnet）
+- `files:readText` 之外的其它 IPC 是否也缺路径围栏（`apps/desktop/src/main`，建议 Sonnet）
