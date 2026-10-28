@@ -142,8 +142,20 @@ class Reader {
     this.durationMs = s.source.durationMs
   }
 
+  /** 阶段计数：note 里一并带上「细读 3/5 段 · 核对 4/8 批」 */
+  stage: { r2?: [number, number]; r4?: [number, number] } = {}
+
+  /** 上报阶段 note（不报百分比：步数不可知）；失败只 warn，不影响读片 */
   progress(v: number, note: string) {
-    this.ctx.progress(this.progressId, Math.min(0.99, v), note)
+    try {
+      const parts = [note]
+      const { r2, r4 } = this.stage
+      if (r2 && !/^细读/.test(note)) parts.push(`细读 ${r2[0]}/${r2[1]} 段`)
+      if (r4 && !/^核对/.test(note)) parts.push(`核对 ${r4[0]}/${r4[1]} 批`)
+      this.ctx.progress(this.progressId, Math.min(0.99, v), parts.join(' · '))
+    } catch (e) {
+      console.warn('[clone.read] 阶段上报失败（已忽略）：', e)
+    }
   }
 
   async image(rel: string): Promise<LlmContentPart> {
@@ -389,6 +401,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   }
   const R1: R1Out = r1.ok ? r1.value : fallbackR1(s)
   if (!r1.ok) r.downgrade(`粗读未得出结构化结果，已按镜头 / 口播机械分段：${r1.error}`)
+  r.progress(0.12, '粗读完成')
 
   const rawFmtId = typeof R1.format?.id === 'string' ? R1.format.id.trim() : ''
   const fmtId = rawFmtId.slice(0, 40).replace(/[^A-Za-z0-9一-鿿_-]/g, '')
@@ -434,6 +447,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   if (depth === 'full') {
     const targets = sections.filter((x) => x.detail).slice(0, MAX_SECTIONS)
     let done = 0
+    r.stage.r2 = [0, targets.length]
     // 先串行出拼图（ffmpeg），再并发问模型（上限 3）
     for (const sec of targets) {
       const span = sec.endMs - sec.startMs
@@ -450,7 +464,8 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
         ...(await r.pageParts(sec.pages.slice(0, 3))),
       ]
       const a = await r.ask<any>(`细读「${sec.phase}」`, user, r2Schema(EVENT_KINDS, FRAMINGS), `R2-${sec.id}`)
-      r.progress(0.3 + 0.3 * (++done / targets.length), `细读 ${done}/${targets.length} 段`)
+      r.stage.r2 = [++done, targets.length]
+      r.progress(0.3 + 0.3 * (done / targets.length), `细读 ${done}/${targets.length} 段`)
       if (!a.ok) return r.downgrade(`细读「${sec.phase}」失败，这段只保留粗读结论：${a.error}`, sec.startMs)
       for (const e of a.value.events ?? []) {
         const evd = r.ev.filter(e.evidence)
@@ -512,6 +527,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const plan = planVerifyBatches(claims)
   plan.batches.forEach((b, k) => { for (const id of b.ids) covered.set(id, k + 1) })
   const byId = new Map(claims.map((c) => [c.id, c]))
+  r.stage.r4 = [0, plan.batches.length]
   for (const [k, b] of plan.batches.entries()) {
     const batch = k + 1
     const list = b.ids.map((id) => byId.get(id)!)
@@ -534,6 +550,8 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
       r.downgrade(`核对第 ${batch} 批失败，这批 ${list.length} 条结论标为未核对（其它批照常）：${a.error}`)
       for (const c of list) roundFailed.add(c.id)
     }
+    r.stage.r4 = [batch, plan.batches.length]
+    r.progress(0.7 + 0.15 * (batch / plan.batches.length), `核对 ${batch}/${plan.batches.length} 批`)
   }
   /** 没能核对的结论：记原因码（round-failed 已在整轮失败时计过一次，这里不重复计） */
   const unchecked = (item: { confidence?: Confidence; downgrade?: Downgrade }, id: string | undefined): true => {
@@ -634,7 +652,7 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   await writeFile(out.timeline, JSON.stringify(timeline, null, 2), 'utf8')
   await writeFile(out.report, renderReport(analysis, timeline, s), 'utf8')
   await writeFile(out.cache, JSON.stringify({ key, promptVersion: PROMPT_VERSION, depth, createdAt: analysis.meta.createdAt }, null, 2), 'utf8')
-  ctx.progress(progressId, 1, `拆片报告完成：${timeline.sections.length} 段 · ${keptEvents.length} 个事件 · 核对通过 ${r.checks.passed} 条`)
+  try { ctx.progress(progressId, 1, `拆片报告完成：${timeline.sections.length} 段 · ${keptEvents.length} 个事件 · 核对通过 ${r.checks.passed} 条`) } catch (e) { console.warn('[clone.read] 阶段上报失败（已忽略）：', e) }
   return result(loc, out, analysis, timeline, false, r.warnings)
 }
 

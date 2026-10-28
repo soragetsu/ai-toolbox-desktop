@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useAccount } from '../../lib/account'
 import { Windmill } from '../ui/Windmill'
 import { TASK_TXT } from '../office/shared/format'
+import { StepClock } from '../office/shared/StepClock'
 import { useOffice } from '../office/shared/useOffice'
 import { QuoteActions } from './ApprovalBatchCard'
 import { Avatar } from './Avatar'
@@ -90,6 +91,9 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
             <span className="w-[72px] shrink-0 truncate text-[12px] text-[var(--ink-3)]">{nameOf(step.expert)}</span>
             <span className="w-14 shrink-0 text-right tabular-nums text-[var(--ink-2)]">{stepCredits(step) || '—'}</span>
           </div>
+          {step.status === 'running' && (step.startedAt !== undefined || !!step.note) && (
+            <p className="mt-0.5 truncate pl-[34px] text-[12px] leading-[1.5] text-[var(--ink-3)]" data-testid="task-step-clock"><StepClock startedAt={step.startedAt} note={step.note} /></p>
+          )}
           {step.summary && <p className="mt-0.5 line-clamp-2 pl-[34px] text-[12px] leading-[1.5] text-[var(--ink-3)]" title={step.summary} data-testid="task-step-summary">{step.summary}</p>}
           {step.status === 'failed' && (
             <p className="mt-0.5 flex items-start gap-1 pl-[34px] text-[12px] leading-[1.5] text-[var(--dot-wait)]" data-testid="task-step-error">

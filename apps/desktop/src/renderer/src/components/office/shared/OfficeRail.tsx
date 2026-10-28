@@ -12,6 +12,7 @@ import { InboxList, StatsCard, Btn, Tag, credits, stepTone } from './overlays'
 import { ShellPromptCard } from '../../assistant/ShellPromptCard'
 import { NO_CHAT_HINT } from '../../../lib/office-focus'
 import { STEP_TXT, TASK_TXT, TONE, spendTxt, type Tone } from './format'
+import { StepClock } from './StepClock'
 
 export type RailTab = 'overview' | 'team'
 export type RailSection = 'stats' | 'inbox' | 'tasks'
@@ -191,8 +192,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
                     s.status === 'done' ? 'bg-[var(--ink)] text-[var(--bg-app)]' : 'border border-[var(--line-input)] text-[var(--ink-3)]')} style={tone === 'work' || tone === 'wait' || tone === 'fail' ? { borderColor: TONE[tone], color: TONE[tone] } : undefined}>{s.status === 'done' ? '✓' : i + 1}</span>
                   <span className="min-w-0 flex-1">
                     <span className={clsx('block truncate text-[12.5px]', s.status === 'pending' || s.status === 'skipped' || s.status === 'canceled' ? 'text-[var(--ink-3)]' : 'text-[var(--ink)]')}>{s.title}</span>
-                    <span className="block truncate text-[11px] text-[var(--ink-3)]">{name(s.expert)} · {s.status === 'running' ? s.note || `${Math.round(s.progress)}%` : s.status === 'waiting_approval' ? '等你确认' : STEP_TXT[s.status]}</span>
-                    {s.status === 'running' && <span className="mt-1 block h-[3px] w-full overflow-hidden rounded-full bg-[var(--bg-hover)]"><span className="block h-full rounded-full bg-[var(--ink)]" style={{ width: `${Math.max(4, Math.min(100, s.progress))}%` }} /></span>}
+                    <span className="block truncate text-[11px] text-[var(--ink-3)]">{name(s.expert)} · {s.status === 'running' ? <StepClock startedAt={s.startedAt} note={s.note} /> : s.status === 'waiting_approval' ? '等你确认' : STEP_TXT[s.status]}</span>
                   </span>
                   <span className="shrink-0 text-[11px] tabular-nums text-[var(--ink-4)]">{est ? (est.credits > 0 ? `约 ${est.credits}` : `${est.calls} 次`) : ''}</span>
                 </button>

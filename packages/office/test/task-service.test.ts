@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApprovalGate, EMPLOYEES, TaskService, canTransition, initialState, reduceAll, sanitizeEmployee, taskSessionIdOf, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
+import { ApprovalGate, EMPLOYEES, pendingApprovals, TaskService, canTransition, initialState, reduceAll, sanitizeEmployee, taskSessionIdOf, type OfficeEngine, type OfficeEvent, type Task, type TaskStore } from '../src/index'
 import { FileTaskStore } from '../src/node'
 
 class MemStore implements TaskStore {
@@ -282,6 +282,30 @@ test('取消：结束在跑的员工会话，拒绝待批项，任务 canceled',
   assert.ok(c.steps.every((s) => s.status === 'canceled' || s.status === 'done'))
   assert.equal(svc.gate.pending(t.id).length, 0)
   assert.ok(ended.includes(taskSessionIdOf('writer', t.id)) && ended.includes(taskSessionIdOf('painter', t.id)))
+})
+
+test('取消 waiting_approval 的任务：任务 canceled，状态里 pendingApprovals 为空（取消不走审批）', async () => {
+  let svcRef!: TaskService
+  const { svc, events } = setup(async (req) => {
+    if (req.employee.id === 'butler') return { text: PLAN }
+    if (req.employee.id === 'painter') {
+      const r = await svcRef.gate.check({ tool: { name: 'image.generate', requiresApproval: true }, input: {}, sessionId: req.sessionId, route: 'cloud' })
+      return { text: r.ok ? 'ok' : r.error }
+    }
+    return new Promise((_, rej) => req.signal?.addEventListener('abort', () => rej(new Error('aborted'))))
+  })
+  svcRef = svc
+  const t = await svc.createTask({ goal: 'x' })
+  await until(() => svc.gate.pending(t.id).length === 1)
+  await svc.confirmQuote(t.id, true)
+  await until(() => svc.getTask(t.id)!.status === 'waiting_approval' && svc.gate.pending(t.id).length === 1)
+  assert.equal(pendingApprovals(reduceAll(initialState(EMPLOYEES), events, EMPLOYEES)).filter((a) => a.taskId === t.id).length, 1, '取消前确有一条待批')
+  const before = events.length
+  await svc.cancelTask(t.id)
+  await svc.settled(t.id)
+  assert.equal(svc.getTask(t.id)!.status, 'canceled')
+  assert.equal(pendingApprovals(reduceAll(initialState(EMPLOYEES), events, EMPLOYEES)).filter((a) => a.taskId === t.id).length, 0)
+  assert.ok(!events.slice(before).some((e) => e.type === 'approval.requested'), '取消本身不产生新的审批请求')
 })
 
 test('改派：pending 的步骤可以改派，已开始的不行', async () => {
