@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HYPIT_EASINGS, MOTION_MIN_FRAMES, SCAFFOLD_PLACEHOLDER, buildSvml, buildSvs, motionSpecOf, scaffoldSvml, type ClipEvent, type HypitProjectInput } from './svml'
-import { buildViaHypit } from './run'
+import { WARN_MOTION, WARN_STATIC, buildViaHypit, filmNotice } from './run'
 
 const slots = [
   { id: 's1', startFrame: 0, endFrame: 90 },
@@ -238,13 +238,15 @@ test('skill 不存在 → buildViaHypit 走脚手架静态版兜底仍能出片�
     assert.equal(r.ok, true, JSON.stringify(r))
     if (r.ok) {
       assert.ok(existsSync(r.mp4))
-      assert.ok(r.warnings.some((w) => w.includes('未装 hypit skill') && w.includes('动效缺失')), r.warnings.join('\n'))
+      // 自动模式有 motion：按实际说「规则化关键帧」，不再误报静态版（TASK-HYPIT-WARN-FIX）
+      assert.ok(r.warnings.some((w) => w.includes('规则化关键帧')), r.warnings.join('\n'))
+      assert.ok(!r.warnings.some((w) => w.includes('静态版')), r.warnings.join('\n'))
     }
     const film = await readFile(join(dir, 'hypit', 'film.svml'), 'utf8')
     assert.match(film, /<typo:Flow id="ev-c1"/)
     assert.doesNotMatch(film, /typo:Stroke/)
     assert.ok((await readFile(join(dir, 'hypit', 'film.scaffold.svml'), 'utf8')).includes(SCAFFOLD_PLACEHOLDER))
-    assert.match(await readFile(join(dir, 'hypit', 'build.log'), 'utf8'), /未装 hypit skill/)
+    assert.match(await readFile(join(dir, 'hypit', 'build.log'), 'utf8'), /规则化关键帧/)
 
     // 员工照 skill 写好的 film.svml（有 film:Film、无静态版标记）→ 原样使用，不被覆盖
     const authored = film.replace(/\s*<!-- clone:static-fallback[^>]*-->/, '')
@@ -255,4 +257,28 @@ test('skill 不存在 → buildViaHypit 走脚手架静态版兜底仍能出片�
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+test('告警 1/3：自动模式 + 有 typo:Motion → 「规则化关键帧」，不含「静态版」', () => {
+  const { svml } = buildSvml(base([{ id: 'h1', system: 'text-headline', text: '大字金句', at: { cue: 's1' } }]))
+  assert.ok(svml.includes('<typo:Motion'))
+  const w = filmNotice(svml, { skill: true })
+  assert.equal(w, WARN_MOTION)
+  assert.ok(w?.includes('规则化关键帧') && !w.includes('静态版'))
+  assert.equal(filmNotice(svml, { skill: false }), WARN_MOTION)
+})
+
+test('告警 2/3：只有占位注释（无 motion）→ 「脚手架静态版」', () => {
+  const { svml } = scaffoldSvml(base([]))
+  assert.ok(svml.includes(SCAFFOLD_PLACEHOLDER) && !svml.includes('<typo:Motion'))
+  const w = filmNotice(svml, { skill: true })
+  assert.equal(w, WARN_STATIC)
+  assert.ok(w?.includes('脚手架静态版') && w.includes('无动效'))
+})
+
+test('告警 3/3：员工改写（无占位、无 motion）→ 不告警', () => {
+  const authored = ['<?svml using="@hypit/markup@1"?>', '<svml>', '  <film:Film id="film"/>', '</svml>'].join('\n')
+  const warnings = [filmNotice(authored, { authored: true, skill: true })].filter(Boolean)
+  assert.deepEqual(warnings, [])
+  assert.equal(filmNotice(authored, { skill: true }), undefined)
 })

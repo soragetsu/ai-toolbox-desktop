@@ -12,7 +12,7 @@ import { appendFile, copyFile, mkdir, readFile, writeFile } from 'node:fs/promis
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { resolveFont } from '@toolbox/plugin-analyze'
-import { HYPIT_FONT_FILE, STATIC_FALLBACK_MARK, buildProjectPackage, buildRuntimeProfile, buildSvml, buildSvrun, buildSvs, scaffoldSvml, type HypitProjectInput } from './svml'
+import { HYPIT_FONT_FILE, SCAFFOLD_PLACEHOLDER, STATIC_FALLBACK_MARK, buildProjectPackage, buildRuntimeProfile, buildSvml, buildSvrun, buildSvs, scaffoldSvml, type HypitProjectInput } from './svml'
 
 const IS_WIN = process.platform === 'win32'
 const PROBE_TIMEOUT_MS = 5_000
@@ -98,6 +98,23 @@ export function isAuthoredSvml(svml: string): boolean {
   return svml.includes('<film:Film') && !svml.includes(STATIC_FALLBACK_MARK)
 }
 
+export const WARN_MOTION = '本次用规则化关键帧出片（rise/wipe/pop/settle）'
+export const WARN_STATIC = '员工还没改写 film.svml：本次用脚手架静态版出片（无动效）'
+export const WARN_STATIC_NO_SKILL = '未装 hypit skill：降级为脚手架静态版出片，动效缺失'
+
+/**
+ * 按 film.svml 的实际内容说明出片方式（TASK-HYPIT-WARN-FIX）：
+ * 含 `<typo:Motion` → 规则化关键帧；无 motion 且仍是生成器静态版（占位注释 / 静态版标记）→ 脚手架静态版；
+ * 员工改写过（无占位、无静态版标记、无 motion）→ 不告警。
+ * `authored` = 员工写好的 film.svml（原样使用）：即便含 motion 也是员工编排的，不冒称「规则化关键帧」。
+ */
+export function filmNotice(svml: string, o: { authored?: boolean; skill?: boolean } = {}): string | undefined {
+  if (o.authored) return undefined
+  if (svml.includes('<typo:Motion')) return WARN_MOTION
+  if (svml.includes(SCAFFOLD_PLACEHOLDER) || svml.includes(STATIC_FALLBACK_MARK)) return o.skill === false ? WARN_STATIC_NO_SKILL : WARN_STATIC
+  return undefined
+}
+
 export type BuildViaHypitResult =
   | { ok: true; mp4: string; buildId: string; version: string; dir: string; warnings: string[] }
   | { ok: false; error: string; log: string; warnings?: string[] }
@@ -142,9 +159,8 @@ export async function buildViaHypit(opts: BuildViaHypitOptions): Promise<BuildVi
       const r = buildSvml(opts.input)
       svml = r.svml
       warnings.push(...r.warnings)
-      warnings.push(skill
-        ? '员工还没按 hypit skill 写 film.svml：本次用脚手架静态版出片（无组件动效）'
-        : '未装 hypit skill：降级为脚手架静态版出片，动效缺失')
+      const notice = filmNotice(svml, { skill: Boolean(skill) })
+      if (notice) warnings.push(notice)
     }
     await mkdir(join(dir, dirname(HYPIT_FONT_FILE)), { recursive: true })
     if (!authored && existing.trim() && !existing.includes(STATIC_FALLBACK_MARK)) await writeFile(join(dir, 'film.svml.bak'), existing)

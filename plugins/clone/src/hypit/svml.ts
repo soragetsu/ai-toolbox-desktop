@@ -4,7 +4,8 @@
  * 分工（ADR-004「Skill 结合方式」）：组件选择与编排由**员工 + hypit skill** 完成，这里不内置组件知识。
  *   - `scaffoldSvml`：只出骨架——imports、time:Clock / Timeline + 每段文案的 time:Window、space:Canvas + safe / f-headline / f-caption、
  *     media:Font、typo:Style，以及一段占位注释（员工照 skill 在那里补组件实例）。不含任何组件实例。
- *   - `buildSvml`：自动模式（没装 skill / 员工没写 film.svml 时用）：骨架 + caption / headline / sticker 文字 +
+ *     纯脚手架（仍留着 SCAFFOLD_PLACEHOLDER、无 typo:Motion）= 「脚手架静态版（无动效）」，run.ts 据此告警。
+ *   - `buildSvml`：自动模式（没装 skill / 员工没写 film.svml 时用；有动效，run.ts 告警写「规则化关键帧出片」，不再说「静态版」）：骨架 + caption / headline / sticker 文字 +
  *     **按读片事件规则化写出的原语关键帧**（TASK-SVML-PRIMITIVE-MOTION：rise / wipe / pop / settle，`typo:Motion` + `typo:ItemKeyframe`），
  *     graphic / broll / person 等进 warnings。复刻 = 原语关键帧，不是组件映射；这里不做组件库。
  * 遵守 CLONE-HYPIT-BRIDGE §8 的坑：
