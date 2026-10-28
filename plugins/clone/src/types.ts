@@ -4,7 +4,7 @@ export interface OpenQuestion { q: string; atMs?: number; evidence?: string[] }
 
 /**
  * 降级原因码（ADR-001）：
- * - no-evidence：这条没进核对轮的图（超出每轮 6 张 / 超出 40 条上限 / 没有可核对的证据）
+ * - no-evidence：这条没进核对轮的图（超出每轮 6 张 / 超出 80 条上限（MAX_VERIFY_BATCHES × VERIFY_CLAIMS_PER_BATCH）/ 证据页不在前 MAX_VERIFY_BATCHES 批的图里 / 没有可核对的证据）
  * - word-missing：引用了不存在的字 id，锚点退到按时间
  * - out-of-range：时间落在片长之外，已夹回片内
  * - unverifiable：核对轮给了回应但没给这条结论
