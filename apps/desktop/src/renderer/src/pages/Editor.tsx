@@ -12,6 +12,7 @@ import { estimateAsrCredits, offsetClipCues } from '@toolbox/plugin-editor/src/s
 import { AUDIO_EXT, SUB_EXT, VIDEO_EXT } from '@toolbox/plugin-editor/src/ext'
 import { CueList, DEFAULT_VOICEOVER, SpeechNotice, speechErr, useScriptVoiceovers, useSpeech, VoiceoverPanel, type Cue, type VoiceoverState } from '../components/editor-speech'
 import { clipSeconds, FolderClipGrid, forgetThumbs, isUsable, Thumb, TrimInputs, type Clip, type MediaInfo } from '../components/editor-clip-grid'
+import { ComponentGate } from '../components/ComponentGate'
 import { activeScripts, clampVariants, mixVoiceovers, pendingScripts, scriptOfVoiceover } from '@toolbox/plugin-editor/src/voiceovers'
 
 /** 字幕来源：clips=按片段识别（跟随混剪顺序）；track=整片字幕（导入 SRT / 识别指定文件 / 配音生成，可编辑）；file=ASS 原样使用 */
@@ -314,6 +315,8 @@ export function EditorPage() {
   return (
     <Stagger>
       <PageHeader title="信息流剪辑" desc="一组素材，批量混剪出多个版本，适配抖音 / 快手 / 视频号投放" />
+      {/* 第三方渲染组件 Hypit 未安装时的引导卡（已安装不显示）；没装不影响本页与内置复刻管线 */}
+      <ComponentGate id="hypit" variant="banner" />
       <div className="mb-6 flex gap-2">
         {STEPS.map((s, i) => (
           <div key={s} className="flex flex-1 items-center gap-2 rounded-xl border border-line px-3 py-2 text-xs text-zinc-300">

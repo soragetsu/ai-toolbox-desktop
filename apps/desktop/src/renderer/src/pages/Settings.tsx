@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Cpu, Cloud, PlugZap, Check, Loader2, Download, Wand2, UserRound, Palette, BrainCircuit, AudioLines, Users, SlidersHorizontal, Info, LogOut, RefreshCw, Terminal, type LucideIcon } from 'lucide-react'
+import { Cpu, Cloud, PlugZap, Check, Loader2, Download, Wand2, UserRound, Palette, BrainCircuit, AudioLines, Users, SlidersHorizontal, Info, LogOut, RefreshCw, Terminal, Package, type LucideIcon } from 'lucide-react'
 import clsx from 'clsx'
 import { Button, ChoiceCard, Chip, Disclosure, Notice, StatusDot, Switch, TestLine, inputCls } from '../components/ui'
 import { THEMES, useAppearance, type ThemeSetting } from '../lib/appearance'
@@ -17,6 +17,7 @@ import { BRAND } from '../../../shared/brand'
 import { ShellSettingsSection } from '../components/settings/ShellSettings'
 import { CustomLayerSettingsSection } from '../components/settings/CustomLayerSettings'
 import { FullAccessSettingsSection } from '../components/settings/FullAccessSettings'
+import { ComponentsSettingsSection } from '../components/settings/ComponentsSection'
 
 type TestState = { state: 'idle' | 'busy' | 'ok' | 'error'; text?: string }
 
@@ -27,7 +28,7 @@ const COMFY_MODES = [
 ]
 
 /** 左侧分区导航（UI-REVAMP-PLAN §4.5）。路由 #/settings?s=<id>；旧链接 ?section=grsai / speech 仍可用 */
-type SectionId = 'account' | 'appearance' | 'model' | 'media' | 'speech' | 'team' | 'advanced' | 'about' | 'shell'
+type SectionId = 'account' | 'appearance' | 'model' | 'media' | 'speech' | 'team' | 'advanced' | 'about' | 'shell' | 'components'
 const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: 'account', label: '账号与积分', icon: UserRound },
   { id: 'appearance', label: '外观', icon: Palette },
@@ -37,6 +38,7 @@ const SECTIONS: { id: SectionId; label: string; icon: LucideIcon }[] = [
   { id: 'team', label: '团队与办公室', icon: Users },
   { id: 'advanced', label: '高级', icon: SlidersHorizontal },
   { id: 'shell', label: '命令行与动效层', icon: Terminal },
+  { id: 'components', label: '组件', icon: Package },
   { id: 'about', label: '关于', icon: Info },
 ]
 const LEGACY: Record<string, SectionId> = { grsai: 'media', speech: 'speech', model: 'model', appearance: 'appearance' }
@@ -219,6 +221,7 @@ export function SettingsPage() {
       )
       case 'about': return <AboutSection />
       case 'shell': return <div className="space-y-12"><ShellSettingsSection /><CustomLayerSettingsSection /><FullAccessSettingsSection /></div>
+      case 'components': return <ComponentsSettingsSection />
     }
   }
 

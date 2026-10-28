@@ -184,6 +184,28 @@ export interface Asset {
   meta?: { prompt?: string; negative?: string; seed?: number; width?: number; height?: number; [k: string]: unknown }
 }
 
+/** 第三方组件（目前只有 Hypit，见 main/components.ts 与 ADR-003 §4）：本应用不自带、不代下载；只给官方命令与官方页面 */
+export interface ComponentStatus {
+  id: 'hypit'
+  name: string
+  installed: boolean
+  version?: string
+  path?: string
+  recommended: string
+  sizeHint?: string
+  source: 'official'
+  officialUrl: string
+  /** 官方原话 */
+  installCommand: string
+  /** 「让 Hela 安装」时的工作目录（确认框里显示） */
+  targetDir: string
+  installedBy?: 'user' | 'user-agent' | 'hela-confirmed'
+  /** 仅未安装时下发；installOfficial 必须带回 */
+  confirmToken?: string
+}
+export interface ComponentInstallResult { ok: boolean; log: string; status?: ComponentStatus; rejected?: boolean; timedOut?: boolean }
+export interface RunHypitResult { ok: boolean; code: number | null; stdout: string; stderr: string; timedOut?: boolean; component: { name: string; version?: string } }
+
 const api = {
   auth: authApi,
   win: {
@@ -363,6 +385,21 @@ const api = {
       return () => {
         ipcRenderer.removeListener('creative:fullAccess', l)
       }
+    },
+  },
+  /** 第三方渲染组件引导：复制官方安装命令 / 打开官方页面 / 用户确认后执行同一条官方命令 / 已装时调用其 CLI */
+  components: {
+    status: (): Promise<ComponentStatus[]> => ipcRenderer.invoke('components:status'),
+    /** 主进程把官方命令写进剪贴板，返回被复制的命令 */
+    copyCommand: (id: string): Promise<{ command: string; message: string }> => ipcRenderer.invoke('components:copyCommand', id),
+    openOfficial: (id: string): Promise<void> => ipcRenderer.invoke('components:openOfficial', id),
+    /** token 来自 status()；确认框里展示过命令全文与目标目录、用户点确认后才调用 */
+    installOfficial: (id: string, confirmToken: string): Promise<ComponentInstallResult> => ipcRenderer.invoke('components:installOfficial', id, confirmToken),
+    runHypit: (args: string[]): Promise<RunHypitResult> => ipcRenderer.invoke('components:runHypit', args),
+    onChange(cb: (s: ComponentStatus[]) => void) {
+      const l = (_: unknown, s: ComponentStatus[]) => cb(s)
+      ipcRenderer.on('components:changed', l)
+      return () => { ipcRenderer.removeListener('components:changed', l) }
     },
   },
   onProgress(cb: (p: { taskId: string; value: number; note?: string }) => void) {

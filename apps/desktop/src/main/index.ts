@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, nativeTheme, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, nativeTheme, protocol, session, shell } from 'electron'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { AgentCore, DirectAdapter, DshAdapter, ExpertRunner, DEFAULT_EXPERT, mergeExperts, sanitizeExpert, EXPERT_LIMITS, type ChatMessage, type Expert, type ExpertChatOptions } from '@toolbox/agent'
@@ -33,6 +33,7 @@ import { initCreativeShell, registerCreativeShellIpc, shellAccess } from './crea
 import { initCreativeFullAccess, registerCreativeFullAccessIpc } from './creative-full-access'
 import { createRequestShellTool } from '@toolbox/office'
 import { bindSearchSettings, registerSearchIpc } from './search'
+import { componentStatuses, configureComponents, copyInstallCommand, hypitComponentPlugin, installOfficial, openOfficialPage, runHypit } from './components'
 
 // 改名后 productName 变了，Electron 默认的 userData（appData/<productName>）也会变；固定在原名目录，
 // 老用户的 settings.json、登录状态（auth.bin）、各类 Key、素材、localStorage 都在这里。须在 ready 前、任何 getPath('userData') 之前调用
@@ -188,6 +189,8 @@ async function initCore() {
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
   // request_shell 同理：只给有 shell 能力的员工会话（见 officeSessionTools），只能申请，改不了命令行能力开关
+  // 第三方组件 Hypit（ADR-003 §4）：clone.buildViaHypit 只在已安装时出现在工具列表里（tools 是 getter，重新检测后即时生效）
+  await core.use(hypitComponentPlugin)
   await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf())), createRequestShellTool(shellAccess)] })
   experts = new ExpertRunner(core, { experts: teamOf })
   await core.start().catch((e) => console.error('Agent 启动失败', e))
@@ -293,6 +296,20 @@ setCustomLayerGate(customLayerGate)
 registerCreativeCustomLayerIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
 // 完全权限模式：同一套做法（值在主进程、settings:set 改不了、只认主窗口专用 IPC）
 registerCreativeFullAccessIpc({ win: () => win, save: (patch) => void updateSettings(patch) })
+// 第三方渲染组件（Hypit）引导：只给官方安装命令 / 官方页面，用户确认后才执行同一条官方命令；不代下载、不镜像（见 main/components.ts 红线）
+// 安装与调用 CLI 只认主窗口；confirmToken 由 components:status 下发
+const fromMainWin = (e: Electron.IpcMainInvokeEvent) => Boolean(win) && e.sender === win.webContents
+ipcMain.handle('components:status', () => componentStatuses())
+ipcMain.handle('components:copyCommand', (_e, id: string) => ({ command: copyInstallCommand(id), message: '已复制，发给我（或你的 agent）就能装' }))
+ipcMain.handle('components:openOfficial', (_e, id: string) => openOfficialPage(id))
+ipcMain.handle('components:installOfficial', (e, id: string, token: string) => {
+  if (!fromMainWin(e)) return { ok: false, rejected: true, log: '拒绝：只能从主窗口发起安装' }
+  return installOfficial(id, token)
+})
+ipcMain.handle('components:runHypit', (e, args: string[]) => {
+  if (!fromMainWin(e)) throw new Error('只能从主窗口调用')
+  return runHypit(args)
+})
 // 对话落盘：<userData>/chat/threads.json（用户私有状态，不进仓库 / data/）；内容由渲染进程定义
 const chatFile = () => join(app.getPath('userData'), 'chat', 'threads.json')
 ipcMain.handle('chat:load', () => loadChat(chatFile()))
@@ -340,6 +357,15 @@ app.whenReady().then(async () => {
   initCreativeShell(userSettings)
   initCreativeCustomLayer(userSettings)
   initCreativeFullAccess(userSettings)
+  configureComponents({
+    // 用户级组件目录 %APPDATA%\Hela\components（不随包；安装包里只有 resources/components/components.json 清单）
+    dir: join(app.getPath('appData'), 'Hela', 'components'),
+    writeClipboard: (t) => clipboard.writeText(t),
+    openExternal: (u) => void shell.openExternal(u),
+    onChange: (s) => win?.webContents.send('components:changed', s),
+  })
+  // 启动时探测一次，让 clone.buildViaHypit 按结果出现（不阻塞启动）
+  void componentStatuses().catch(() => {})
   handleAssetProtocol({ dataDir, extraReadRoots: [assetReadRoot()] })
   // 只读根之外，用户亲自选择 / 拖入过的路径也可预览与打开（持久化在 userData，见 read-grants.ts）
   registerMediaHandlers(() => [dataDir, assetReadRoot()], new ReadGrants(join(app.getPath('userData'), 'read-grants.json')))

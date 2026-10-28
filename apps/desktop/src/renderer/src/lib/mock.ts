@@ -446,6 +446,27 @@ export function installMock() {
       return () => {}
     },
   }
+  // 第三方渲染组件（Hypit）引导：浏览器预览恒为未安装；「让 Hela 安装」只回一条假日志，不执行任何东西
+  const hypitMock = () => ({
+    id: 'hypit' as const, name: 'Hypit', installed: false, recommended: '0.3.1', sizeHint: '约 40MB', source: 'official' as const,
+    officialUrl: 'https://github.com/hypit-ai/hypit', installCommand: 'npx skills add hypit-ai/hypit -g',
+    targetDir: 'C:\\Users\\you\\AppData\\Roaming\\Hela\\components', confirmToken: 'mock-token',
+  })
+  api.components = {
+    status: async () => [hypitMock()],
+    copyCommand: async () => {
+      const command = hypitMock().installCommand
+      try { await navigator.clipboard?.writeText(command) } catch {}
+      return { command, message: '已复制，发给我（或你的 agent）就能装' }
+    },
+    openOfficial: async () => { window.open(hypitMock().officialUrl, '_blank') },
+    installOfficial: async () => {
+      await sleep(600)
+      return { ok: false, log: '浏览器预览不执行安装命令（mock）', status: hypitMock() }
+    },
+    runHypit: async () => { throw new Error('第三方组件 Hypit 未安装（mock）') },
+    onChange: () => () => {},
+  }
   ;(window as any).toolbox = api
   console.info('[toolbox] 浏览器环境：已启用 window.toolbox mock')
 }

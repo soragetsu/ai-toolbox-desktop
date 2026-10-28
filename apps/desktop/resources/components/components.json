@@ -1,0 +1,10 @@
+{
+  "hypit": {
+    "name": "Hypit",
+    "recommended": "0.3.1",
+    "sizeHint": "约 40MB",
+    "source": "official",
+    "officialUrl": "https://github.com/hypit-ai/hypit",
+    "installCommand": "npx skills add hypit-ai/hypit -g"
+  }
+}

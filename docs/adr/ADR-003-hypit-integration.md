@@ -154,3 +154,16 @@
 - **正面**：质量对齐成熟实现；我们专注中文选题、脚本、客户管理、审批与交付；不触碰许可红线；Tier C 可平滑升级。
 - **负面**：用户多一步安装；组件版本与官方同步（只提示，不静默升级）；`hypit` 缺省时体验降级到自研管线。
 - **待办**：Tier A 落地后需补真机验证（装/不装两条路径）、以及「组件署名是否被我们的 UI 遮挡」的合规自查。
+
+## 已实现（2026-10-28，TASK-COMPONENT-GATE）
+
+- 主进程 `apps/desktop/src/main/components.ts`：`componentStatuses` / `copyInstallCommand` / `openOfficialPage` / `installOfficial` / `runHypit`，
+  IPC `components:status` / `components:copyCommand` / `components:openOfficial` / `components:installOfficial` / `components:runHypit`（后两个只认主窗口），推送 `components:changed`。
+- 清单 `apps/desktop/resources/components/components.json`，打进主进程 bundle；`validateManifest` 只认官方原话命令（`OFFICIAL_INSTALL_COMMANDS`）与 `https://github.com/hypit-ai/` 地址。electron-builder 未改，不带任何 hypit 字节。
+- 探测：PATH 里的 `hypit` → `%APPDATA%\Hela\components\hypit\`（及 `bin/`、`node_modules/.bin/`），`hypit version --json`，超时 2s。
+- confirmToken：仅未安装时由 status 下发，一次性、10 分钟过期、绑定组件 id；伪造 / 过期 / 复用一律拒绝且不执行。
+- 安装：`cmd /d /s /c`（Windows）或 `/bin/sh -c`，`stdin: ignore`，`CI=1`、`npm_config_yes=true`（命令文本不改），超时 10 分钟杀进程树；
+  `%APPDATA%\Hela\components\install-<id>.log` 追加 installedBy / 命令 / 目录 / stdout / stderr / 退出码 / result；「复制安装命令」也记一条。
+- `clone.buildViaHypit`：独立插件 `component-hypit`，`tools` 是 getter，按最近一次探测决定是否出现；stdout 原样存 `<projectDir>/builds/<id>/hypit-build.log`，结果带组件名与版本。`plugins/clone` 与 `packages/office` 未改，回退路径不变。
+- 界面：`components/ComponentGate.tsx`（剪辑页顶部，未安装才显示）+ 设置「组件」分区（常驻）。确认框显示命令全文与工作目录。
+- 未验证：真实 `npx skills add hypit-ai/hypit -g` 会把 `hypit` 装到哪里（-g 位置由官方安装器决定，若不在 PATH 也不在组件目录，探测会认为未安装）；`hypit build/get` 的真实参数格式按本 ADR §4.3 写，未对照真 CLI。
