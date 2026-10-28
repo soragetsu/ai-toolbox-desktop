@@ -10,6 +10,7 @@
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-COMPONENT-INSTALL-FIX](./TASK-COMPONENT-INSTALL-FIX.md) | 组件安装失败：命令交互式 + 只装 skill 没装 CLI（改多步非交互） | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude（账号 A，2026-10-28 开始） | 2026-10-28 |
+| [TASK-HYPIT-BUILD](./TASK-HYPIT-BUILD.md) | `clone.buildViaHypit` + `.svml` 生成器（事件→组件，失败回退 render-kit） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 22:27 开始） | 2026-10-28 22:55 |
 | [TASK-PROMPT-TEMPLATES](./TASK-PROMPT-TEMPLATES.md) | 提示词分块模板 + 轴参数（同输入逐字节稳定） | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
 | [TASK-COMPONENT-CATALOG](./TASK-COMPONENT-CATALOG.md) | 组件库入口（检测+引导+能力发现） | — | — | **暂缓**（等复刻闭环，见工单 §5） | — | — |
