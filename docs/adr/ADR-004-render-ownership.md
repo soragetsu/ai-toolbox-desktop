@@ -29,3 +29,23 @@
 - 不补我们自己的组件库（不做 `circle-layout` 等）
 - 不再给 `render-kit` 加新动效/新组件
 - 不为生成器写复杂的 motion 曲线映射
+
+## Skill 结合方式（2026-10-28 追加）
+
+hypit 的 `skills/hypit`（28.7KB SKILL.md + references）就是给 agent 用的**组件知识库**：
+`reference-video.md`（怎么读片）、`script-and-time.md`（怎么拆时间）、`component-design.md`（怎么划组件边界）、
+`vocabulary` 命令（查已安装 Surface 的属性）。
+
+所以「结合 skill」= **让员工自己写 `.svml`**，而不是我们把这套知识硬编码进生成器：
+
+| 环节 | 谁做 |
+| --- | --- |
+| 读片 / 文案 / 时间锚点 | 我们（`clone.read` 输出 events + 词级时间） |
+| 组件选择与编排（`.svml`） | **员工 + hypit skill**（照 references 写） |
+| 渲染 | hypit CLI |
+| 生成器（`svml.ts`） | 降级为**脚手架**：给骨架（canvas / Frame / 时间窗 / 样式 / runtime），组件实例由员工补 |
+
+这样：
+- 我们不维护组件知识与 motion 曲线（那是 skill + 组件包的事）；
+- 换 hypit 版本时，skill 自带迁移说明，我们不用跟；
+- 员工的所有产物（`.svml`）留在任务工作区，可审阅、可复用、可 diff。
