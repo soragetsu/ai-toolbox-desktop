@@ -5,7 +5,7 @@
  * ?officeShell=1 在第一步开始时弹一张「需要开启命令行能力」提示卡（预览用）。
  */
 // 只从包入口引入（纯 TS，无 Node 依赖）；@toolbox/office/node 只给主进程用
-import { DemoRunner, DEMO_TASK_ID, EMPLOYEE_LIMITS, buildDemoScript, emptySpend, initialState, isCustomEmployee, mergeEmployees, reduce, sanitizeEmployee, type ApprovalDecision, type DemoItem, type Employee, type OfficeApi, type OfficeEvent, type OfficeState, type OfficeTool, type Task, type TaskFile } from '@toolbox/office'
+import { DemoRunner, DEMO_TASK_ID, EMPLOYEE_LIMITS, buildDemoScript, emptySpend, initialState, isCustomEmployee, mergeEmployees, reduce, sanitizeEmployee, type ApprovalDecision, type DemoItem, type Employee, type OfficeApi, type OfficeEvent, type OfficeState, type OfficeTool, type Task, type TaskComment, type TaskFile } from '@toolbox/office'
 
 const CUSTOM_KEY = 'toolbox:office-employees'
 const readCustom = (): unknown => { try { return JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? '[]') } catch { return [] } }
@@ -123,6 +123,38 @@ export function createOfficeMock(): Required<OfficeApi> {
     async shellAccess(taskId, choice) {
       if (!state.shellPrompts?.[taskId]) return
       emit({ type: 'shell.resolved', at: Date.now(), taskId, choice })
+    },
+    /** 交付审阅：预览里也存进内存 state（刷新页面会没，真机走主进程存档） */
+    async addComment(taskId, input) {
+      const t = state.tasks[taskId]
+      if (!t) throw new Error('任务不存在')
+      const text = String(input?.text ?? '').trim()
+      if (!text) throw new Error('评论内容不能为空')
+      const atMs = Number(input?.atMs)
+      if (!Number.isFinite(atMs) || atMs < 0) throw new Error('评论时间点无效')
+      const duration = Number(input?.durationMs)
+      if (Number.isFinite(duration) && duration > 0 && atMs > duration + 1) {
+        throw new Error(`评论时间 ${(atMs / 1000).toFixed(1)} 秒超出视频时长 ${(duration / 1000).toFixed(1)} 秒，请拖到片长以内再留`)
+      }
+      const comment: TaskComment = {
+        id: `cm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        atMs: Math.round(atMs),
+        text,
+        by: input?.by === 'employee' || input?.by === 'client' ? input.by : 'boss',
+        createdAt: new Date().toISOString(),
+        ...(input?.outputId ? { outputId: String(input.outputId) } : {}),
+      }
+      const next: Task = { ...t, comments: [...(t.comments ?? []), comment].sort((a, b) => a.atMs - b.atMs) }
+      emit({ type: 'task.snapshot', at: Date.now(), task: structuredClone(next) })
+      return structuredClone(comment)
+    },
+    async removeComment(taskId, id) {
+      const t = state.tasks[taskId]
+      if (!t) throw new Error('任务不存在')
+      const before = t.comments ?? []
+      const next = before.filter((c) => c.id !== id)
+      if (next.length === before.length) throw new Error('评论不存在，可能已被删除')
+      emit({ type: 'task.snapshot', at: Date.now(), task: structuredClone({ ...t, comments: next }) })
     },
     onEvent(cb) {
       subs.add(cb)

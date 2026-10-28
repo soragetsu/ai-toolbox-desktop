@@ -4,7 +4,7 @@ import type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelect
 
 import type { Expert } from '@toolbox/agent/src/experts'
 import type { ExpertChatOptions } from '@toolbox/agent/src/experts-runner'
-import type { ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, ShellChoice, Task, TaskFile } from '@toolbox/office'
+import type { AddCommentInput, ApprovalDecision, CreateTaskRequest, Employee, OfficeApi, OfficeEvent, OfficeTool, ShellChoice, Task, TaskComment, TaskFile } from '@toolbox/office'
 
 export type { LlmFeatureSelections, LlmProviderInput, LlmProviderView, LlmSelection, LlmTestResult }
 export type { Expert, ExpertChatOptions }
@@ -26,6 +26,9 @@ const office: Required<OfficeApi> = {
   assignStep: (req: { taskId: string; stepId: string; employeeId: string }): Promise<void> => ipcRenderer.invoke('office:assignStep', req),
   /** 「需要开启命令行能力」提示卡：task = 仅本任务开启，always = 一直开启（可在设置关闭），deny = 不开启 */
   shellAccess: (taskId: string, choice: ShellChoice): Promise<void> => ipcRenderer.invoke('office:shellAccess', taskId, choice),
+  /** 交付审阅：在成片某个时间点留一条评论（存进任务存档） */
+  addComment: (taskId: string, input: AddCommentInput): Promise<TaskComment> => ipcRenderer.invoke('office:addComment', taskId, input),
+  removeComment: (taskId: string, id: string): Promise<void> => ipcRenderer.invoke('office:removeComment', taskId, id),
   onEvent(cb: (ev: OfficeEvent) => void) {
     const l = (_: unknown, ev: OfficeEvent) => cb(ev)
     ipcRenderer.on('office:event', l)

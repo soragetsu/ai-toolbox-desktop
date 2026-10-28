@@ -1,6 +1,6 @@
 # 任务书 · 交付审阅最小版：逐帧步进 + 时间点评论
 
-> 状态：**待接** ｜ 派发：**子代理执行** ｜ 执行者：DeepSeek（另一窗口） ｜ 模型：**deepseek-flash** ｜ 接手人：— ｜ 开始：— ｜ 完成：—
+> 状态：**已完成** ｜ 派发：**子代理执行** ｜ 执行者：DeepSeek（另一窗口） ｜ 模型：**deepseek-flash** ｜ 接手人：DeepSeek（deepseek-flash，本会话） ｜ 开始：2026-10-28 22:35 ｜ 完成：2026-10-28 22:45
 
 ## 0. 一句话
 
@@ -78,3 +78,54 @@ pnpm build
 - 分支：`fix/dsh-upstream-free-billing`（本机共享 checkout 请先建 worktree）
 - 提交信息：`feat(office): 交付审阅最小版（逐帧步进 + 时间点评论）`
 - 更新 `docs/TASKS.md`；在 `CLONE-HYPIT-BRIDGE.md` §6 补「已实现」与真机截图路径
+
+## 6. 结果（2026-10-28 22:45，DeepSeek / deepseek-flash）
+
+改了什么：
+
+- `packages/office/src/types.ts`：`TaskComment` / `AddCommentInput`，`Task.comments?`，`OfficeApi.addComment?` / `removeComment?`
+- `packages/office/src/task-service.ts`：`addComment` / `removeComment`
+  - 按 `atMs` 升序；随 `FileTaskStore` 原子写存档；发 `task.snapshot`，界面立即拿到新评论
+  - 空文本 / 非法时间点 / `atMs` 超出传入的 `durationMs` 一律拒绝，错误里带「39.5 秒 / 39.0 秒」这类可读数字
+  - 不碰 `updatedAt`（评论不改变任务排序，删除后任务其它字段保持原样）
+- `apps/desktop/src/renderer/src/lib/review.ts`（新，纯函数）+ `review.test.ts`：`formatTimecode` / `stepFrame` / `progressOf` / `timeAtRatio`
+- `OutputViewer.tsx`：视频预览
+  - `←` / `→` 一帧（30fps，落在整帧边界）、`Shift` 十帧
+  - 时间码 `00:12.400 / 00:39.000`
+  - 时间轴点击跳转，评论点按 `atMs` 标成竖线
+  - `C`（或按钮）在当前帧留评论，Enter 保存、Shift+Enter 换行；右侧按时间升序列出，点击跳回，可删除
+- `TaskCard.tsx` / `office/shared/overlays.tsx`：交付卡与成果墙显示「评论 N」，悬停看最新一条
+- 为了让评论真的落到任务存档（而不只是界面内存）：`main/office.ts` 增加 `office:addComment` / `office:removeComment` 两个 IPC，`preload/index.ts` 暴露，`lib/office-mock.ts` 浏览器预览同步实现。
+  **这是本单字面清单外唯一扩的一处**：`TaskService.addComment` 不加 IPC，渲染层够不到主进程的 TaskService，验收里的「关掉重开仍在」就不可能成立。
+
+验收（本机）：
+
+- `pnpm -r --no-bail typecheck` ✅
+- `pnpm --filter @toolbox/office test` ✅ 75 tests（新增 3：存档重载顺序 / 删除 / 超时长拒绝）
+- `pnpm --filter @toolbox/desktop test` ✅ 65 tests / 64 pass / 1 skip（新增 4：时间码 / 逐帧 / 时间轴）
+- `pnpm build` ✅
+
+真机（Electron 43.8.1 + Playwright，隔离 APPDATA；脚本 `D:\dh\ai整合运行\.tmp-review-e2e\check-review.mjs`，不入库）：
+
+```text
+PASS 按 → 一帧：00:00.000 / 00:05.000 → 00:00.033 / 00:05.000
+PASS Shift+→ 十帧：00:00.033 / 00:05.000 → 00:00.367 / 00:05.000
+PASS 按 ← 回退一帧：00:00.333 / 00:05.000
+PASS 时间轴点击跳转：00:02.500 / 00:05.000
+PASS 定位到 3.2s：00:03.200 / 00:05.000
+PASS 3.2s 留评论：右侧 1 条、时间轴 1 个标记
+PASS 点评论跳回：video.currentTime=3.200
+PASS 存档：task.comments[0].atMs=3200，outputId=out_review
+PASS 重开仍在：右侧「1 条」
+PASS 重开后点击跳回：video.currentTime=3.200
+PASS 成果墙显示评论数：· 评论 1
+```
+
+截图：[留评论](./screenshots/review-min/review-comment.png)、[重开后仍能跳回](./screenshots/review-min/review-relaunch.png)。
+
+已知限制（如实写）：
+
+- 浏览器拿不到真实帧率，逐帧按 30fps 走；25fps 成片每次步进仍约一帧，时间码以 `currentTime` 为准，不受影响。
+- 评论存了 `outputId`，但右侧按本单 §2.3 列「该任务所有评论」；同一任务多条成片时暂未按产出分组。
+- 浏览器预览（`lib/mock.ts`）的评论只在内存里，刷新丢失；真机走主进程存档。
+

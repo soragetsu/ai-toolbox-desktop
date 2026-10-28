@@ -8,6 +8,7 @@ import clsx from 'clsx'
 import { DEMO_GOAL, type ApprovalDecision, type Employee, type InboxItem, type OfficeState, type OutputRef, type Step, type Task } from '@toolbox/office'
 import { KIND_TXT, ROUTE_TXT, STEP_TXT, TASK_TXT, TONE, fmtTime, spendTxt, type Tone } from './format'
 import { OutputViewer, openInFolder, openWithSystem, outputPreviewKind, outputSrc } from '../../OutputViewer'
+import { formatTimecode } from '../../../lib/review'
 import { ShellApprovalDetail } from '../../ShellApprovalDetail'
 
 type Approval = Extract<InboxItem, { type: 'approval' }>
@@ -304,6 +305,8 @@ export function OutputPreview({ out, state, employees }: { out: OutputRef; state
   const media = kind === 'image' || kind === 'video'
   // other 也开窗（窗内说明 + 两个按钮），不再直接跳资源管理器
   const open = () => setViewer(true)
+  const comments = [...(task?.comments ?? [])].sort((a, b) => a.atMs - b.atMs)
+  const latest = comments[comments.length - 1]
   return (
     <div className="space-y-2.5">
       <button type="button" onClick={open} title="点击预览" data-testid="wall-output-open"
@@ -323,6 +326,11 @@ export function OutputPreview({ out, state, employees }: { out: OutputRef; state
       </div>
       <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-[#6E7178]">
         来自 {step ? `第 ${task!.steps.indexOf(step) + 1} 步「${step.title}」` : '—'} · <Who e={who(employees, out.employeeId)} /> · {fmtTime(out.at)}
+        {latest && (
+          <span data-testid="wall-comment-count" title={`最新评论 ${formatTimecode(latest.atMs)} ${latest.text}`}>
+            · 评论 {comments.length}
+          </span>
+        )}
       </div>
       <p className="break-all text-[11px] text-[#A3A6AD]">{out.ref ? `文件：${out.ref}` : '演示数据：占位预览，真实成果在素材库里。'}</p>
       <OutputViewer output={viewer ? out : null} onClose={() => setViewer(false)} />
