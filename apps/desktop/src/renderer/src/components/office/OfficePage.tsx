@@ -33,16 +33,16 @@ const RAIL_BREAK = 1200
 const wide = () => innerWidth >= RAIL_BREAK
 
 /** chats / openChat 由 App 传入：任务卡「回到对话」据此查会话并跳 #/chat（不传则该按钮置灰） */
-export interface OfficePageProps { chats?: { id: string; taskId?: string }[]; openChat?(id: string): void }
+export interface OfficePageProps { chats?: { id: string; taskId?: string }[]; openChat?(id: string): void; openTaskChat?(task: { id: string; goal?: string; title: string }): void }
 
-export function OfficePage({ chats, openChat }: OfficePageProps = {}) {
+export function OfficePage({ chats, openChat, openTaskChat }: OfficePageProps = {}) {
   const [query, setQuery] = useState(() => routeQuery(location))
   useEffect(() => subscribeRouteQuery(window, () => setQuery(routeQuery(location))), [])
   if (query.get('sheet') === 'buddy') return <div className="relative h-full min-h-[600px]"><BuddySheet /></div>
-  return <Office q={query} chats={chats} openChat={openChat} />
+  return <Office q={query} chats={chats} openChat={openChat} openTaskChat={openTaskChat} />
 }
 
-function Office({ q, chats, openChat }: { q: URLSearchParams } & OfficePageProps) {
+function Office({ q, chats, openChat, openTaskChat }: { q: URLSearchParams } & OfficePageProps) {
   const { store, state, demo } = useOffice()
   const scene = useRef<SceneHandle>(null)
   const sysReduced = usePrefersReduced()
@@ -241,6 +241,7 @@ function Office({ q, chats, openChat }: { q: URLSearchParams } & OfficePageProps
     openOutput: (id) => { const s = store.get(); const n = s.outputs.findIndex((o) => o.id === id); if (n >= 0) setOpen({ kind: 'output', id, slot: n + 1 }); else setToast(OUTPUT_EXPIRED_HINT) },
     chatFor: (taskId) => chatForTask(chats, taskId)?.id,
     openChat: (id) => openChat?.(id),
+    openChatFor: (task) => openTaskChat?.(task),
     flyTo,
     openOps: (id) => setOpen({ kind: 'ops', id }),
     cancelTask: (id) => { src.cancelTask(id).catch(err) },

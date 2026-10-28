@@ -43,6 +43,8 @@ export interface RailActions {
   /** 创建该任务的会话 id；没有 = 办公室直接下达的 */
   chatFor(taskId: string): string | undefined
   openChat(chatId: string): void
+  /** 回到创建这条任务的对话；没有链接会话时新开一条并预填任务目标 */
+  openChatFor(task: Task): void
   editEmployee(draft: Partial<Employee>): void
 }
 
@@ -149,6 +151,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
   const quoteTotal = task.quote?.totalCredits ?? 0
   const live = task.status === 'running' || task.status === 'waiting_approval'
   const chatId = act.chatFor(task.id)
+  const [outsOpen, setOutsOpen] = useState(false)
   return (
     <div className="space-y-4" data-testid="rail-focus" data-task={task.id}>
       <div>
@@ -156,6 +159,10 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
         <div className="text-[14px] font-semibold leading-snug text-[var(--ink)]">{task.title}</div>
         <div className="mt-1.5 flex flex-wrap gap-1.5"><Tag tone={taskTone(task)}>{TASK_TXT[task.status]}</Tag><Tag tone="route">{quoteTotal > 0 ? `约 ${quoteTotal} 积分` : '积分暂不计'}</Tag></div>
         {spendTxt(task.spent) && <div className="mt-1.5 text-[11.5px] text-[var(--ink-3)]">已花：{spendTxt(task.spent)}</div>}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Btn title={chatId ? '回到创建这条任务的对话' : '没有链接会话，将新开一条并填好任务目标'} onClick={() => act.openChatFor(task)} data-testid="rail-back-to-chat">回到对话</Btn>
+          {state.briefs[task.id] && <Btn onClick={() => act.openBrief(task.id)}>看简报</Btn>}
+        </div>
       </div>
       {!!pend.length && (
         <Card className="!p-3 ring-1 ring-[var(--ink)]">
@@ -194,8 +201,8 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
           })}
         </ol>
       </Section>
-      <Section id="stats" title="产出" extra={outs.length || undefined}>
-        {!outs.length ? <p className="text-[12px] text-[var(--ink-4)]">{expired ? '产出记录已过期，旧版本未保存完整产出信息。' : '还没有产出，做完的会挂上成果墙。'}</p> : (
+      <Section id="stats" title="产出" extra={<button onClick={() => setOutsOpen((v) => !v)} className="hover:text-[var(--ink)]" data-testid="rail-outputs-toggle">{outs.length ? `${outs.length} 条 · ${outsOpen ? '收起' : '展开'}` : '—'}</button>}>
+        {!outs.length ? <p className="text-[12px] text-[var(--ink-4)]">{expired ? '产出记录已过期，旧版本未保存完整产出信息。' : '还没有产出，做完的会挂上成果墙。'}</p> : !outsOpen ? null : (
           <div className="grid grid-cols-2 gap-1.5" data-testid="rail-outputs">
             {outs.map((o) => (
               <button key={o.id} onClick={() => act.openOutput(o.id)} title={o.name} className="rounded-[12px] bg-[var(--bg-card)] p-1.5 text-left shadow-[var(--shadow-item)] hover:shadow-[var(--shadow-card)]">
@@ -208,7 +215,7 @@ function Focus({ task, state, employees, onBack, act }: { task: Task; state: Off
         {expired && !!outs.length && <p className="mt-2 text-[12px] text-[var(--ink-4)]">部分产出记录已过期，旧版本未保存完整产出信息。</p>}
       </Section>
       <div className="flex flex-wrap gap-1.5">
-        <Btn disabled={!chatId} title={chatId ? '回到创建这条任务的对话' : NO_CHAT_HINT} onClick={() => chatId && act.openChat(chatId)} data-testid="rail-back-to-chat">回到对话</Btn>
+        {/* 回到对话已移到标题下方 */}
         {state.briefs[task.id] && <Btn onClick={() => act.openBrief(task.id)}>看简报</Btn>}
         {task.status === 'failed' && <Btn kind="warn" onClick={() => act.resumeTask(task.id)}>从失败步骤继续</Btn>}
         {live && <Btn kind="bad" onClick={() => act.cancelTask(task.id)}>取消任务</Btn>}

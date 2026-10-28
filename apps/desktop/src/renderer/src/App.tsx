@@ -109,6 +109,14 @@ function Shell() {
     .filter((c) => c.taskId || (c.threads.group ?? []).some((x) => x.kind === 'user'))
     .map((c) => ({ id: c.id, title: conversationTitle(c), taskId: c.taskId })), [conversations])
   const openChat = (id?: string) => { if (id) switchTo(id); go('chat') }
+  /** 任务卡「回到对话」：有链接会话就切过去；没有就新开一条并把任务目标填进草稿 */
+  const openTaskChat = (task: { id: string; goal?: string; title: string }) => {
+    const c = recentChats.find((x) => x.taskId === task.id)
+    if (c) { switchTo(c.id); go('chat'); return }
+    reset()
+    setDraft({ text: task.goal || task.title, files: [] })
+    go('chat')
+  }
   const Page = page === 'home' || page === 'chat' ? null : PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go }}>
