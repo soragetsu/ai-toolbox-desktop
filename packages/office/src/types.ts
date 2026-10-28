@@ -129,6 +129,31 @@ export interface CreateTaskRequest {
   workDir?: string
 }
 
+/**
+ * 交付审阅：成片上某个时间点的一条评论（逐帧看片时按 C 留下）。
+ * 随任务存档（FileTaskStore），重开应用仍在；atMs 从成片开头算。
+ */
+export interface TaskComment {
+  id: string
+  /** 时间点（毫秒） */
+  atMs: number
+  text: string
+  by: 'boss' | 'employee' | 'client'
+  /** ISO 8601 */
+  createdAt: string
+  /** 针对哪条产出（可选；不填表示针对整个任务） */
+  outputId?: string
+}
+
+/** addComment 的入参；durationMs 由预览端量出视频时长后传入，用来拒绝超时长的点 */
+export interface AddCommentInput {
+  atMs: number
+  text: string
+  by?: TaskComment['by']
+  outputId?: string
+  durationMs?: number
+}
+
 export interface Task {
   id: string
   title: string
@@ -149,6 +174,8 @@ export interface Task {
   outputs: string[]
   /** 随任务存档的完整产出记录；旧存档可能只有 outputs id */
   outputRecords?: OutputRef[]
+  /** 交付审阅评论（按 atMs 升序；随任务存档） */
+  comments?: TaskComment[]
   /** failed / canceled 的原因，如「应用重启」「老板取消」 */
   reason?: string
   /** 管家续拆已追加的轮数（上限见 TaskService maxContinuations） */
@@ -492,6 +519,10 @@ export interface OfficeApi {
   assignStep?(req: { taskId: string; stepId: string; employeeId: string }): Promise<void>
   /** 可选：老板在「需要开启命令行能力」提示卡上的选择（主进程专用 IPC office:shellAccess） */
   shellAccess?(taskId: string, choice: ShellChoice): Promise<void>
+  /** 可选：在成片的某个时间点留一条评论（存进任务存档，发 task.snapshot） */
+  addComment?(taskId: string, input: AddCommentInput): Promise<TaskComment>
+  /** 可选：删除一条评论 */
+  removeComment?(taskId: string, id: string): Promise<void>
   /** 订阅 office:event，返回取消订阅 */
   onEvent(cb: (ev: OfficeEvent) => void): () => void
 }

@@ -12,7 +12,7 @@ import type { HandoffResult } from './handoff'
 import { MAX_STEPS, continuePrompt, parsePlan, planPrompt, toSteps } from './plan'
 import { makeBrief } from './state'
 import type {
-  ApprovalDecision, ApprovalRequest, CreateTaskRequest, Employee, OfficeEngine, OfficeEvent, OutputKind, OutputRef, Route, Step, StepStatus, Task, TaskFile, TaskStatus, TaskStore,
+  AddCommentInput, ApprovalDecision, ApprovalRequest, CreateTaskRequest, Employee, OfficeEngine, OfficeEvent, OutputKind, OutputRef, Route, Step, StepStatus, Task, TaskComment, TaskFile, TaskStatus, TaskStore,
 } from './types'
 
 export interface TaskServiceOptions {
@@ -110,6 +110,9 @@ const rawText = (v: unknown) => {
   try { return JSON.stringify(v) ?? '' } catch { return String(v) }
 }
 
+/** 毫秒 → 「12.4 秒」，用于评论时间点的可读报错 */
+const secText = (ms: number) => `${(ms / 1000).toFixed(1)} 秒`
+
 interface Run {
   abort: AbortController
   canceled: boolean
@@ -179,6 +182,48 @@ export class TaskService {
   }
   async listTasks() { return [...this.tasks.values()].sort((a, b) => b.createdAt - a.createdAt).map((t) => this.snapshot(t)) }
   getTask(id: string) { const t = this.tasks.get(id); return t ? this.snapshot(t) : undefined }
+
+  /**
+   * 交付审阅：在成片的某个时间点留一条评论。
+   * - 空文本 / 非法时间点拒绝；传入 durationMs 时，超出视频时长也拒绝（可读错误）；
+   * - 随任务存档；不碰 updatedAt（评论不改变任务排序，删除后其它字段保持原样）；
+   * - 发 task.snapshot，界面（useOffice 的 reduce）立即拿到新评论。
+   */
+  async addComment(taskId: string, input: AddCommentInput): Promise<TaskComment> {
+    const t = this.must(taskId)
+    const text = String(input?.text ?? '').trim()
+    if (!text) throw new Error('评论内容不能为空')
+    const atMs = Number(input?.atMs)
+    if (!Number.isFinite(atMs) || atMs < 0) throw new Error('评论时间点无效')
+    const duration = Number(input?.durationMs)
+    if (Number.isFinite(duration) && duration > 0 && atMs > duration + 1) {
+      throw new Error(`评论时间 ${secText(atMs)} 超出视频时长 ${secText(duration)}，请拖到片长以内再留`)
+    }
+    const comment: TaskComment = {
+      id: this.id('cm'),
+      atMs: Math.round(atMs),
+      text,
+      by: input?.by === 'employee' || input?.by === 'client' ? input.by : 'boss',
+      createdAt: new Date(this.now()).toISOString(),
+      ...(input?.outputId ? { outputId: String(input.outputId) } : {}),
+    }
+    // 按时间升序；同一时间点保留插入先后（Array.prototype.sort 稳定）
+    t.comments = [...(t.comments ?? []), comment].sort((a, b) => a.atMs - b.atMs)
+    await this.save(t)
+    this.emit({ type: 'task.snapshot', at: this.now(), task: this.snapshot(t) })
+    return clone(comment)
+  }
+
+  /** 删除一条评论；id 不存在时报可读错误（避免界面静默失败） */
+  async removeComment(taskId: string, id: string): Promise<void> {
+    const t = this.must(taskId)
+    const before = t.comments ?? []
+    const next = before.filter((c) => c.id !== id)
+    if (next.length === before.length) throw new Error('评论不存在，可能已被删除')
+    t.comments = next
+    await this.save(t)
+    this.emit({ type: 'task.snapshot', at: this.now(), task: this.snapshot(t) })
+  }
 
   onEvent(cb: (ev: OfficeEvent) => void) {
     this.listeners.add(cb)

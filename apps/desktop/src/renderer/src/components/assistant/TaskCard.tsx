@@ -8,6 +8,7 @@ import { QuoteActions } from './ApprovalBatchCard'
 import { Avatar } from './Avatar'
 import { OutputStrip } from './OutputStrip'
 import { ReportButton, findReportOutput } from '../OutputViewer'
+import { formatTimecode } from '../../lib/review'
 import { stepCredits, useEmployeeName } from './StepList'
 import { aboutCredits, selectChatExecution } from './execution'
 import type { Expert } from './types'
@@ -64,6 +65,8 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
   const [resumeError, setResumeError] = useState('')
   const quote = approvals.find((approval) => approval.kind === 'quote')
   const confirmed = !quote && task.status !== 'draft' && task.status !== 'quoted' && task.status !== 'canceled'
+  const comments = [...(task.comments ?? [])].sort((a, b) => a.atMs - b.atMs)
+  const latestComment = comments[comments.length - 1]
   const resume = async () => {
     setResuming(true)
     setResumeError('')
@@ -114,6 +117,12 @@ function TaskCard({ execution }: { execution: NonNullable<ReturnType<typeof sele
           <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--ink-3)]">
             {findReportOutput(execution.outputs)?.name ?? '产出可以点开预览（JSON / 报告 / 图片 / 视频）'}
           </span>
+          {latestComment && (
+            <span className="shrink-0 text-[11.5px] text-[var(--ink-4)]" data-testid="task-comment-count"
+              title={`最新评论 ${formatTimecode(latestComment.atMs)} ${latestComment.text}`}>
+              评论 {comments.length}
+            </span>
+          )}
           <span className="shrink-0 text-[11.5px] text-[var(--ink-4)]">产出 {execution.outputs.length}</span>
         </div>
       )}

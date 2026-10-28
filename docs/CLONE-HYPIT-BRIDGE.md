@@ -106,6 +106,15 @@ export const PRODUCT_SHOT = {
 1. 产出预览支持**逐帧步进**（`←/→` 一帧，`Shift` 10 帧），带时间码；
 2. **时间点评论**：在某一帧留一条「这里字幕太快」，存进任务（`Task.comments[]`），交付时能看到。
 
+**已实现（2026-10-28，[TASK-REVIEW-MIN](./TASK-REVIEW-MIN.md)）**：
+
+- `packages/office`：`Task.comments` + `TaskComment`，`TaskService.addComment` / `removeComment`（按 `atMs` 升序，随任务存档；超出视频时长拒绝）
+- `components/OutputViewer.tsx`：`←/→` 一帧（`Shift` 十帧）、时间码 `00:12.400 / 00:39.000`、点击时间轴跳转、评论点标在时间轴上、按 `C` 在当前帧留评论、右侧按时间列出并可点击跳回
+- `TaskCard` / 成果墙显示评论条数（悬停看最新一条）
+- IPC：`office:addComment` / `office:removeComment`（主进程 + preload + 浏览器 mock）
+- 真机截图：[留评论](./screenshots/review-min/review-comment.png)、[重开后仍能跳回](./screenshots/review-min/review-relaunch.png)
+
+
 ## 7. 拆单建议
 
 | 单 | 范围 | 执行者 | 依赖 |

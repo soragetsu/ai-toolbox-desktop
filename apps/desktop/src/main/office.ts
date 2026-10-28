@@ -10,7 +10,7 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool, type Task } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type AddCommentInput, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool, type Task } from '@toolbox/office'
 import { bindShellAccess, shellAccess, shellGlobal } from './creative-shell'
 import { fullAccessOn } from './creative-full-access'
 
@@ -251,6 +251,20 @@ export function registerOfficeIpc() {
   ipcMain.handle('office:assignStep', async (_e, req: { taskId: string; stepId: string; employeeId: string }) =>
     (await svc()).assignStep({ taskId: String(req?.taskId), stepId: String(req?.stepId), employeeId: String(req?.employeeId) }))
   ipcMain.handle('office:resumeTask', async (_e, taskId: string) => (await svc()).resumeTask(String(taskId)))
+  // 交付审阅：评论随任务存档（超时长的 atMs 由 TaskService 拒绝并给可读错误）
+  ipcMain.handle('office:addComment', async (_e, taskId: string, input: AddCommentInput) => {
+    const atMs = Number(input?.atMs)
+    if (!Number.isFinite(atMs)) throw new Error('评论时间点无效')
+    const durationMs = Number(input?.durationMs)
+    return (await svc()).addComment(String(taskId), {
+      atMs,
+      text: String(input?.text ?? ''),
+      by: input?.by === 'employee' || input?.by === 'client' ? input.by : 'boss',
+      outputId: input?.outputId ? String(input.outputId) : undefined,
+      durationMs: Number.isFinite(durationMs) ? durationMs : undefined,
+    })
+  })
+  ipcMain.handle('office:removeComment', async (_e, taskId: string, id: string) => (await svc()).removeComment(String(taskId), String(id)))
 }
 
 /** 当前办公室引擎（调试 / 状态展示用） */
