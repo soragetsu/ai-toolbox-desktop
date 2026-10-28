@@ -13,7 +13,7 @@
 | [TASK-CHAT-DEEPLINK](./TASK-CHAT-DEEPLINK.md) | `#/chat?task=` 在对话页内不触发 adoptTask（同页改 query 失效） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-CUSTOM-PRELINT](./TASK-CUSTOM-PRELINT.md) | 自定义动效层跨帧状态：静态预检 + SKILL 正确写法 | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B） | 2026-10-28 |
 | [TASK-READ-R2-BUDGET](./TASK-READ-R2-BUDGET.md) | 细读预算按转写长度自适应，撞长度上限最多放大两轮 | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 16:12 开始） | 2026-10-28 16:21 |
-| [TASK-MAIN-READ-FENCE-AUDIT](./TASK-MAIN-READ-FENCE-AUDIT.md) | 审计主进程所有读文件入口（含 toolbox-media 协议）补只读根围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 16:12 开始） | 待补 |
+| [TASK-MAIN-READ-FENCE-AUDIT](./TASK-MAIN-READ-FENCE-AUDIT.md) | 审计主进程所有读文件入口（含 toolbox-media 协议）补只读根围栏 | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 16:12 开始） | `d68c06e` |
 | [TASK-BACKTOCCHAT](./TASK-BACKTOCCHAT.md) | 「回到对话」点了仍然没反应（已改一版，需现场定位断点） | DeepSeek（另一窗口） | deepseek-flash | 已完成 | DeepSeek（2026-10-28 16:08 开始） | d150000 |
 | [TASK-READ-NORMALIZE](./TASK-READ-NORMALIZE.md) | 细读 6 段全失败：schema 不容 null/字符串 + JSON 截断没放大预算 | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 15:38 开始） | 2026-10-28 15:46 |
 | [TASK-OFFICE-CLICKTHROUGH](./TASK-OFFICE-CLICKTHROUGH.md) | 产出卡点开没反应 / 回不到原始对话 / 最近任务不聚焦 | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机点击验证） | Claude Sonnet 5.5（本会话，2026-10-28 15:37 开始） | 9397e80 |
