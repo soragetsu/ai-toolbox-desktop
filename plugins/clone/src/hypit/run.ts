@@ -3,7 +3,7 @@
  * hypit 由用户自行安装（ADR-003 红线：不打包、不代下载）；探测不到返回 ok:false「组件未安装」，由调用方回退 clone.build（render-kit）。
  * 不抛错：任何失败都折成 { ok:false, error, log }，全量 stdout/stderr 落 <workDir>/hypit/build.log。
  * film.svml 来源（TASK-HYPIT-SKILL-EMPLOYEE §2.2）：<workDir>/hypit/film.svml 已由员工照 hypit skill 写好（有 film:Film、无静态版标记）→ 原样使用；
- * 否则写「脚手架静态版」buildSvml 兜底出片，并在日志里说明（未装 skill 时注明「动效缺失」）；员工没写完的半成品先另存 film.svml.bak 再覆盖。
+ * 否则写「脚手架静态版」buildSvml 兜底出片，并在日志里说明（未装 skill 时注明「规则动效版（原语关键帧，非组件编排）」）；员工没写完的半成品先另存 film.svml.bak 再覆盖。
  * 骨架每次另存 film.scaffold.svml 供员工照 skill 填写。
  */
 import { spawn } from 'node:child_process'
@@ -100,7 +100,7 @@ export function isAuthoredSvml(svml: string): boolean {
 
 export const WARN_MOTION = '本次用规则化关键帧出片（rise/wipe/pop/settle）'
 export const WARN_STATIC = '员工还没改写 film.svml：本次用脚手架静态版出片（无动效）'
-export const WARN_STATIC_NO_SKILL = '未装 hypit skill：降级为脚手架静态版出片，动效缺失'
+export const WARN_STATIC_NO_SKILL = '未装 hypit skill：降级为规则动效版出片（原语关键帧，非组件编排）'
 
 /**
  * 按 film.svml 的实际内容说明出片方式（TASK-HYPIT-WARN-FIX）：
