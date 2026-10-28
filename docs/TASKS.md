@@ -9,7 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 正在做 | Kimi（2026-10-28 22:27 开始） | — |
+| [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 22:27 开始） | 2026-10-28 22:55 |
 | [TASK-PROMPT-TEMPLATES](./TASK-PROMPT-TEMPLATES.md) | 提示词分块模板 + 轴参数（同输入逐字节稳定） | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
 | [TASK-COMPONENT-CATALOG](./TASK-COMPONENT-CATALOG.md) | 组件库入口（检测+引导+能力发现） | — | — | **暂缓**（等复刻闭环，见工单 §5） | — | — |
 | [TASK-REVIEW-MIN](./TASK-REVIEW-MIN.md) | 交付审阅最小版：逐帧步进 + 时间点评论 | DeepSeek（另一窗口） | deepseek-flash | 已完成（真机已验：逐帧 / 时间轴 / 3.2s 评论重开仍在） | DeepSeek（deepseek-flash，本会话，2026-10-28 22:35 开始） | 2026-10-28 22:45（e991114） |

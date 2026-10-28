@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import type { ResolvedEvent, ResolvedTimeline } from '@toolbox/plugin-clone'
 import { COMPONENTS, COMPONENT_IDS, buildCues, iconFor, parseCounterText, rankingSfxEvents, type CaptionUnit, type RankingItem, type SfxEvent } from './components/index'
 import { toHtml } from './html'
+import { applyEventMotion } from './motion'
 import { clone, isNum } from './params'
 import { CUSTOM_LIMITS, checkParams, customHash, loadCustomLayer, validCustomId, type LoadedCustom } from './custom'
 import { frameMs, makeStage, type ComponentId, type Instance, type Stage } from './types'
@@ -241,7 +242,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
     return true
   }
 
-  const add = (id: string, component: ComponentId, start: number, end: number, raw: Record<string, unknown>, events?: string[]) => {
+  const add = (id: string, component: ComponentId, start: number, end: number, raw: Record<string, unknown>, events?: string[], motion?: Instance['motion']) => {
     const s = Math.max(0, Math.min(total, Math.round(start)))
     const e = Math.max(s, Math.min(total, Math.round(end)))
     if (e <= s) { warnings.push(`${id}：窗口为空，跳过`); return undefined }
@@ -249,12 +250,13 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
     const r = COMPONENTS[component].normalize(params, stage, [s, e])
     errors.push(...r.errors.map((x) => `${id}（${COMPONENTS[component].label}）：${x}`))
     warnings.push(...r.warnings.map((x) => `${id}（${COMPONENTS[component].label}）：${x}`))
-    const inst: Instance = { id, component, startFrame: s, endFrame: e, z: Z[component], params: r.params, ...(events ? { events } : {}) }
+    const inst: Instance = { id, component, startFrame: s, endFrame: e, z: Z[component], params: r.params, ...(events ? { events } : {}), ...(motion ? { motion } : {}) }
     instances.push(inst)
     return inst
   }
 
   const events = [...(timeline.events ?? [])].sort((a, b) => a.startFrame - b.startFrame || a.id.localeCompare(b.id))
+  const motionOf = (e: ResolvedEvent) => (e as ResolvedEvent & { motion?: Instance['motion'] }).motion
   const rankingGroups = new Map<string, ResolvedEvent[]>()
   const captionWindows: [number, number][] = []
   for (const e of events) {
@@ -289,26 +291,26 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
         errors.push(`事件 ${e.id}（${component}）必须给 params（模板事件的 params，或 layer.params["${e.id}"]），例如 ${hint}`)
         continue
       }
-      add(e.id, component, e.startFrame, e.endFrame, deep(deriveScene(component, clean(e.text || spanText(timeline, e))), own), [e.id])
+      add(e.id, component, e.startFrame, e.endFrame, deep(deriveScene(component, clean(e.text || spanText(timeline, e))), own), [e.id], motionOf(e))
       continue
     }
     if (component === 'captions') { captionWindows.push([e.startFrame, e.endFrame]); continue }
     if (component === 'ranking') { rankingGroups.set(e.track, [...(rankingGroups.get(e.track) ?? []), e]); continue }
     if (component === 'headline') {
       const text = clean(e.text || spanText(timeline, e))
-      add(e.id, 'headline', e.startFrame, e.endFrame, deep({ text, ...styleParams('headline', e.style, 132, warnStyle) }, own), [e.id])
+      add(e.id, 'headline', e.startFrame, e.endFrame, deep({ text, ...styleParams('headline', e.style, 132, warnStyle) }, own), [e.id], motionOf(e))
     } else if (component === 'sticker') {
       const text = clean(e.text ?? '')
-      add(e.id, 'sticker', e.startFrame, e.endFrame, deep({ text, icon: iconFor(`${text} ${e.serves}`), ...styleParams('sticker', e.style, 120, warnStyle) }, own), [e.id])
+      add(e.id, 'sticker', e.startFrame, e.endFrame, deep({ text, icon: iconFor(`${text} ${e.serves}`), ...styleParams('sticker', e.style, 120, warnStyle) }, own), [e.id], motionOf(e))
     } else if (component === 'progress') {
       const text = clean(e.text || spanText(timeline, e))
       const n = parseCounterText(text)
       const p = n ? { mode: 'counter', from: 0, to: n.value, decimals: n.decimals, prefix: n.prefix, suffix: n.suffix } : { mode: 'bar', bar: { y: 0.12 } }
-      add(e.id, 'progress', e.startFrame, e.endFrame, deep({ ...p, ...styleParams('progress', e.style, 150, warnStyle) }, own), [e.id])
+      add(e.id, 'progress', e.startFrame, e.endFrame, deep({ ...p, ...styleParams('progress', e.style, 150, warnStyle) }, own), [e.id], motionOf(e))
     } else if (component === 'transition') {
       const frames = Math.max(2, Math.round(Number((own as any)?.frames ?? o.defaults?.transition?.frames ?? 10)))
       const half = Math.floor(frames / 2)
-      add(e.id, 'transition', e.startFrame - half, e.startFrame - half + frames, deep({ frames, ...styleParams('transition', e.style, 1, warnStyle) }, own), [e.id])
+      add(e.id, 'transition', e.startFrame - half, e.startFrame - half + frames, deep({ frames, ...styleParams('transition', e.style, 1, warnStyle) }, own), [e.id], motionOf(e))
     }
   }
 
@@ -323,7 +325,7 @@ export function planLayer(timeline: ResolvedTimeline, o: LayerOptions = {}): Lay
       if (end - e.startFrame < 2 && e.endFrame - e.startFrame >= 2) end = e.startFrame + 2
       return { label: clean(e.text || spanText(timeline, e)) || `第 ${k + 1} 条`, rank: k + 1, window: [e.startFrame, end] }
     })
-    const inst = add(`ranking-${track}`, 'ranking', outer[0], outer[1], deep({ items, outer }, own), list.map((e) => e.id))
+    const inst = add(`ranking-${track}`, 'ranking', outer[0], outer[1], deep({ items, outer }, own), list.map((e) => e.id), list.map(motionOf).find(Boolean))
     if (inst) sfx.push(...rankingSfxEvents(inst.params.schedule, inst.id))
   }
 
@@ -406,7 +408,9 @@ export function frameHtml(plan: LayerPlan, frame: number, stage: Stage = makeSta
     let out = ''
     for (const inst of plan.instances) {
       if (frame < inst.startFrame || frame >= inst.endFrame) continue
-      const node = COMPONENTS[inst.component].renderFrame(inst.params, frameMs(frame, plan.fps), { frame, stage, startFrame: inst.startFrame, endFrame: inst.endFrame })
+      const ctx = { frame, stage, startFrame: inst.startFrame, endFrame: inst.endFrame }
+      const rendered = COMPONENTS[inst.component].renderFrame(inst.params, frameMs(frame, plan.fps), ctx)
+      const node = rendered && inst.motion ? applyEventMotion(rendered, inst.motion, ctx) : rendered
       if (node) out += `<div class="rk-layer" data-id="${inst.id}" style="z-index:${inst.z}">${toHtml(node)}</div>`
     }
     return out

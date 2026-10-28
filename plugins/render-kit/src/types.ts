@@ -41,6 +41,15 @@ export interface Component<P> {
   renderFrame(params: P, tMs: number, ctx: FrameCtx): VNode | null
 }
 
+export interface EventMotion {
+  kind: 'stagger' | 'reveal' | 'emphasis' | 'transition' | 'count' | 'follow'
+  staggerMs?: number
+  from?: 'bottom' | 'top' | 'left' | 'right' | 'center' | 'scale'
+  durationMs?: number
+  easing?: string
+  target?: 'block' | 'items' | 'words'
+}
+
 export interface Instance<P = any> {
   id: string
   component: ComponentId
@@ -52,6 +61,7 @@ export interface Instance<P = any> {
   params: P
   /** 来自哪个时间线事件（便于审阅页回查） */
   events?: string[]
+  motion?: EventMotion
 }
 
 export type Box = [number, number, number, number]

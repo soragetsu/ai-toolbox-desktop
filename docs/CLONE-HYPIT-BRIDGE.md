@@ -74,6 +74,15 @@
 读取侧：`clone.read` 的 R2/R5 输出里增加「这条动效属于哪种 kind」的判断（提示词里给这六个词 + 例子），
 解析不出就留空（不猜）。
 
+已实现：render-kit 事件可选 `motion` 后处理与 `clone.build` 透传；缺省时逐帧输出不变。三秒样片：
+
+- `docs/samples/motion/stagger.mp4`
+- `docs/samples/motion/reveal.mp4`
+- `docs/samples/motion/emphasis.mp4`
+- `docs/samples/motion/transition.mp4`
+- `docs/samples/motion/count.mp4`
+- `docs/samples/motion/follow.mp4`
+
 ## 5. 提示词分块 + 轴（照它的做法，自己写）
 
 现状：`clone.assets` / `clone.script` 每次自由写一段提示词 → 一致性靠模型自觉。

@@ -1,6 +1,6 @@
 # 任务书 · 运动语义六态（让「逐个点亮 / 逐字变红 / 数字滚动」能被表达）
 
-> 状态：**正在做** ｜ 派发：**子代理执行** ｜ 执行者：Kimi ｜ 模型：**K3.1 Pro** ｜ 接手人：Kimi ｜ 开始：2026-10-28 22:27 +0800 ｜ 完成：—
+> 状态：**已完成** ｜ 派发：**子代理执行** ｜ 执行者：Kimi ｜ 模型：**K3.1 Pro** ｜ 接手人：Kimi ｜ 开始：2026-10-28 22:27 +0800 ｜ 完成：2026-10-28 22:55 +0800
 
 ## 0. 一句话
 
@@ -73,3 +73,12 @@ pnpm build
 - 分支：`fix/dsh-upstream-free-billing`（本机共享 checkout 请先建 worktree）
 - 提交信息：`feat(render-kit): 事件运动语义六态（stagger/reveal/emphasis/transition/count/follow）`
 - 更新 `docs/TASKS.md`；在 `CLONE-HYPIT-BRIDGE.md` §4 末尾补「已实现」与样片路径
+
+## 6. 三秒样片
+
+- `docs/samples/motion/stagger.mp4`
+- `docs/samples/motion/reveal.mp4`
+- `docs/samples/motion/emphasis.mp4`
+- `docs/samples/motion/transition.mp4`
+- `docs/samples/motion/count.mp4`
+- `docs/samples/motion/follow.mp4`

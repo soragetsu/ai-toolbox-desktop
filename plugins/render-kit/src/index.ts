@@ -15,6 +15,7 @@ import type { LayerCodec } from './ffmpeg'
 
 export * from './html'
 export * from './easing'
+export * from './motion'
 export * from './types'
 export * from './params'
 export * from './components/index'

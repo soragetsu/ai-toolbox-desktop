@@ -334,6 +334,16 @@ export async function buildClone(i: BuildInput, ctx: PluginContext, deps: BuildD
         ...(record.snapshots.assets ? [writeFile(record.snapshots.assets, JSON.stringify(graph, null, 2), 'utf8')] : []),
       ])
       const resolved = resolveTemplate(template, script, timelineVoice)
+      const rawEvents = (template as { events?: unknown[] })?.events
+      const motionById = new Map<string, Record<string, unknown>>()
+      if (Array.isArray(rawEvents)) for (const event of rawEvents) {
+        const raw = event as { id?: unknown; motion?: unknown }
+        if (typeof raw?.id === 'string' && raw.motion && typeof raw.motion === 'object' && !Array.isArray(raw.motion)) motionById.set(raw.id, raw.motion as Record<string, unknown>)
+      }
+      for (const event of resolved.events) {
+        const motion = motionById.get(event.id)
+        if (motion) (event as unknown as Record<string, unknown>).motion = motion
+      }
       timeline = resolved
       record.params.fps = resolved.fps
       record.warnings.push(...resolved.warnings)
