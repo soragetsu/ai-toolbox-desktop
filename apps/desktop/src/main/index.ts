@@ -55,6 +55,9 @@ let dshBlockReason: string | undefined
 /** 专家团对话用的 dsh 引擎（高级模式生效时才有，见 agent:chat） */
 let chatDsh: DshAdapter | undefined
 
+/** 对话本轮可用的 dsh 会话引擎：dsh 实例存在（高级模式 + 组件已装）且没降级才有；没有就不传，ExpertRunner 回退直连 */
+const chatSessions = () => (chatDsh && core?.status.mode === 'native' ? chatDsh : undefined)
+
 /** 写入设置：持久化 + 原地同步到插件 ctx.settings，并通知界面刷新内核状态 */
 function updateSettings(patch: Partial<UserSettings>) {
   userSettings = { ...userSettings, ...patch }
@@ -238,7 +241,7 @@ function agentStatus() {
     : userSettings?.advancedAgent
       ? (dshBlockReason ?? (dshInstalled() ? undefined : '高级模式组件未安装：点上面的「下载组件」，或改用内置组件的安装包'))
       : undefined
-  return { ...s, advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled(), model, ...(kernelNote ? { kernelNote } : {}) }
+  return { ...s, chatEngine: chatSessions() ? ('dsh' as const) : ('direct' as const), advancedAgent: Boolean(userSettings?.advancedAgent), dshInstalled: dshInstalled(), model, ...(kernelNote ? { kernelNote } : {}) }
 }
 
 registerAuthIpc(() => userSettings?.cloudUrl ?? process.env.TOOLBOX_SERVER_URL ?? 'http://127.0.0.1:8787', () => win)
@@ -323,7 +326,7 @@ ipcMain.handle('agent:chat', async (e, id: string, messages: ChatMessage[], opts
   // 专家团：按专家切换提示词与工具，群聊里可交接（见 packages/agent/src/experts-runner.ts）
   // 引擎选择（ADR-002）：dsh 起来且没降级就走 dsh 对话会话 chat-<对话 id>；否则直连，speaker 事件带 engine 标记。
   // sessions 只由主进程注入，渲染层传来的同名字段一律覆盖掉
-  const sessions = chatDsh && core.status.mode === 'native' ? chatDsh : undefined
+  const sessions = chatSessions()
   await experts.chat(messages, (ev) => e.sender.send(`agent:event:${id}`, ev), { ...opts, ...(roster.length ? { roster } : {}), sessions })
 })
 

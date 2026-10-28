@@ -346,5 +346,6 @@ AI 助手 / 专家团的对话原来走 `ExpertRunner → core.chat` 直连（�
 - **选引擎**：主进程 `agent:chat` 在 dsh 在且未降级时把它当 `sessions` 注入 `ExpertRunner`；`ready()` 失败（未安装 / 起不来 / 离线）回退直连。每轮 `speaker` 事件带 `engine: 'dsh' | 'direct'`（走 dsh 时另带 `sessionId`，重建时带 `rebuilt`，直连时带 `reason`）。
 - **重建**：闲置 30 分钟、或会话里已有 20 条用户消息（第 21 条）、或中间走过直连——换新 session，历史折叠进第一条提示；旧会话仍在 dsh home 里。
 - **工具**：patch 里 `chat-` 会话只看到对话可用桥接工具（不含 `handoff_to` / `request_shell`），没有任何内置工具；执行时 `DshBridge.chatToolOf` 按当前专家本轮的工具集再收窄。群聊交接工具在 dsh 上叫 `expert_handoff`。
+- **开关点**：`apps/desktop/src/main/index.ts` 的 `chatSessions()`（`agent:chat` 注入 `sessions`、`agentStatus().chatEngine` 共用）：dsh 实例存在（高级模式 + 组件已装）且 `core.status.mode === 'native'` 才传 `chatDsh`，否则不传 → 直连。不在这里调 `ready()`，由 `ExpertRunner.pickLane` 调。
 - **测试**：`packages/agent/test/chat-session.test.ts`（命名、三轮同 session、第 21 条重建、闲置重建、dsh 不可用回退、任务 session 不受影响）。真机联调（关 App 重开后对话仍能继续）依赖对话持久化单，待一起验。
 
