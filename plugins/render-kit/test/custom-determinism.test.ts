@@ -201,9 +201,10 @@ test('Chromium 真截图：纯函数层两窗口顺序 / 倒序逐像素一致�
     assert.equal(ch.opened.length, 2)
     assert.deepEqual(ch.opened[0], ch.opened[1])
     const counter = loadCustomDir(writeLayer(tmp(), 'motion/counter', {
-      'layer.json': LAYER({ durationFrames: 120 }),
+      // 显式关预检：要测的是运行时逐帧比对，预检命中同一脚本另见 custom-prelint.test.ts
+      'layer.json': LAYER({ durationFrames: 120, prelint: false }),
       'index.html': '<div id="t" style="position:absolute;left:20px;top:80px;font-size:48px;color:#fff"></div>',
-      'main.js': `let n = 0\nwindow.__frame = (f) => { n++; document.getElementById('t').textContent = 'n=' + n }\n`,
+      'main.js': `// 本夹具故意非确定（模块级计数器），用于验证运行时逐帧比对\nlet n = 0\nwindow.__frame = (f) => { n++; document.getElementById('t').textContent = 'n=' + n }\n`,
     }), 'motion/counter')
     const out = tmp()
     const bad = await previewCustom({ layer: counter, env: env(ch.host), outDir: out })
