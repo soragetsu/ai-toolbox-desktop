@@ -9,6 +9,8 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-VERIFY-BATCHING](./TASK-VERIFY-BATCHING.md) | 核对轮把 40 条结论塞一批 → 撞长度上限整批全灭，`passed` 恒为 0 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-READ-TRUNC-QUESTIONS](./TASK-READ-TRUNC-QUESTIONS.md) | 细读残留：截断类错误没放大预算 + `openQuestions` 缺 q 归一化兜不住 | Kimi | K3.1 Pro | 待接 | — | — |
 | [TASK-PRELINT-FIXTURES](./TASK-PRELINT-FIXTURES.md) | 预检把两个「故意非确定」的夹具拦死，render-kit 套件变红 | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B，2026-10-28 17:41 开始） | 2026-10-28 17:53（2417d1b） |
 | [TASK-OUTPUT-ANCHOR](./TASK-OUTPUT-ANCHOR.md) | 产出第 9 条以后点了没反应（浮层锚点 `gallery:N` 只有 8 个画框） | DeepSeek（另一窗口） | deepseek-flash | 已完成 | DeepSeek（deepseek-flash，本会话，2026-10-28 16:26 开始） | 2026-10-28 16:47 |
 | [TASK-CHAT-DEEPLINK](./TASK-CHAT-DEEPLINK.md) | `#/chat?task=` 在对话页内不触发 adoptTask（同页改 query 失效） | Claude（账号 A） | Sonnet 5.5 | 已完成（未真机验证） | Claude Sonnet 5.5（本会话，2026-10-28 17:05 开始） | 982ac25 |
