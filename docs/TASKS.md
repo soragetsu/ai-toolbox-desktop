@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-PROGRESS-AND-CANCEL](./TASK-PROGRESS-AND-CANCEL.md) | 进度条改「已用时间」+ 读片阶段上报；取消/交接不进审批 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-HYPIT-WARN-FIX](./TASK-HYPIT-WARN-FIX.md) | 有动效却报「脚手架静态版出片」（告警判定错） | Claude（账号 A） | Sonnet 5.5 | 正在做 | Claude Sonnet 5.5 账号 A · 2026-10-29 01:58 | — |
 | [TASK-SVML-PRIMITIVE-MOTION](./TASK-SVML-PRIMITIVE-MOTION.md) | 生成器改「按读片结果写原语关键帧」（rise/wipe/pop/settle），不做组件库 | Claude（账号 B） | Opus 5.5 | 已完成（单测 + 真机 15s 片已验） | Claude Opus 5.5（账号 B），开始 2026-10-29 02:01 | 2026-10-29 02:51 `3352d80` |
 | [TASK-HYPIT-SKILL-EMPLOYEE](./TASK-HYPIT-SKILL-EMPLOYEE.md) | `.svml` 改脚手架，组件编排由 hypit skill 指导（员工写） | Claude（账号 B） | Opus 5.5 | 已完成（代码与单测；真机待验） | Claude Opus 5.5（账号 B），开始 2026-10-29 01:21 | 2026-10-29 `f83aee3` |
