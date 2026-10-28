@@ -189,7 +189,7 @@ async function initCore() {
   // 办公室员工主动交接（handoff_to）：不是业务插件工具，注册进 AgentCore 才能给 dsh 员工会话 restrict；
   // AI 助手 / 专家团每轮自带工具集，不会看到它。目标同事列表在注册时取一份快照（自建员工改动后重启生效）。
   // request_shell 同理：只给有 shell 能力的员工会话（见 officeSessionTools），只能申请，改不了命令行能力开关
-  // 第三方组件 Hypit（ADR-003 §4）：clone.buildViaHypit 只在已安装时出现在工具列表里（tools 是 getter，重新检测后即时生效）
+  // 第三方组件 Hypit（ADR-003 §4）：hypit.render 只在已安装时出现在工具列表里（tools 是 getter，重新检测后即时生效）
   await core.use(hypitComponentPlugin)
   await core.use({ id: 'office-handoff', name: '办公室交接', version: '0.1.0', tools: [officeHandoffTool(mergeEmployees(userSettings['office.customEmployees'], teamOf())), createRequestShellTool(shellAccess)] })
   experts = new ExpertRunner(core, { experts: teamOf })
@@ -364,7 +364,7 @@ app.whenReady().then(async () => {
     openExternal: (u) => void shell.openExternal(u),
     onChange: (s) => win?.webContents.send('components:changed', s),
   })
-  // 启动时探测一次，让 clone.buildViaHypit 按结果出现（不阻塞启动）
+  // 启动时探测一次，让 hypit.render 按结果出现（不阻塞启动）
   void componentStatuses().catch(() => {})
   handleAssetProtocol({ dataDir, extraReadRoots: [assetReadRoot()] })
   // 只读根之外，用户亲自选择 / 拖入过的路径也可预览与打开（持久化在 userData，见 read-grants.ts）

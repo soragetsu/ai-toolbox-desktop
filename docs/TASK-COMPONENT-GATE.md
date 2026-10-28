@@ -76,7 +76,7 @@ preload 暴露 `window.toolbox.components.*`，`lib/mock.ts` 补浏览器预览�
 
 ### 2.5 员工工具（可选，若时间允许）
 
-剪辑师 `clone.buildViaHypit`（仅在 `status.installed` 时注册）：`hypit build --follow` → `hypit get`，
+剪辑师 `hypit.render`（原名 `clone.buildViaHypit`，因与 `plugins/clone` 同名工具冲突已改名；仅在 `status.installed` 时注册）：`hypit build --follow` → `hypit get`，
 stdout 原样存 `builds/<id>/hypit-build.log`。**未安装时不注册**，避免误导模型。
 
 ## 3. 不要做
@@ -104,7 +104,7 @@ pnpm build
 | 安装超时 | 返回 `ok:false`，日志保留，不卡界面 |
 | 已安装 | 反过来不再下发 `confirmToken`；`installedBy` 可从日志读出 |
 
-真机：未装 → 引导卡出现 → 点「复制安装命令」→ 剪贴板确有该命令 → 手动装好后点「重新检测」→ 卡片消失、`clone.buildViaHypit` 出现。
+真机：未装 → 引导卡出现 → 点「复制安装命令」→ 剪贴板确有该命令 → 手动装好后点「重新检测」→ 卡片消失、`hypit.render` 出现。
 
 ## 5. 交付
 

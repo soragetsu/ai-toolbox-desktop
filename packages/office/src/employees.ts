@@ -22,6 +22,12 @@ export function baseSessionIdOf(sessionId: string) {
   return /^[a-zA-Z0-9_-]{1,80}$/.test(sessionId.slice(at + 1)) ? sessionId.slice(0, at) : sessionId
 }
 
+/** 只有剪辑师能只读 hypit skill 目录（docs/DSH.md「复刻任务的组件编排由 hypit skill 指导」） */
+export const HYPIT_SKILL_READER = 'editor'
+/** 会话 → 可额外只读的 hypit skill 目录：剪辑师（基础会话或其任务会话）给 dirs，其他员工 / 非办公室会话一律空 */
+export const hypitSkillReadRootsFor = (sessionId: string, dirs: readonly string[]): string[] =>
+  typeof sessionId === 'string' && baseSessionIdOf(sessionId) === sessionIdOf(HYPIT_SKILL_READER) ? [...dirs] : []
+
 /** 专家团专家的最小形状（Expert 的子集） */
 export interface ExpertLike {
   id: string

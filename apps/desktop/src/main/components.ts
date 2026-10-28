@@ -19,7 +19,7 @@ import bundledManifest from '../../resources/components/components.json'
  *    用户点确认才把 token 传回来。伪造 / 过期 / 已用过的 token 一律拒绝，且不执行任何命令。没有静默安装。
  * ③ 可审计：每次安装把 installedBy、命令、目录、时间、退出码与 stdout/stderr 全量追加到
  *    <组件目录>/install-<id>.log；「复制安装命令」也记一条。
- * ④ 保留其署名：runHypit 的 stdout 原样回传（clone.buildViaHypit 原样存 builds/<id>/hypit-build.log），
+ * ④ 保留其署名：runHypit 的 stdout 原样回传（hypit.render 原样存 builds/<id>/hypit-build.log），
  *    界面与工具结果都带组件名与版本，不抹掉其名称 / 版权（许可条款 c）。
  */
 
@@ -408,9 +408,13 @@ export async function runHypit(args: string[], opts: { cwd?: string; timeoutMs?:
 }
 
 /** 剪辑师工具：只在 Hypit 已安装时出现在工具列表里（未安装时不注册，避免误导模型） */
-const buildViaHypit: ToolDefinition<{ projectDir: string; input: string; buildId?: string }> = {
-  name: 'clone.buildViaHypit',
-  description: '用第三方开源渲染组件 Hypit（用户自行安装，非本应用自带）把 .svml/.svrun 渲染成成片：hypit build --follow → hypit get。Hypit 的运行报告原样存到 <projectDir>/builds/<buildId>/hypit-build.log。调用失败时请回退自研复刻管线（clone.*）。',
+/**
+ * 底层通用渲染：把现成的 .svml/.svrun 交给 hypit 渲染。与 plugins/clone 的 clone.buildViaHypit（从 template.json 生成 hypit 项目再出片）不是同一功能，
+ * 名字刻意不同，避免两边都探测到 hypit 时工具列表出现重名。
+ */
+const hypitRender: ToolDefinition<{ projectDir: string; input: string; buildId?: string }> = {
+  name: 'hypit.render',
+  description: '用第三方开源渲染组件 Hypit（用户自行安装，非本应用自带）把 .svml/.svrun 渲染成成片：hypit build --follow → hypit get。Hypit 的运行报告原样存到 <projectDir>/builds/<buildId>/hypit-build.log。复刻爆款请用 clone.buildViaHypit（从模板生成项目），本工具只渲染已有文件。调用失败时请回退自研复刻管线（clone.*）。',
   parameters: {
     type: 'object',
     properties: {
@@ -440,12 +444,12 @@ const buildViaHypit: ToolDefinition<{ projectDir: string; input: string; buildId
   },
 }
 
-/** 注册进 AgentCore 的插件：tools 是 getter，按最近一次探测结果决定是否带 clone.buildViaHypit（重新检测后即时生效） */
+/** 注册进 AgentCore 的插件：tools 是 getter，按最近一次探测结果决定是否带 hypit.render（重新检测后即时生效） */
 export const hypitComponentPlugin: ToolPlugin = {
   id: 'component-hypit',
   name: '第三方组件 · Hypit',
   version: '0.1.0',
   get tools() {
-    return cachedStatus('hypit')?.installed ? [buildViaHypit] : []
+    return cachedStatus('hypit')?.installed ? [hypitRender] : []
   },
 }

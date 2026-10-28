@@ -164,3 +164,63 @@ test('workspaceNote：有读写能力时告诉员工产物可只读查看', () =
   assert.match(workspaceNote({ capabilities: ['writeFiles'] }, '/w', 'linux'), /只读查看/)
   assert.doesNotMatch(workspaceNote({ capabilities: [] }, '/w', 'linux'), /只读查看/)
 })
+
+// 剪辑师只读 hypit skill 目录（docs/DSH.md）：只放行这一个目录、只读，其他员工 / 工作区外路径 / 写一律照旧拒绝
+test('hypit skill：剪辑师可只读 ~/.agents/skills/hypit，别的员工、别的路径、写都拒', async () => {
+  const { hypitSkillReadRootsFor } = await import('@toolbox/office')
+  const skill = join(root, 'home', '.agents', 'skills', 'hypit')
+  const sibling = join(root, 'home', '.agents', 'skills', 'other')
+  mkdirSync(join(skill, 'references', 'production'), { recursive: true })
+  mkdirSync(sibling, { recursive: true })
+  writeFileSync(join(skill, 'SKILL.md'), '# hypit')
+  writeFileSync(join(skill, 'references', 'production', 'a.md'), 'a')
+  writeFileSync(join(sibling, 'SKILL.md'), '# other')
+  writeFileSync(join(root, 'home', 'secret.txt'), 'secret')
+  const sids = ['office-editor', 'office-editor@task-1', 'office-writer', 'office-writer@task-1', 'toolbox-x']
+  const g = new ArtifactReadGate(
+    new BuiltinPolicy({ allowed: (sid) => (sids.includes(sid) ? ['read', 'write', 'edit', 'read_image'] : []), workspaceOf: (sid) => (sids.includes(sid) ? ws : undefined), shellSwitch: () => ({ ok: true }) }),
+    { workspaceOf: (sid) => (sids.includes(sid) ? ws : undefined), dataDir: data, extraReadRoots: (sid) => hypitSkillReadRootsFor(sid, [skill]) },
+  )
+  const check = async (sid: string, name: string, file_path: string) => (await g.check({ name, args: { file_path }, sessionId: sid })).ok
+  for (const sid of ['office-editor', 'office-editor@task-1']) {
+    // 放行目录可读（含子目录）
+    assert.equal(await check(sid, 'read', join(skill, 'SKILL.md')), true, sid)
+    assert.equal(await check(sid, 'read', join(skill, 'references', 'production', 'a.md')), true, sid)
+    assert.equal(await check(sid, 'read_image', join(skill, 'x.png')), true, sid)
+    // 写 / 编辑仍拒
+    assert.equal(await check(sid, 'write', join(skill, 'SKILL.md')), false, sid)
+    assert.equal(await check(sid, 'edit', join(skill, 'SKILL.md')), false, sid)
+    assert.equal(await check(sid, 'write', join(skill, 'new.md')), false, sid)
+    // 其他工作区外路径仍拒：相邻 skill、上级目录、家目录文件、.. 跳出、前缀伪装
+    assert.equal(await check(sid, 'read', join(sibling, 'SKILL.md')), false, sid)
+    assert.equal(await check(sid, 'read', join(root, 'home', '.agents', 'skills')), false, sid)
+    assert.equal(await check(sid, 'read', join(root, 'home', 'secret.txt')), false, sid)
+    assert.equal(await check(sid, 'read', `${skill}/../other/SKILL.md`), false, sid)
+    assert.equal(await check(sid, 'read', `${skill}-evil/SKILL.md`), false, sid)
+    assert.equal(await check(sid, 'read', join(outside, 'secret.txt')), false, sid)
+  }
+  // 别的员工 / 非办公室会话读不到
+  for (const sid of ['office-writer', 'office-writer@task-1', 'toolbox-x']) assert.equal(await check(sid, 'read', join(skill, 'SKILL.md')), false, sid)
+  // 拒绝时给剪辑师提示绝对路径
+  const v = await g.check({ name: 'read', args: { file_path: join(root, 'home', 'secret.txt') }, sessionId: 'office-editor' })
+  assert.match((v as { error: string }).error, /hypit/)
+})
+
+test('hypit skill：放行根被换成指向家目录 / 数据目录的链接时整根作废', async () => {
+  const { confinedReadRoots } = await import('../src/dsh/artifact-read')
+  const home = join(root, 'home2')
+  mkdirSync(join(home, '.agents', 'skills'), { recursive: true })
+  writeFileSync(join(home, 'secret.txt'), 'secret')
+  const skill = join(home, '.agents', 'skills', 'hypit')
+  try {
+    symlinkSync(home, skill, WIN ? 'junction' : 'dir')
+  } catch (e: any) {
+    if (e?.code === 'EPERM') return
+    throw e
+  }
+  assert.deepEqual(confinedReadRoots([skill], [home]), [])
+  assert.deepEqual(confinedReadRoots([join(root, 'nope')], [home]), [], '不存在的目录不算')
+  assert.deepEqual(confinedReadRoots(['relative/hypit'], [home]), [], '相对路径不算')
+  assert.deepEqual(confinedReadRoots([data], [data]), [], '数据目录本身不算')
+  assert.deepEqual(confinedReadRoots([root], [ws]), [], '工作区上级不算')
+})

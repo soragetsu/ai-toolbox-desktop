@@ -10,7 +10,8 @@ import {
   type DshAdapter, type LlmResolver, type ToolGate,
 } from '@toolbox/agent'
 import { FileTaskStore } from '@toolbox/office/node'
-import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type AddCommentInput, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool, type Task } from '@toolbox/office'
+import { ApprovalGate, CostRouter, TaskService, createHandoffTool, HANDOFF_TOOL, bindHandoffCaller, isCustomEmployee, mergeEmployees, sanitizeEmployee, EMPLOYEE_LIMITS, hasCapability, hypitSkillReadRootsFor, REQUEST_SHELL_TOOL, ShellAccess, SHELL_TASK_END, type AddCommentInput, type ApprovalDecision, type CreateTaskRequest, type Employee, type ExpertLike, type OfficeEngine, type OfficeTool, type Task } from '@toolbox/office'
+import { hypitSkillDirs } from '@toolbox/plugin-clone'
 import { bindShellAccess, shellAccess, shellGlobal } from './creative-shell'
 import { fullAccessOn } from './creative-full-access'
 
@@ -160,7 +161,12 @@ export function initOffice(host: OfficeHost) {
         shellSwitch: (sid, command) => shell.check(sid, command),
       })
       // read / read_image 另可只读 data/ 下的工具产物（assets / clone / render，P2-10）；写仍只准本任务工作区
-      dsh.builtinGate = new ArtifactReadGate(policy, { workspaceOf: sessionWorkspace, dataDir: () => host.ctx().dataDir })
+      // 剪辑师另可只读 hypit skill 目录（~/.agents/skills/hypit），照 skill 写 .svml；只有这一位员工、只有这一个目录、只读
+      dsh.builtinGate = new ArtifactReadGate(policy, {
+        workspaceOf: sessionWorkspace,
+        dataDir: () => host.ctx().dataDir,
+        extraReadRoots: (sid) => hypitSkillReadRootsFor(sid, hypitSkillDirs()),
+      })
       const usable = () => host.dshUsable?.() ?? Boolean(host.dsh?.healthy)
       engine = new FallbackOfficeEngine(new DshOfficeEngine(dsh, { onEvent: sink, guard, workspaceOf, shellEnabled: (taskId) => shell.enabledFor(taskId) }), directEngine, {
         usable,

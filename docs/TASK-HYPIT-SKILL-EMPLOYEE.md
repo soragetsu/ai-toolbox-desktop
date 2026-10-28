@@ -81,7 +81,7 @@ pnpm build
 
 - commit `f83aee3`：`svml.ts`（`scaffoldSvml` 骨架 + `buildSvml` 脚手架静态版，均不出 `typo:Stroke` / motion）、`run.ts`（员工的 `hypit/film.svml` 原样用；没有则静态版兜底并注明；骨架另存 `film.scaffold.svml`）、剪辑师 duty 与 `clone.buildViaHypit` 描述、`svml.test.ts`、`DSH.md`、`CLONE-HYPIT-BRIDGE.md` §3。
 - 验收：`pnpm -r --no-bail typecheck` 通过；`pnpm --filter @toolbox/plugin-clone test` 88/88；`pnpm build` 通过。
-  注意 plugin-clone 的 `test` 脚本只跑 `test/*.test.ts`，`src/hypit/svml.test.ts` 需单独跑：`cd plugins/clone && node --import tsx --test src/hypit/svml.test.ts`（10/10）。
+  ~~注意 plugin-clone 的 `test` 脚本只跑 `test/*.test.ts`，`src/hypit/svml.test.ts` 需单独跑~~ 已解决（2026-10-29）：`test` 脚本已纳入 `src/hypit/*.test.ts`。
 - **真机未做**：执行机（Linux）没有 hypit CLI、没有 `~/.agents/skills/hypit`、没有 `task_mvs2v6kg_1` 数据。
 
 ### §2.4 验证方法（真机补做时照此执行）

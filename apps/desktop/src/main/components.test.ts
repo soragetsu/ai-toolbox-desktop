@@ -13,7 +13,7 @@ import {
  * 红线（与 main/components.ts 顶部注释一一对应）：
  * ① 不代下载不镜像：命令必须是官方原话（清单白名单），源码里没有 fetch / 下载路径；
  * ② 执行前命令全文可见 + 用户确认：confirmToken 只在未安装时由 status 下发，伪造 / 过期 / 复用都拒绝且不执行；
- * ③ installedBy + install-<id>.log 可审计；④ 调用时 stdout 原样留档（runHypit / clone.buildViaHypit）。
+ * ③ installedBy + install-<id>.log 可审计；④ 调用时 stdout 原样留档（runHypit / hypit.render）。
  * 安装用本机 shell 写一个假 hypit 脚本来模拟官方安装器：POSIX 用 sh，Windows 用 cmd（假 hypit 是 .cmd），同一份断言两个平台都真跑。
  */
 const win = process.platform === 'win32'
@@ -57,7 +57,7 @@ test('未安装：installed=false，带 confirmToken，installCommand 与清单�
   assert.ok(officialCommands.every((c) => OFFICIAL_INSTALL_COMMANDS.hypit.includes(c)))
   assert.equal(s.source, 'official')
   assert.equal(s.recommended, '0.3.1')
-  assert.equal(hypitComponentPlugin.tools.length, 0, '未安装时不注册 clone.buildViaHypit')
+  assert.equal(hypitComponentPlugin.tools.length, 0, '未安装时不注册 hypit.render')
   // 复制命令：返回的就是官方原话，剪贴板拿到同一条，审计日志记一条
   let clip = ''
   configureComponents({ dir, candidates: onlyLocal(dir), writeClipboard: (t) => (clip = t) })
@@ -119,7 +119,7 @@ test('安装成功：写 install-<id>.log（installedBy + 命令 + stdout），�
   assert.equal(r.status?.installedBy, 'hela-confirmed')
   assert.equal(r.status?.confirmToken, undefined)
   assert.equal(changes.length, 1)
-  assert.deepEqual(hypitComponentPlugin.tools.map((t) => t.name), ['clone.buildViaHypit'], '装好后 clone.buildViaHypit 出现')
+  assert.deepEqual(hypitComponentPlugin.tools.map((t) => t.name), ['hypit.render'], '装好后 hypit.render 出现')
 })
 
 test('安装超时：返回 ok:false，日志保留，不卡住', async () => {

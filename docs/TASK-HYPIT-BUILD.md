@@ -2,7 +2,7 @@
 
 > 状态：**已完成（代码与单测；真机待验）** ｜ 派发：**子代理执行** ｜ 执行者：Claude（账号 B） ｜ 模型：**Opus 5.5** ｜ 接手人：Claude 子代理 ｜ 开始：2026-10-29 00:28 ｜ 完成：2026-10-29 00:42
 
-> 交付记录：`plugins/clone/src/hypit/`（svml.ts / run.ts / tool.ts / svml.test.ts）+ `src/index.ts` 注册 `clone.buildViaHypit`。typecheck / plugin-clone test / build 全过，6 条单测过（`node --import tsx --test plugins/clone/src/hypit/svml.test.ts`，不在 `test/*.test.ts` 通配内）。**真机未跑**：执行机没有真 hypit（只有 0.3.2 版本号桩脚本），也没有 `task_mvs2v6kg_1` 数据，须在装了 hypit 的机器上补跑 check → build → 帧截图。已知冲突：`apps/desktop/src/main/components.ts` 的 hypit 组件插件也注册同名 `clone.buildViaHypit`，两边都探测到时会出现重名工具，需另开单改名其一。
+> 交付记录：`plugins/clone/src/hypit/`（svml.ts / run.ts / tool.ts / svml.test.ts）+ `src/index.ts` 注册 `clone.buildViaHypit`。typecheck / plugin-clone test / build 全过，6 条单测过（`plugins/clone/src/hypit/svml.test.ts`，现已纳入 plugin-clone 的 test 脚本）。**真机未跑**：执行机没有真 hypit（只有 0.3.2 版本号桩脚本），也没有 `task_mvs2v6kg_1` 数据，须在装了 hypit 的机器上补跑 check → build → 帧截图。~~已知冲突：`apps/desktop/src/main/components.ts` 的 hypit 组件插件也注册同名 `clone.buildViaHypit`~~ 已解决（2026-10-29）：宿主那一个改名 `hypit.render`（只渲染现成 .svml/.svrun），`clone.buildViaHypit` 只剩本插件一个。
 
 ## 0. 一句话
 
