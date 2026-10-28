@@ -9,6 +9,8 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-CHAT-DSH-ENGINE](./TASK-CHAT-DSH-ENGINE.md) | 架构：对话（专家团）改走 dsh 会话（ADR-002 + 生命周期 + 回退） | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
+| [TASK-CHAT-PERSIST](./TASK-CHAT-PERSIST.md) | 对话落盘到 `userData/chat`，发送时裁剪历史 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-VERIFY-BATCHING](./TASK-VERIFY-BATCHING.md) | 核对轮把 40 条结论塞一批 → 撞长度上限整批全灭，`passed` 恒为 0 | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B，2026-10-28 18:58 开始） | 2026-10-28 19:08（c683416） |
 | [TASK-READ-TRUNC-QUESTIONS](./TASK-READ-TRUNC-QUESTIONS.md) | 细读残留：截断类错误没放大预算 + `openQuestions` 缺 q 归一化兜不住 | Kimi | K3.1 Pro | 已完成 | Kimi（2026-10-28 17:58 开始） | 2026-10-28 18:07 |
 | [TASK-PRELINT-FIXTURES](./TASK-PRELINT-FIXTURES.md) | 预检把两个「故意非确定」的夹具拦死，render-kit 套件变红 | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B，2026-10-28 17:41 开始） | 2026-10-28 17:53（2417d1b） |
