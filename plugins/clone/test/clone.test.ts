@@ -109,11 +109,11 @@ test('读图选择：不跟随统一模型；云端才审批；报价', () => {
   assert.match(tool.estimate!({}, 'cloud').items[0].note!, /1024 token/)
 })
 
-test('expectedCalls：quick / full 返回真实流程区间（核对按 40 条 / 每批 10 条 = 4 批），full 覆盖实测 12 次', () => {
+test('expectedCalls：quick / full 返回真实流程区间（核对按 80 条 / 每批 10 条 = 8 批），full 覆盖实测 12 次', () => {
   const quick = expectedCalls('quick')
   const full = expectedCalls('full')
-  assert.deepEqual(quick, { min: 2, max: 6 })
-  assert.deepEqual(full, { min: 2, max: 13 })
+  assert.deepEqual(quick, { min: 2, max: 10 })
+  assert.deepEqual(full, { min: 2, max: 17 })
   assert.ok(quick.min < quick.max)
   assert.ok(full.min <= 12 && 12 <= full.max)
 })

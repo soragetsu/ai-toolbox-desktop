@@ -23,8 +23,11 @@ export const ROUNDS_DIR = 'read-rounds'
 export const MAX_VERIFY_BATCHES = 8
 /** 核对轮每批最多几条结论：40 条 + 6 张图塞一批时实测正文前就撞长度上限、整批 round-failed（TASK-VERIFY-BATCHING） */
 export const VERIFY_CLAIMS_PER_BATCH = 10
-/** 一次读片最多核对多少条结论 */
-const CLAIM_LIMIT = 40
+/**
+ * 一次读片最多核对多少条结论 = 批数上限 × 每批条数（TASK-VERIFY-EVIDENCE-POOL）：
+ * 旧值 40 时 84 条的片子有 44 条直接因「超出上限」记 no-evidence；放到 8 批 × 10 条 = 80，超出的仍如实记 no-evidence
+ */
+export const CLAIM_LIMIT = MAX_VERIFY_BATCHES * VERIFY_CLAIMS_PER_BATCH
 /** 每次请求最多几张图（C1-C2-BRIEF §4.2：R4 ≤ 6，单段细读 2–3） */
 export const MAX_IMAGES_PER_CALL = 6
 export const MAX_SECTIONS = 6
@@ -97,10 +100,10 @@ export function verifyBatches(claims: number, pages: number): number {
   return Math.min(MAX_VERIFY_BATCHES, Math.max(1, Math.ceil(nClaims / VERIFY_CLAIMS_PER_BATCH), Math.ceil(Math.min(nClaims, nPages) / MAX_IMAGES_PER_CALL)))
 }
 
-/** 正常流程的调用区间：R1 / R5 各 1 次，R2 最多 6 段，R3 最多 1 次，R4 按结论数分 0–4 批（图很分散时可能更多）；失败重试另计 */
+/** 正常流程的调用区间：R1 / R5 各 1 次，R2 最多 6 段，R3 最多 1 次，R4 按结论数分 0–8 批（每批 ≤ 10 条）；失败重试另计 */
 export const expectedCalls = (depth: 'quick' | 'full'): { min: number; max: number } => {
   const base = 2
-  const verifyMax = verifyBatches(CLAIM_LIMIT, MAX_IMAGES_PER_CALL) // 正常情况：40 条结论都落在同一组 6 张图里 → 4 批
+  const verifyMax = verifyBatches(CLAIM_LIMIT, MAX_IMAGES_PER_CALL) // 按上限报价：80 条结论 / 每批 10 条 → 8 批
   return depth === 'quick'
     ? { min: base, max: base + verifyMax }
     : { min: base, max: base + MAX_SECTIONS + 1 + verifyMax }
@@ -505,19 +508,16 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
   const roundFailed = new Set<string>()
   const conflicts = new Set<string>()
   const outcomes = new Map<string, string>()
-  let remaining = claims
-  for (let batch = 1; batch <= MAX_VERIFY_BATCHES && remaining.length; batch++) {
-    const pool6 = pickImages(r, remaining)
-    const inPool = (c: Claim) => c.evidence.some((x) => { const im = r.ev.imageOf(x); return (im && pool6.includes(im)) || r.ev.hasWord(x) })
-    // 每批 ≤ VERIFY_CLAIMS_PER_BATCH 条：同一组图能覆盖的结论再按条数切，不再整组一次送
-    const list = remaining.filter(inPool).slice(0, VERIFY_CLAIMS_PER_BATCH)
-    if (!list.length) break
-    const used = new Set(list.flatMap((c) => c.evidence.map((x) => r.ev.imageOf(x)).filter((x): x is string => !!x)))
-    const imgs = pool6.filter((im) => used.has(im)) // 只带这批结论引用到的图
-    for (const c of list) covered.set(c.id, batch)
+  // 先按证据页成组排批（一批只放「证据页 ⊆ 本批图」的结论），没有可核对证据 / 超上限的直接记原因，不占批次
+  const plan = planVerifyBatches(claims)
+  plan.batches.forEach((b, k) => { for (const id of b.ids) covered.set(id, k + 1) })
+  const byId = new Map(claims.map((c) => [c.id, c]))
+  for (const [k, b] of plan.batches.entries()) {
+    const batch = k + 1
+    const list = b.ids.map((id) => byId.get(id)!)
     const claimLines = list.map((c) => `[${c.id}] ${c.text}；证据：${c.evidence.join('、')}`)
     const parts: LlmContentPart[] = [{ type: 'text', text: [R4_PROMPT, '', '结论：', ...claimLines, '', '相关转写：', r.transcript(), '', shapeHint(R4_SHAPE)].join('\n') }]
-    for (const im of imgs) {
+    for (const im of b.images) {
       const page = [...r.ev.pages.values()].find((p) => p.path === im)
       parts.push({ type: 'text', text: page ? `拼图页 ${page.id}：` : `帧 ${im}：` }, await r.image(im))
     }
@@ -534,14 +534,14 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
       r.downgrade(`核对第 ${batch} 批失败，这批 ${list.length} 条结论标为未核对（其它批照常）：${a.error}`)
       for (const c of list) roundFailed.add(c.id)
     }
-    remaining = remaining.filter((c) => !covered.has(c.id))
   }
   /** 没能核对的结论：记原因码（round-failed 已在整轮失败时计过一次，这里不重复计） */
   const unchecked = (item: { confidence?: Confidence; downgrade?: Downgrade }, id: string | undefined): true => {
     item.confidence = 'unverified'
     r.checks.unverified++
     const code: DowngradeCode = id === undefined || !covered.has(id) ? 'no-evidence' : conflicts.has(id) ? 'conflict' : roundFailed.has(id) ? 'round-failed' : 'unverifiable'
-    const note = { 'no-evidence': id === undefined ? `超出核对上限（${CLAIM_LIMIT} 条）` : `证据不在前 ${MAX_VERIFY_BATCHES} 批核对用的图里`, conflict: '核对轮对这一条前后给出互相矛盾的判定', 'round-failed': '所在核对批次整轮失败', unverifiable: '核对轮回应里没有这一条' }[code as 'no-evidence' | 'conflict' | 'round-failed' | 'unverifiable']
+    const skip = id === undefined ? undefined : plan.skipped.get(id)
+    const note = { 'no-evidence': skip?.note ?? (id === undefined ? '没有生成核对结论' : `证据不在前 ${MAX_VERIFY_BATCHES} 批核对用的图里`), conflict: '核对轮对这一条前后给出互相矛盾的判定', 'round-failed': '所在核对批次整轮失败', unverifiable: '核对轮回应里没有这一条' }[code as 'no-evidence' | 'conflict' | 'round-failed' | 'unverifiable']
     if (id !== undefined) outcomes.set(id, code)
     if (!item.downgrade) item.downgrade = code === 'round-failed' ? { code, note } : r.reason(code, note)
     return true
@@ -588,7 +588,8 @@ export async function readClone(i: ReadInput, ctx: PluginContext): Promise<ReadR
     }, `画面文字「${o.text}」（${clockS(o.startMs)}）`, o.startMs, o.evidence)
   })
 
-  await r.dump('R4-claims', claims.map((c) => ({ id: c.id, kind: c.kind, text: c.text, evidence: c.evidence, batch: covered.get(c.id) ?? null, verdict: verdicts.get(c.id) ?? null, outcome: outcomes.get(c.id) ?? null })))
+  // 只增字段：pages = 证据引用的图；skip = 没进任何批的原因（no-evidence 本来无证据 / pages-over-call 一条就超 6 张 / over-limit 超出批数，unsentPages = 哪些页没发过）
+  await r.dump('R4-claims', claims.map((c) => ({ id: c.id, kind: c.kind, text: c.text, evidence: c.evidence, batch: covered.get(c.id) ?? null, verdict: verdicts.get(c.id) ?? null, outcome: outcomes.get(c.id) ?? null, pages: c.pages, ...(plan.skipped.has(c.id) ? { skip: plan.skipped.get(c.id) } : {}) })))
 
   // 组装 timeline
   const timeline: Timeline = {
@@ -699,23 +700,79 @@ function dedupe(times: number[], gapMs: number) {
   return out
 }
 
-interface Claim { id: string; kind: 'hook' | 'system' | 'event' | 'text'; text: string; evidence: string[]; ref: object }
+interface Claim { id: string; kind: 'hook' | 'system' | 'event' | 'text'; text: string; evidence: string[]; ref: object; pages: string[]; checkable: boolean }
 
+/** 所有条目都生成结论（不再在这里截断 / 丢弃无证据的）：pages = 证据引用的图（去重、按出现顺序），checkable = 有图或有字可查 */
 function buildClaims(r: Reader, hook: Analysis['hook'], systems: Analysis['systems'], events: TimelineEvent[], texts: OnScreenText[]): Claim[] {
   const out: Claim[] = []
-  const push = (kind: Claim['kind'], text: string, evidence: string[], ref: object) => { if (evidence.length) out.push({ id: `c${out.length + 1}`, kind, text, evidence, ref }) }
-  push('hook', `钩子：${hook.mechanism.join('、')}；画面：${hook.visual}${hook.words.length ? `；口播 ${hook.words.join('–')}` : ''}`, hook.evidence, hook)
+  const push = (kind: Claim['kind'], text: string, evidence: string[], ref: object) => {
+    const pages = [...new Set(evidence.map((x) => r.ev.imageOf(x)).filter((x): x is string => !!x))]
+    out.push({ id: `c${out.length + 1}`, kind, text, evidence, ref, pages, checkable: pages.length > 0 || evidence.some((x) => r.ev.hasWord(x)) })
+  }
+  // 钩子没有证据时沿用旧行为：不生成结论、不计入核对统计
+  if (hook.evidence.length) push('hook', `钩子：${hook.mechanism.join('、')}；画面：${hook.visual}${hook.words.length ? `；口播 ${hook.words.join('–')}` : ''}`, hook.evidence, hook)
   for (const x of systems) push('system', `系统 ${x.id}（${x.kind}）：${x.role}，${x.behavior}`, x.evidence, x)
   for (const e of events) push('event', `${e.system} 在 ${clockS(e.atMs)}${e.untilMs !== undefined ? `–${clockS(e.untilMs)}` : ''} ${e.kind}${'word' in e.anchor ? `，落在 ${e.anchor.word}「${r.ev.word(e.anchor.word)?.text ?? ''}」` : ''}${e.detail.text ? `，文字「${e.detail.text}」` : ''}${e.detail.position ? `，位置 ${e.detail.position}` : ''}；服务：${e.serves}`, e.evidence, e)
   for (const o of texts) push('text', `画面文字「${o.text}」（${o.role}）在 ${clockS(o.startMs)} 出现${o.style.color ? `，颜色 ${o.style.color}` : ''}`, o.evidence, o)
-  return out.slice(0, CLAIM_LIMIT)
+  return out
 }
 
-/** 核对轮用的图：按被引用次数挑最多 MAX_IMAGES_PER_CALL 张（多条结论共用一页） */
-function pickImages(r: Reader, claims: Claim[]): string[] {
-  const count = new Map<string, number>()
-  for (const c of claims) for (const im of new Set(c.evidence.map((x) => r.ev.imageOf(x)).filter((x): x is string => !!x))) count.set(im, (count.get(im) ?? 0) + 1)
-  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MAX_IMAGES_PER_CALL).map(([k]) => k)
+export type VerifySkip =
+  | { why: 'no-evidence'; note: string }
+  | { why: 'pages-over-call'; note: string }
+  | { why: 'over-limit'; note: string; unsentPages: string[] }
+
+export interface VerifyPlan {
+  /** 每批：结论 id（≤ VERIFY_CLAIMS_PER_BATCH）+ 要带的图（= 这批结论证据页的并集，≤ MAX_IMAGES_PER_CALL） */
+  batches: { ids: string[]; images: string[] }[]
+  /** 没进任何批的结论及原因 */
+  skipped: Map<string, VerifySkip>
+}
+
+/** 核对轮用的图：就是这批结论证据页的并集（按出现顺序），不为凑页数多塞 */
+function pickImages(list: { pages: string[] }[]): string[] {
+  return [...new Set(list.flatMap((c) => c.pages))]
+}
+
+/**
+ * R4 排批（纯函数，按结论原顺序确定性贪心）：
+ * - 没有可核对证据的直接跳过（no-evidence），不发请求、不占批次；
+ * - 一条结论的证据就跨 > MAX_IMAGES_PER_CALL 页的放不进任何一批（pages-over-call）；
+ * - 每批以剩下的第一条结论起头，再反复挑「加进来新增页最少」的结论（同分按原顺序），直到 10 条或再加就超 6 张图；
+ *   这样同页的结论自然聚在一批，每条结论的证据页都 ⊆ 本批的图；
+ * - 排满 MAX_VERIFY_BATCHES 批后剩下的记 over-limit（并列出哪些页没发过），不静默丢。
+ */
+export function planVerifyBatches(claims: { id: string; pages: string[]; checkable: boolean }[]): VerifyPlan {
+  const skipped = new Map<string, VerifySkip>()
+  const queue: typeof claims = []
+  for (const c of claims) {
+    if (!c.checkable) skipped.set(c.id, { why: 'no-evidence', note: '本来就没有可核对的证据（既没引用拼图页 / 帧，也没引用字）' })
+    else if (c.pages.length > MAX_IMAGES_PER_CALL) skipped.set(c.id, { why: 'pages-over-call', note: `证据跨 ${c.pages.length} 张图，超过单批 ${MAX_IMAGES_PER_CALL} 张的上限` })
+    else queue.push(c)
+  }
+  const batches: VerifyPlan['batches'] = []
+  while (queue.length && batches.length < MAX_VERIFY_BATCHES) {
+    const list = [queue.shift()!]
+    const pages = new Set(list[0].pages)
+    while (list.length < VERIFY_CLAIMS_PER_BATCH) {
+      let best = -1
+      let bestGrow = Infinity
+      for (let k = 0; k < queue.length && bestGrow > 0; k++) {
+        const grow = queue[k].pages.filter((p) => !pages.has(p)).length
+        if (grow < bestGrow && pages.size + grow <= MAX_IMAGES_PER_CALL) { best = k; bestGrow = grow }
+      }
+      if (best < 0) break
+      const [c] = queue.splice(best, 1)
+      list.push(c)
+      for (const p of c.pages) pages.add(p)
+    }
+    batches.push({ ids: list.map((c) => c.id), images: pickImages(list) })
+  }
+  const sent = new Set(batches.flatMap((b) => b.images))
+  for (const c of queue) {
+    skipped.set(c.id, { why: 'over-limit', note: `超出核对上限（${MAX_VERIFY_BATCHES} 批 × 每批 ${VERIFY_CLAIMS_PER_BATCH} 条），未核对`, unsentPages: c.pages.filter((p) => !sent.has(p)) })
+  }
+  return { batches, skipped }
 }
 
 async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<unknown>) {
