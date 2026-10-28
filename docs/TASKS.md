@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-PRELINT-FIXTURES](./TASK-PRELINT-FIXTURES.md) | 预检把两个「故意非确定」的夹具拦死，render-kit 套件变红 | Claude（账号 B） | Opus 5.5 | 待接 | — | — |
 | [TASK-OUTPUT-ANCHOR](./TASK-OUTPUT-ANCHOR.md) | 产出第 9 条以后点了没反应（浮层锚点 `gallery:N` 只有 8 个画框） | DeepSeek（另一窗口） | deepseek-flash | 正在做 | DeepSeek（deepseek-flash，本会话，2026-10-28 16:26 开始） | — |
 | [TASK-CHAT-DEEPLINK](./TASK-CHAT-DEEPLINK.md) | `#/chat?task=` 在对话页内不触发 adoptTask（同页改 query 失效） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-CUSTOM-PRELINT](./TASK-CUSTOM-PRELINT.md) | 自定义动效层跨帧状态：静态预检 + SKILL 正确写法 | Claude（账号 B） | Opus 5.5 | 已完成 | Claude（账号 B） | 2026-10-28 |
