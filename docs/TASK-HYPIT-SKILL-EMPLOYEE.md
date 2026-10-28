@@ -1,6 +1,6 @@
 # 任务书 · 让员工用 hypit skill 写 `.svml`（组件编排交给 skill，不写进我们代码）
 
-> 状态：**正在做** ｜ 派发：**子代理执行** ｜ 执行者：Claude（账号 B） ｜ 模型：**Opus 5.5** ｜ 接手人：Claude Opus 5.5（账号 B） ｜ 开始：2026-10-29 01:21 ｜ 完成：—
+> 状态：**已完成（代码与单测；真机待验）** ｜ 派发：**子代理执行** ｜ 执行者：Claude（账号 B） ｜ 模型：**Opus 5.5** ｜ 接手人：Claude Opus 5.5（账号 B） ｜ 开始：2026-10-29 01:21 ｜ 完成：2026-10-29（commit `f83aee3`）
 
 ## 0. 一句话
 
@@ -76,3 +76,17 @@ pnpm build
 - 分支：`fix/dsh-upstream-free-billing`（本机共享 checkout 请先建 worktree）
 - 提交信息：`feat(clone): .svml 改为脚手架，组件编排交由 hypit skill 指导`
 - 更新 `docs/TASKS.md`
+
+## 6. 交付记录（2026-10-29）
+
+- commit `f83aee3`：`svml.ts`（`scaffoldSvml` 骨架 + `buildSvml` 脚手架静态版，均不出 `typo:Stroke` / motion）、`run.ts`（员工的 `hypit/film.svml` 原样用；没有则静态版兜底并注明；骨架另存 `film.scaffold.svml`）、剪辑师 duty 与 `clone.buildViaHypit` 描述、`svml.test.ts`、`DSH.md`、`CLONE-HYPIT-BRIDGE.md` §3。
+- 验收：`pnpm -r --no-bail typecheck` 通过；`pnpm --filter @toolbox/plugin-clone test` 88/88；`pnpm build` 通过。
+  注意 plugin-clone 的 `test` 脚本只跑 `test/*.test.ts`，`src/hypit/svml.test.ts` 需单独跑：`cd plugins/clone && node --import tsx --test src/hypit/svml.test.ts`（10/10）。
+- **真机未做**：执行机（Linux）没有 hypit CLI、没有 `~/.agents/skills/hypit`、没有 `task_mvs2v6kg_1` 数据。
+
+### §2.4 验证方法（真机补做时照此执行）
+
+1. 跑一次 `clone.buildViaHypit`（或已有任务工作区），`grep -c "typo:Stroke" <工作区>/hypit/film.svml film.scaffold.svml` 应为 0；
+2. `hypit check` → 出片后抽帧：`ffmpeg -ss 1 -i <工作区>/hypit/final.mp4 -frames:v 1 frame.png`，字幕应为清晰白字、大字为黄色（不是深灰）；
+3. 需要描边（深色实拍底）时：在 `look.svs` 对应 recipe 加 `stroke-width: 4; stroke-color: #111111;`（不要在 `typo:Style` 里加 `typo:Stroke` 子元素），重复第 2 步确认填充仍正常；
+4. 员工稿：剪辑师读 skill 后在 `film.scaffold.svml` 的占位处补 2–3 个组件实例存为 `film.svml`，`hypit check` 通过后再出片，`build.log` 第一行应为「使用员工编写的 film.svml」。
