@@ -5,6 +5,9 @@
     "sizeHint": "约 40MB",
     "source": "official",
     "officialUrl": "https://github.com/hypit-ai/hypit",
-    "installCommand": "npx skills add hypit-ai/hypit -g"
+    "installSteps": [
+      { "id": "cli", "label": "安装命令行（必需）", "command": "npm i -g @hypit/hypit", "required": true },
+      { "id": "skill", "label": "安装 Agent 技能（可选）", "command": "npx --yes skills add hypit-ai/hypit -g --agent '*' -y", "required": false }
+    ]
   }
 }

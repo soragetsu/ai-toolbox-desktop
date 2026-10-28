@@ -18,6 +18,8 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
   const [confirming, setConfirming] = useState(false)
   const [installing, setInstalling] = useState(false)
   const [log, setLog] = useState('')
+  const [logPath, setLogPath] = useState('')
+  const [copied, setCopied] = useState(false)
 
   const api = window.toolbox.components
   const refresh = useCallback(async () => {
@@ -36,13 +38,15 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
   }
   const install = async () => {
     if (!s?.confirmToken) return
-    setInstalling(true); setErr(''); setLog('')
+    setInstalling(true); setErr(''); setLog(''); setCopied(false)
     try {
       const r = await api.installOfficial(id, s.confirmToken)
-      setLog(r.log)
+      setLog(r.error ?? '')
+      setLogPath(r.logPath ?? '')
       if (r.status) setS(r.status)
       else await refresh()
       if (!r.ok) setErr(r.rejected ? '确认已失效，请重新点「让 Hela 安装」' : r.timedOut ? '安装超时，已停止；日志已保留，可复制命令自己安装' : '安装没有成功，日志已保留；可复制命令自己安装或交给你的 agent')
+      else if (r.status?.partial) setNote('命令行已装好；可选的 Agent 技能没装全（部分 agent 不支持全局安装属正常），不影响使用')
     } catch (e: any) {
       setErr(String(e?.message ?? e))
     } finally {
@@ -54,6 +58,16 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
   if (variant === 'banner' && s.installed) return null
 
   const title = `第三方渲染组件 ${s.name}`
+  const stepMark = (id: string, required: boolean) => {
+    const r = s.steps?.find((x) => x.id === id)
+    if (!r) return <span className="text-[var(--ink-3)]">待执行</span>
+    if (r.skipped) return <span className="text-[var(--ink-3)]">已跳过</span>
+    if (r.ok) return <span className="text-success">✅ 完成</span>
+    return required ? <span className="text-danger">❌ 失败（exitCode {r.exitCode ?? '—'}）</span> : <span className="text-[var(--ink-2)]">⚠️ 部分 agent 不支持全局安装，不影响使用</span>
+  }
+  const copyLogPath = async () => {
+    try { await navigator.clipboard.writeText(logPath); setCopied(true) } catch { setErr('复制失败，请手动选中路径：' + logPath) }
+  }
   return (
     <div data-testid={`component-gate-${id}`} className="mb-6 rounded-[var(--r-xl)] border border-line bg-[var(--bg-card)] p-4">
       <div className="flex items-start gap-3">
@@ -72,7 +86,14 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
               : '没装也能用：复刻会继续走内置管线。'}
           </p>
           {!s.installed && (
-            <code className="mt-2 block select-all break-all rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-[12.5px] text-ink" data-testid="component-gate-command">{s.installCommand}</code>
+            <code className="mt-2 block select-all whitespace-pre-wrap break-all rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-[12.5px] text-ink" data-testid="component-gate-command">{s.installCommand}</code>
+          )}
+          {s.installSteps && s.installSteps.length > 1 && (!s.installed || s.partial) && (
+            <ul className="mt-2 space-y-1 text-[12.5px]" data-testid="component-gate-steps">
+              {s.installSteps.map((st) => (
+                <li key={st.id} className="flex flex-wrap gap-x-2"><span className="text-ink">{st.label}</span>{stepMark(st.id, st.required)}</li>
+              ))}
+            </ul>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
             {!s.installed && <Button size="sm" onClick={() => void copy()} data-testid="component-gate-copy"><Copy size={14} /> 复制安装命令</Button>}
@@ -84,7 +105,12 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
           </div>
           {note && !s.installed && <p className="mt-2 flex items-center gap-1 text-[12.5px] text-[var(--ink-2)]" role="status"><Check size={13} /> {note}</p>}
           {err && <p role="alert" className="mt-2 text-[12.5px] text-danger">{err}</p>}
-          {log && <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-[10px] bg-[var(--bg-sunken)] p-2 text-[11.5px] text-[var(--ink-2)]">{log.slice(-4000)}</pre>}
+          {log && <pre data-testid="component-gate-tail" className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-[10px] bg-[var(--bg-sunken)] p-2 text-[11.5px] text-[var(--ink-2)]">{log}</pre>}
+          {logPath && (log || err) && (
+            <Button size="sm" variant="ghost" className="mt-2" onClick={() => void copyLogPath()} data-testid="component-gate-copy-log">
+              <Copy size={14} /> {copied ? '已复制日志路径' : '复制日志路径'}
+            </Button>
+          )}
         </div>
       </div>
       {confirming && (
@@ -92,9 +118,9 @@ export function ComponentGate({ id = 'hypit', variant = 'banner' }: { id?: Compo
           <div role="dialog" aria-modal="true" aria-labelledby="component-confirm-title" data-testid="component-gate-confirm" onClick={(e) => e.stopPropagation()}
             className="w-full max-w-[480px] rounded-[var(--r-xl)] bg-[var(--bg-card)] p-5 shadow-[var(--shadow-raise)]">
             <h3 id="component-confirm-title" className="text-[15px] font-semibold text-ink">确认执行官方安装命令？</h3>
-            <p className="mt-2 text-[12.5px] leading-[1.6] text-[var(--ink-3)]">Hela 会在本机原样执行下面这条命令（来自 {s.officialUrl}），不会改动或替换；安装文件由官方安装器从官方源获取。</p>
+            <p className="mt-2 text-[12.5px] leading-[1.6] text-[var(--ink-3)]">Hela 会在本机按顺序原样执行下面的命令（来自 {s.officialUrl}），不会改动或替换；安装文件由官方安装器从官方源获取。</p>
             <div className="mt-3 text-[12px] text-[var(--ink-3)]">命令</div>
-            <code className="mt-1 block select-all break-all rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-[12.5px] text-ink">{s.installCommand}</code>
+            <code className="mt-1 block select-all whitespace-pre-wrap break-all rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-[12.5px] text-ink">{s.installCommand}</code>
             <div className="mt-3 text-[12px] text-[var(--ink-3)]">工作目录</div>
             <code className="mt-1 block break-all rounded-[10px] bg-[var(--bg-sunken)] px-3 py-2 text-[12.5px] text-ink">{s.targetDir}</code>
             <p className="mt-3 text-[12px] leading-[1.6] text-[var(--ink-3)]">-g 为全局安装，最终位置由官方安装器决定。输出会完整记录到 {s.targetDir} 下的 install-{s.id}.log。最长等待 10 分钟。</p>

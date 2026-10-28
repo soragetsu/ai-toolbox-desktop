@@ -198,15 +198,20 @@ export interface ComponentStatus {
   sizeHint?: string
   source: 'official'
   officialUrl: string
-  /** 官方原话 */
+  /** 官方原话（多步时一行一条） */
   installCommand: string
+  installSteps?: { id: string; label: string; command: string; required: boolean }[]
+  /** 最近一次安装各步骤结果 */
+  steps?: { id: string; label: string; ok: boolean; exitCode: number | null; required: boolean; skipped?: boolean; timedOut?: boolean }[]
+  /** required 步骤成功、可选步骤失败 */
+  partial?: boolean
   /** 「让 Hela 安装」时的工作目录（确认框里显示） */
   targetDir: string
   installedBy?: 'user' | 'user-agent' | 'hela-confirmed'
   /** 仅未安装时下发；installOfficial 必须带回 */
   confirmToken?: string
 }
-export interface ComponentInstallResult { ok: boolean; log: string; status?: ComponentStatus; rejected?: boolean; timedOut?: boolean }
+export interface ComponentInstallResult { ok: boolean; log: string; logPath?: string; error?: string; steps?: ComponentStatus['steps']; status?: ComponentStatus; rejected?: boolean; timedOut?: boolean }
 export interface RunHypitResult { ok: boolean; code: number | null; stdout: string; stderr: string; timedOut?: boolean; component: { name: string; version?: string } }
 
 const api = {

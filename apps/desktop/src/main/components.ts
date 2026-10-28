@@ -38,7 +38,13 @@ export interface ComponentStatus {
   sizeHint?: string
   source: 'official'
   officialUrl: string
-  installCommand: string // 官方原话
+  /** 所有安装步骤的官方原话命令，一行一条（展示 / 复制用） */
+  installCommand: string
+  installSteps: InstallStep[]
+  /** 最近一次「让 Hela 安装」各步骤的结果；没跑过为空 */
+  steps?: InstallStepResult[]
+  /** required 步骤都成功、非 required 步骤失败（例如部分 agent 不支持全局安装） */
+  partial?: boolean
   /** 让 Hela 安装时的工作目录（确认框里显示）；-g 全局安装的最终位置由官方安装器决定 */
   targetDir: string
   installedBy?: InstalledBy
@@ -46,22 +52,36 @@ export interface ComponentStatus {
   confirmToken?: string
 }
 
+/** 一步安装：命令必须非交互；required=false 的步骤失败不算安装失败（状态标 partial） */
+export interface InstallStep { id: string; label: string; command: string; required: boolean }
+export interface InstallStepResult { id: string; label: string; ok: boolean; exitCode: number | null; required: boolean; skipped?: boolean; timedOut?: boolean }
+
 export interface ComponentManifestEntry {
   name: string
   recommended: string
   sizeHint?: string
   source: 'official'
   officialUrl: string
-  installCommand: string
+  installSteps: InstallStep[]
 }
 export type ComponentManifest = Record<ComponentId, ComponentManifestEntry>
 
 /** 红线 ①：清单里的安装命令必须是官方原话之一；改清单换成镜像 / 自建源会在加载时直接报错 */
 export const OFFICIAL_INSTALL_COMMANDS: Record<ComponentId, readonly string[]> = {
-  hypit: ['npx skills add hypit-ai/hypit -g'],
+  hypit: ['npm i -g @hypit/hypit', `npx --yes skills add hypit-ai/hypit -g --agent '*' -y`],
 }
 const OFFICIAL_URL_PREFIX: Record<ComponentId, string> = { hypit: 'https://github.com/hypit-ai/' }
 export const COMPONENT_IDS: readonly ComponentId[] = ['hypit']
+
+/** 交互式命令在非 TTY 下会直接取消（实测 `skills add` 不带 -y / --agent 即如此），加载清单时就拒绝 */
+export function assertNonInteractive(command: string): void {
+  if (/\bskills\s+add\b/.test(command) && (!/(^|\s)(-y|--yes)(\s|$)/.test(command) || !/(^|\s)--agent(\s|=)/.test(command))) {
+    throw new Error(`安装命令是交互式的，非 TTY 下会被取消：${command}。请加 -y 和 --agent '*'`)
+  }
+  if (/\bnpx\b/.test(command) && !/(^|\s)(-y|--yes)(\s|$)/.test(command)) {
+    throw new Error(`npx 命令需要 --yes 才能非交互执行：${command}`)
+  }
+}
 
 export function validateManifest(raw: unknown): ComponentManifest {
   const m = raw as Partial<Record<ComponentId, Partial<ComponentManifestEntry>>>
@@ -70,10 +90,20 @@ export function validateManifest(raw: unknown): ComponentManifest {
     const e = m?.[id]
     if (!e) throw new Error(`组件清单缺少 ${id}`)
     if (e.source !== 'official') throw new Error(`组件 ${id} 的 source 必须是 official`)
-    if (!e.installCommand || !OFFICIAL_INSTALL_COMMANDS[id].includes(e.installCommand)) throw new Error(`组件 ${id} 的安装命令不是官方原话：${e.installCommand}`)
+    const steps = e.installSteps
+    if (!Array.isArray(steps) || !steps.length) throw new Error(`组件 ${id} 缺少 installSteps`)
+    const seen = new Set<string>()
+    for (const st of steps) {
+      if (!st || !/^[\w-]{1,32}$/.test(String(st.id)) || seen.has(st.id)) throw new Error(`组件 ${id} 的安装步骤 id 为空、重复或含非法字符：${st?.id}`)
+      seen.add(st.id)
+      if (!st.command || typeof st.required !== 'boolean') throw new Error(`组件 ${id} 的安装步骤 ${st.id} 缺 command 或 required`)
+      assertNonInteractive(st.command)
+      if (!OFFICIAL_INSTALL_COMMANDS[id].includes(st.command)) throw new Error(`组件 ${id} 的安装命令不是官方原话：${st.command}`)
+    }
+    if (!steps.some((st) => st.required)) throw new Error(`组件 ${id} 至少要有一个 required 安装步骤`)
     if (!e.officialUrl?.startsWith(OFFICIAL_URL_PREFIX[id])) throw new Error(`组件 ${id} 的官方页面地址不对：${e.officialUrl}`)
     if (!e.recommended) throw new Error(`组件 ${id} 缺少 recommended 版本`)
-    out[id] = { name: e.name || id, recommended: e.recommended, sizeHint: e.sizeHint, source: 'official', officialUrl: e.officialUrl, installCommand: e.installCommand }
+    out[id] = { name: e.name || id, recommended: e.recommended, sizeHint: e.sizeHint, source: 'official', officialUrl: e.officialUrl, installSteps: steps.map((st) => ({ id: st.id, label: st.label || st.id, command: st.command, required: st.required })) }
   }
   return out
 }
@@ -106,6 +136,7 @@ let cfg: ComponentsConfig | undefined
 let manifestCache: ComponentManifest | undefined
 const tokens = new Map<ComponentId, { token: string; expires: number }>()
 const lastStatus = new Map<ComponentId, ComponentStatus>()
+const lastRun = new Map<ComponentId, InstallStepResult[]>()
 const installing = new Map<ComponentId, Promise<InstallResult>>()
 
 export function configureComponents(c: ComponentsConfig) {
@@ -113,6 +144,7 @@ export function configureComponents(c: ComponentsConfig) {
   manifestCache = c.manifest
   tokens.clear()
   lastStatus.clear()
+  lastRun.clear()
   installing.clear()
 }
 function conf(): ComponentsConfig {
@@ -203,7 +235,7 @@ export function parseVersion(stdout: string): string | undefined {
     const v = typeof j === 'string' ? j : j?.version ?? j?.hypit?.version
     if (typeof v === 'string' && v) return v
   } catch {}
-  return /\b(\d+\.\d+\.\d+(?:[-+][\w.]+)?)\b/.exec(t)?.[1]
+  return /(?<![\d.])(\d+\.\d+\.\d+(?:[-+][\w.]+)?)(?![\d.])/.exec(t)?.[1] // 允许 v0.3.1 这类前缀
 }
 
 async function probe(id: ComponentId): Promise<{ path: string; version: string } | undefined> {
@@ -242,24 +274,33 @@ function consumeToken(id: ComponentId, token: unknown): boolean {
   return ok
 }
 
-async function statusOf(id: ComponentId): Promise<ComponentStatus> {
+const joinCommands = (steps: InstallStep[]) => steps.map((st) => st.command).join('\n')
+const requiredOk = (run: InstallStepResult[]) => run.every((r) => !r.required || r.ok)
+
+/** run：本次安装的步骤结果。installed = 检测通过 且（有本次安装时）所有 required 步骤成功；普通刷新只看检测 */
+async function statusOf(id: ComponentId, run?: InstallStepResult[]): Promise<ComponentStatus> {
   const e = entry(id)
   const found = await probe(id)
+  if (run) lastRun.set(id, run)
+  else if (found && lastRun.get(id) && !requiredOk(lastRun.get(id)!)) lastRun.delete(id) // 用户自己装好了，旧的失败记录作废
+  const steps = lastRun.get(id)
+  const ok = Boolean(found) && (!run || requiredOk(run))
   const base: ComponentStatus = {
-    id, name: e.name, installed: Boolean(found), recommended: e.recommended, sizeHint: e.sizeHint, source: 'official',
-    officialUrl: e.officialUrl, installCommand: e.installCommand, targetDir: componentDir(id),
+    id, name: e.name, installed: ok, recommended: e.recommended, sizeHint: e.sizeHint, source: 'official',
+    officialUrl: e.officialUrl, installCommand: joinCommands(e.installSteps), installSteps: e.installSteps, targetDir: componentDir(id),
+    ...(steps ? { steps, ...(requiredOk(steps) && steps.some((r) => !r.required && !r.ok) ? { partial: true } : {}) } : {}),
   }
-  const s: ComponentStatus = found
+  const s: ComponentStatus = ok && found
     ? { ...base, version: found.version, path: found.path, installedBy: installedByFromLog(id) }
     // 红线 ②：只有未安装时下发 confirmToken；已安装就作废旧 token
     : { ...base, confirmToken: issueToken(id) }
-  if (found) tokens.delete(id)
+  if (ok) tokens.delete(id)
   lastStatus.set(id, s)
   return s
 }
 
 export async function componentStatuses(): Promise<ComponentStatus[]> {
-  return Promise.all(COMPONENT_IDS.map(statusOf))
+  return Promise.all(COMPONENT_IDS.map((id) => statusOf(id)))
 }
 
 /** 最近一次探测的结果（不重新探测；工具注册判断用） */
@@ -277,9 +318,10 @@ function audit(id: ComponentId, lines: string[]) {
 /** 返回被复制的命令（官方原话）；剪贴板由主进程写，审计日志记一条 */
 export function copyInstallCommand(id: string): string {
   const e = entry(id)
-  conf().writeClipboard?.(e.installCommand)
-  audit(e.id, [`=== ${new Date().toISOString()} copy`, `command: ${e.installCommand}`, '说明：用户复制了官方安装命令（可能自己执行，或交给自己的 agent 执行）', ''])
-  return e.installCommand
+  const command = joinCommands(e.installSteps)
+  conf().writeClipboard?.(command)
+  audit(e.id, [`=== ${new Date().toISOString()} copy`, `command: ${command}`, '说明：用户复制了官方安装命令（可能自己执行，或交给自己的 agent 执行）', ''])
+  return command
 }
 
 /** 只开官方页面（不下载任何东西） */
@@ -288,7 +330,19 @@ export function openOfficialPage(id: string): void {
   conf().openExternal?.(e.officialUrl)
 }
 
-export interface InstallResult { ok: boolean; log: string; status?: ComponentStatus; rejected?: boolean; timedOut?: boolean }
+export interface InstallResult {
+  ok: boolean
+  log: string
+  logPath?: string
+  /** 失败时：哪一步失败 + 该步输出的最后 20 行 */
+  error?: string
+  steps?: InstallStepResult[]
+  status?: ComponentStatus
+  rejected?: boolean
+  timedOut?: boolean
+}
+
+export const lastLines = (text: string, n = 20) => text.replace(/\r\n/g, '\n').trim().split('\n').slice(-n).join('\n')
 
 /**
  * 用户在确认框看过命令全文与目标目录、点了确认之后执行**同一条官方命令**。
@@ -307,18 +361,32 @@ export function installOfficial(id: string, token: string): Promise<InstallResul
     const c = conf()
     const cwd = c.dir
     await mkdir(cwd, { recursive: true })
-    const started = new Date().toISOString()
-    audit(e.id, [`=== ${started} install`, 'installedBy: hela-confirmed', `command: ${e.installCommand}`, `cwd: ${cwd}`, `source: ${e.source} ${e.officialUrl}`])
-    const r = await execInstallCommand(e.installCommand, cwd, c.installTimeoutMs ?? INSTALL_TIMEOUT_MS)
-    const ok = r.code === 0 && !r.timedOut && !r.error
-    const result = r.timedOut ? 'timeout' : ok ? 'ok' : 'failed'
-    const tail = [`--- stdout ---`, r.stdout, `--- stderr ---`, r.stderr, ...(r.error ? [`error: ${r.error}`] : []), `exitCode: ${r.code}`, `finished: ${new Date().toISOString()}`, `result: ${result}`, '']
-    audit(e.id, tail)
-    const status = await statusOf(e.id)
+    const run: InstallStepResult[] = []
+    let failure = ''
+    let timedOut = false
+    for (const step of e.installSteps) {
+      // required 步骤失败后，后面的步骤不再跑（没有 CLI，装 skill 没意义）
+      if (failure) { run.push({ id: step.id, label: step.label, ok: false, exitCode: null, required: step.required, skipped: true }); continue }
+      assertNonInteractive(step.command)
+      audit(e.id, [`=== ${new Date().toISOString()} install`, 'installedBy: hela-confirmed', `step: ${step.id}${step.required ? '' : '（可选）'} ${step.label}`, `command: ${step.command}`, `cwd: ${cwd}`, `source: ${e.source} ${e.officialUrl}`])
+      const r = await execInstallCommand(step.command, cwd, c.installTimeoutMs ?? INSTALL_TIMEOUT_MS)
+      const ok = r.code === 0 && !r.timedOut && !r.error
+      // 非必需步骤失败只记 partial，不算安装失败
+      const result = r.timedOut ? 'timeout' : ok ? 'ok' : step.required ? 'failed' : 'partial'
+      audit(e.id, [`--- stdout ---`, r.stdout, `--- stderr ---`, r.stderr, ...(r.error ? [`error: ${r.error}`] : []), `exitCode: ${r.code}`, `finished: ${new Date().toISOString()}`, `result: ${result}`, ''])
+      run.push({ id: step.id, label: step.label, ok, exitCode: r.code, required: step.required, ...(r.timedOut ? { timedOut: true } : {}) })
+      if (!ok && step.required) {
+        timedOut = r.timedOut
+        failure = `步骤「${step.label}」${r.timedOut ? '超时' : `失败（exitCode ${r.code}）`}。最后 20 行输出：\n${lastLines([r.stdout, r.stderr, r.error ?? ''].filter(Boolean).join('\n'))}`
+      }
+    }
+    const status = await statusOf(e.id, run)
     c.onChange?.([...lastStatus.values()])
     let log = ''
     try { log = readFileSync(installLogPath(e.id), 'utf8') } catch {}
-    return { ok, log, status, ...(r.timedOut ? { timedOut: true } : {}) }
+    const ok = status.installed
+    const error = failure || (ok ? '' : `安装步骤都执行完了，但检测不到 ${e.name}（version --json 没有返回版本）；请确认 npm 全局目录在 PATH 里后点「重新检测」`)
+    return { ok, log, logPath: installLogPath(e.id), steps: run, status, ...(error ? { error } : {}), ...(timedOut ? { timedOut: true } : {}) }
   })().finally(() => installing.delete(e.id))
   installing.set(e.id, p)
   return p

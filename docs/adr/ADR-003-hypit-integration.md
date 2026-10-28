@@ -115,6 +115,20 @@
 
 **不做**：`components:install`（下载/解压/写盘）——这是红线，代码里不出现。
 
+#### 4.2.2 多步非交互安装（2026-10-28，TASK-COMPONENT-INSTALL-FIX）
+
+首版单条 `npx skills add hypit-ai/hypit -g` 在 Hela 里失败：命令是**交互式**的（非 TTY 直接取消），且只装 Skill、不装 `hypit` CLI。现改为清单里的 `installSteps`：
+
+| 步骤 | 命令 | required |
+| --- | --- | --- |
+| `cli` | `npm i -g @hypit/hypit` | 是 |
+| `skill` | `npx --yes skills add hypit-ai/hypit -g --agent '*' -y` | 否 |
+
+- 所有命令必须非交互：清单加载时校验（`skills add` 缺 `-y` 或 `--agent`、`npx` 缺 `--yes` 直接报错），仍须是白名单里的官方原话；
+- `installed` = 所有 required 步骤成功 **且** `hypit version --json` 检测通过（非 JSON 时退回正则找版本号）；
+- 非 required 步骤失败（如部分 agent 不支持全局安装）只标 `partial`，不算失败；required 失败则后续步骤跳过，错误里带该步输出末 20 行；
+- 每步在 `install-hypit.log` 里各写一块（各有一条 `result:`，skill 失败记 `partial`）；`confirmToken` 确认机制不变，一次确认覆盖全部步骤（确认框列出全部命令）。
+
 ### 4.3 员工工具
 
 - 剪辑师新增 `clone.buildViaHypit`（仅在 `components:status.hypit.installed` 时注册）：
