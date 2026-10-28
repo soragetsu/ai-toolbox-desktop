@@ -11,6 +11,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | [TASK-MOTION-SEMANTICS](./TASK-MOTION-SEMANTICS.md) | 运动语义六态（stagger/reveal/emphasis/transition/count/follow） | Kimi | K3.1 Pro | 正在做 | Kimi（2026-10-28 22:27 开始） | — |
 | [TASK-PROMPT-TEMPLATES](./TASK-PROMPT-TEMPLATES.md) | 提示词分块模板 + 轴参数（同输入逐字节稳定） | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
+| [TASK-COMPONENT-CATALOG](./TASK-COMPONENT-CATALOG.md) | 组件库入口（检测+引导+能力发现） | — | — | **暂缓**（等复刻闭环，见工单 §5） | — | — |
+| [TASK-PROMPT-TEMPLATES](./TASK-PROMPT-TEMPLATES.md) | 提示词分块模板 + 轴参数（同输入逐字节稳定） | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-REVIEW-MIN](./TASK-REVIEW-MIN.md) | 交付审阅最小版：逐帧步进 + 时间点评论 | DeepSeek（另一窗口） | deepseek-flash | 待接 | — | — |
 | [TASK-COMPONENT-TESTS-WIN](./TASK-COMPONENT-TESTS-WIN.md) | 组件引导四条关键用例在 Windows 被 skip（`skip: !posix`） | Claude（账号 A） | Sonnet 5.5 | 已完成 | Claude（账号 A） | 2026-10-28 |
 | [TASK-COMPONENT-GATE](./TASK-COMPONENT-GATE.md) | 第三方渲染组件引导：复制官方安装命令 → agent 自动装 → 自动启用 | Claude（账号 B） | Opus 5.5 | 已完成（未真机验证） | Claude（账号 B，2026-10-28 22:51 开始） | 2026-10-28 23:01（4df58ae） |
