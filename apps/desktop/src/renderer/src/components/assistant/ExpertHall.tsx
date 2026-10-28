@@ -16,7 +16,8 @@ import { snapshotExpert, withRetired, type ExpertSnapshot } from '@toolbox/agent
 import { Thread } from './Thread'
 import { ExecutionRail } from './ExecutionRail'
 import { TaskMessages } from './TaskCard'
-import { handoffGoal, hashQuery, selectChatExecution } from './execution'
+import { handoffGoal, selectChatExecution } from './execution'
+import { routeQuery, subscribeRouteQuery } from '../../lib/route-query'
 import { newItemId, type Conversation } from './useThreads'
 import type { Expert, Item, ThreadId } from './types'
 import { DEMO_GOAL, type Employee, type TaskFile } from '@toolbox/office'
@@ -123,10 +124,14 @@ function ChatPage({ experts, employees, shown, reload, host, threads, busy, work
   useEffect(() => { if (draft) onDraftConsumed?.() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 从办公室带任务来（#/chat?task=<id>）：切到关联的对话，没有就新开一段。
+  // 对话页常驻不重挂载，所以订阅路由 query：每次 go() / hashchange / popstate 都产生新的 query 对象，
+  // 按「query 对象」重新消费（含连点同一任务）；不带 task= 时什么都不做。
+  const [query, setQuery] = useState(() => routeQuery(location))
+  useEffect(() => subscribeRouteQuery(window, () => setQuery(routeQuery(location))), [])
   useEffect(() => {
-    const id = hashQuery('task')
+    const id = query.get('task')
     if (id) adoptTask(id)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 浏览器 mock 截图捷径 ?play：等同于在空对话里说一句需求再点「交给办公室」。
   useEffect(() => {
