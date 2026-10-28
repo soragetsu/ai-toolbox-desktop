@@ -100,6 +100,8 @@ export const PRODUCT_SHOT = {
 调用：`renderPrompt(PRODUCT_SHOT, { composition: 'flexible-ugc', dialogue: '…' })` → 按 `order` 拼段落。
 好处：换一个轴值 = 新变体，提示词其余部分一字不动。
 
+**已实现**（2026-10-28，`TASK-PROMPT-TEMPLATES`）：`plugins/clone/src/prompts/`（`types.ts` / `render.ts` / `talk-head.ts` / `product-shot.ts`）；`clone.assets` 的 main / broll / aroll 支持 `template` + `axes` + `slots`，`clone.script` 支持 `axes` 追加镜头描述；单测 `test/prompts.test.ts`。
+
 ## 6. 审阅（最小可做）
 
 不做 Studio 全套，只做两件：

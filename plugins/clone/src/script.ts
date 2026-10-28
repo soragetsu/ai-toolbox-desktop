@@ -7,6 +7,7 @@ import { quoteCalls } from '@toolbox/plugin-sdk'
 import { extractJson } from './schema'
 import { loadTemplate, marksForScript, type Template, type TemplateSlot } from './template'
 import { parseSlotScript, type TargetScript } from './resolve'
+import { renderPrompt, TALK_HEAD } from './prompts/index'
 import type { Analysis } from './types'
 
 export const SCRIPT_PROMPT_VERSION = 'clone.script@2'
@@ -47,6 +48,8 @@ export interface ScriptInput {
   template?: unknown
   analysis?: unknown
   product: ProductFacts
+  /** 镜头描述的轴取值（composition / camera / performance），缺省走口播镜头模板默认值；只在给了才写进提示词 */
+  axes?: Record<string, string>
 }
 
 export interface CloneScript {
@@ -142,7 +145,7 @@ export function checkSlotScript(slot: TemplateSlot, template: Template, text: st
   return { errors, chars }
 }
 
-function prompt(slot: TemplateSlot, template: Template, analysis: Analysis | undefined, product: ProductFacts) {
+function prompt(slot: TemplateSlot, template: Template, analysis: Analysis | undefined, product: ProductFacts, axes?: Record<string, string>) {
   const marks = marksForScript(template).filter((m) => m.cue === slot.id)
   return [
     `现在只改写槽位 ${slot.id}「${slot.name}」。`,
@@ -153,6 +156,8 @@ function prompt(slot: TemplateSlot, template: Template, analysis: Analysis | und
     `目标观众：${product.audience || '未指定'}`,
     `老板的产品事实（唯一事实来源）：${JSON.stringify(product)}`,
     product.extra ? `补充要求：${product.extra}` : '',
+    axes ? `镜头描述（固定模板，写口播时按这个画面节奏来，不要复述）：
+${renderPrompt(TALK_HEAD, axes, { skipSlots: true })}` : '',
     `语义标记：${JSON.stringify(marks)}。必放标记用 {名称} 放在对应意思的词前；range=true 时用 {名称}相关词{/名称}。不要把标记说明念出来。`,
     '显示与口播不同可写 [显示|口播]，例如 [¥19.9|十九块九]；只有产品资料明确给出这个价格时才可用。',
     '禁止编造销量、效果、排名、价格、折扣、资质、承诺或任何资料外数字。资料没有的功能不要写。',
@@ -178,7 +183,7 @@ export async function writeScript(i: ScriptInput, ctx: PluginContext): Promise<S
   for (const [index, slot] of template.slots.entries()) {
     const messages: LlmCallRequest['messages'] = [
       { role: 'system', content: '你是短视频文案员工。逐槽改写，只使用老板提供的产品事实；保留参考结构的表达机制和全部指定语义标记。只输出 JSON，不要写思考过程或解释。' },
-      { role: 'user', content: prompt(slot, template, analysis, product) },
+      { role: 'user', content: prompt(slot, template, analysis, product, i.axes) },
     ]
     let lastErrors: string[] = []
     let accepted = ''

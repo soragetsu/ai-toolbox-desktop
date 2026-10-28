@@ -4,14 +4,22 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { generateImagesViaGrsai, generateViaCloud, readReceipt, UnconfirmedSubmitError, type GrsaiImageInput, type VideoGenerateInput } from '@toolbox/plugin-image'
 import { quoteCalls, type PluginContext, type ToolQuote } from '@toolbox/plugin-sdk'
+import { promptTemplate, renderPrompt } from './prompts/index'
 
-export interface MainAssetInput {
+/** 分块模板提示词：给了 template 就由 renderPrompt 生成（axes 覆盖默认轴值，slots 填运行时空位），不再用 prompt */
+export interface PromptSpec {
+  template?: string
+  axes?: Record<string, string>
+  slots?: Record<string, string>
+}
+
+export interface MainAssetInput extends PromptSpec {
   prompt?: string
   path?: string
   params?: Record<string, unknown>
 }
 
-export interface DerivedAssetInput {
+export interface DerivedAssetInput extends PromptSpec {
   id: string
   kind: 'image' | 'video'
   prompt: string
@@ -32,6 +40,7 @@ export interface AssetNode {
   kind: 'image' | 'video'
   depth: 1 | 2
   prompt: string
+  axes?: Record<string, string>
   params: Record<string, unknown>
   upstream: string[]
   upstreamHash: string
@@ -65,6 +74,16 @@ export interface AssetDeps {
   video?(input: VideoGenerateInput, ctx: PluginContext, o: AssetCallOptions): Promise<string>
 }
 
+/** 模板提示词 → 文本；没给 template 时返回自由 prompt（trim 后） */
+function promptOf(x: PromptSpec & { prompt?: string }, what: string): string {
+  if (!x.template) return String(x.prompt ?? '').trim()
+  try {
+    return renderPrompt(promptTemplate(x.template), { ...x.axes, ...x.slots })
+  } catch (e: any) {
+    throw new Error(`${what} 提示词模板有误：${String(e?.message ?? e)}`)
+  }
+}
+
 const safeId = (v: unknown) => (typeof v === 'string' && /^[\w-]{1,64}$/.test(v) ? v : '')
 const stable = (v: any): any => Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable(v[k])])) : v
 const hashOf = (v: unknown) => createHash('sha256').update(JSON.stringify(stable(v))).digest('hex')
@@ -92,15 +111,17 @@ function checkDerived(list: DerivedAssetInput[] | undefined, role: 'broll' | 'ar
     if (!id || ids.has(id)) throw new Error(`${role} 素材 id 为空、重复或含非法字符：${x.id}`)
     ids.add(id)
     if (x.kind !== 'image' && x.kind !== 'video') throw new Error(`${role}/${id} 只支持 image / video`)
-    if (!x.path && !String(x.prompt ?? '').trim()) throw new Error(`${role}/${id} 缺提示词`)
-    return { ...x, id, prompt: String(x.prompt ?? '').trim(), params: x.params ?? {} }
+    const prompt = x.path ? String(x.prompt ?? '').trim() : promptOf(x, `${role}/${id}`)
+    if (!x.path && !prompt) throw new Error(`${role}/${id} 缺提示词`)
+    return { ...x, id, prompt, params: x.params ?? {} }
   })
 }
 
 export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: AssetDeps = {}): Promise<AssetsResult> {
   const project = safeId(i.project)
   if (!project) throw new Error('project 只能用字母、数字、- 和 _（最多 64 字）')
-  if (!i.main?.path && !String(i.main?.prompt ?? '').trim()) throw new Error('请给主图提示词，或提供已有主图 path')
+  const mainPrompt = i.main?.path ? String(i.main?.prompt ?? '').trim() : promptOf(i.main ?? {}, 'main')
+  if (!i.main?.path && !mainPrompt) throw new Error('请给主图提示词（prompt 或 template + slots），或提供已有主图 path')
   const broll = checkDerived(i.broll, 'broll')
   const aroll = checkDerived(i.aroll, 'aroll')
   if (broll.length + aroll.length > 20) throw new Error('单条复刻最多 20 个派生素材，请先缩减范围')
@@ -160,16 +181,16 @@ export async function generateAssets(i: AssetsInput, ctx: PluginContext, deps: A
   const mainParams = i.main.params ?? {}
   const mainLocalHash = i.main.path ? await fileHash(i.main.path) : ''
   const main = await make({
-    id: 'main', role: 'main', kind: 'image', depth: 1, prompt: String(i.main.prompt ?? '').trim(), params: mainParams,
+    id: 'main', role: 'main', kind: 'image', depth: 1, prompt: mainPrompt, ...(i.main.template && i.main.axes ? { axes: i.main.axes } : {}), params: mainParams,
     upstream: [], upstreamHash: mainLocalHash, path: i.main.path ?? '',
-  }, i.main.path ? undefined : (o) => image({ prompt: String(i.main.prompt).trim(), ...mainParams }, ctx, o))
+  }, i.main.path ? undefined : (o) => image({ prompt: mainPrompt, ...mainParams }, ctx, o))
 
   for (const [role, list] of [['broll', broll], ['aroll', aroll]] as const) {
     for (const [index, item] of list.entries()) {
       ctx.progress(`clone-assets-${project}`, (index + 1) / (list.length + 1), `${role === 'broll' ? 'B-roll' : 'A-roll'} ${index + 1}/${list.length}`)
       edges.push({ from: main.id, to: item.id })
       await make({
-        id: item.id, role, kind: item.kind, depth: 2, prompt: item.prompt, params: item.params,
+        id: item.id, role, kind: item.kind, depth: 2, prompt: item.prompt, ...(item.template && item.axes ? { axes: item.axes } : {}), params: item.params,
         upstream: [main.id], upstreamHash: main.hash, path: item.path ?? '',
       }, item.path ? undefined : async (o) => {
         if (item.kind === 'video') return video({ prompt: item.prompt, ratio: '9:16', seconds: 5, ...item.params, image: main.path }, ctx, o)
