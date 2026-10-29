@@ -9,6 +9,7 @@
 
 | 工单 | 内容 | 执行者 | 模型 | 状态 | 接手人 | 完成 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [TASK-HOME-SEND](./TASK-HOME-SEND.md) | 首页 @成员跳回历史会话；发任务只生成草稿不发送 | Claude（账号 A） | Sonnet 5.5 | 待接 | — | — |
 | [TASK-EDITOR-OWNERSHIP](./TASK-EDITOR-OWNERSHIP.md) | 画面编排权交给剪辑师（按读片证据选素材与工具）+ 出片自检 | Claude（账号 B） | Opus 5.5 | 已完成（代码与单测；真机两条未做：本机无 Electron / hypit / 真实模型） | Claude Opus 5.5（账号 B），开始 2026-10-29 03:57 | 2026-10-29 04:07 `bebeccb` |
 | [TASK-QUOTE-SKIP-FREE](./TASK-QUOTE-SKIP-FREE.md) | 免费模式下跳过「确认报价」阻塞卡，拆完直接开工 | Claude（账号 A） | Sonnet 5.5 | 已完成（代码与单测；真机截图待验） | Claude Sonnet 5.5 账号 A · 2026-10-29 | 2026-10-29 |
 | [TASK-PROGRESS-AND-CANCEL](./TASK-PROGRESS-AND-CANCEL.md) | 进度条改「已用时间」+ 读片阶段上报；取消/交接不进审批 | Claude（账号 A） | Sonnet 5.5 | 已完成（代码与单测；真机待验） | Claude Sonnet 5.5 账号 A · 2026-10-29 | 2026-10-29 |
