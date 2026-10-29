@@ -23,6 +23,7 @@ import { NavCtx } from './lib/nav'
 import { WindowStateProvider } from './lib/window'
 import { EASE } from './lib/motion'
 import { notifyRouteQueryChanged } from './lib/route-query'
+import { homeActions } from './lib/home-actions'
 import type { ChatDraft } from './components/assistant/dispatch'
 
 const PAGES: Record<Exclude<PageId, 'home' | 'chat'>, () => JSX.Element | null> = {
@@ -117,6 +118,7 @@ function Shell() {
     setDraft({ text: task.goal || task.title, files: [] })
     go('chat')
   }
+  const homeActions_ = homeActions({ reset, go, send })
   const Page = page === 'home' || page === 'chat' ? null : PAGES[page]
   return (
     <NavCtx.Provider value={{ page, go }}>
@@ -130,7 +132,7 @@ function Shell() {
                 transition={{ duration: 0.15, ease: EASE }} className={FILL[page] ? 'h-full min-h-[640px]' : 'min-h-full pb-1'}>
                 <PresenceContext.Provider value={null}>
                   {page === 'home' ? (
-                    <HomePage busy={anyBusy} onExperts={() => go('chat')} onDraft={(next) => { reset(); setDraft(next); go('chat') }} />
+                    <HomePage busy={anyBusy} onExperts={homeActions_.onExperts} onSend={homeActions_.onSend} />
                   ) : page === 'chat' ? (
                     <ExpertHall experts={experts} employees={employees} reload={reload} host={experts.find((e) => e.id === host)}
                       threads={threads} busy={busy} working={working} send={send} forward={forward} reset={reset}
