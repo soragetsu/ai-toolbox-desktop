@@ -9,6 +9,7 @@ import { useOffice } from '../components/office/shared/useOffice'
 import type { Asset } from '../../../preload'
 import type { TaskFile } from '@toolbox/office'
 import { TaskAttachmentButton, TaskAttachmentChips, TaskDropHint, TaskWorkDirButton, TaskWorkDirChip, useTaskFileDrop } from '../components/assistant/TaskAttachments'
+import { submitHomeTask } from '../lib/home-actions'
 import { mergeTaskFiles, type ChatDraft } from '../components/assistant/dispatch'
 import vacTop from '../assets/home/vac-top-black.jpg'
 import vacSide from '../assets/home/vac-side-black.jpg'
@@ -33,7 +34,7 @@ const TEMPLATES: Template[] = [
 const CATEGORIES = ['推荐', '电商主图', '短视频', '混剪投放', '客服', '获客']
 const greet = () => { const h = new Date().getHours(); return h < 6 ? '夜深了' : h < 12 ? '早上好' : h < 14 ? '中午好' : h < 18 ? '下午好' : '晚上好' }
 
-export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraft): void; onExperts(): void; busy: boolean }) {
+export function HomePage({ onSend, onExperts, busy }: { onSend(draft: ChatDraft): void; onExperts(): void; busy: boolean }) {
   const { go } = useNav()
   const { localMode } = useAccount()
   const { state } = useOffice()
@@ -60,7 +61,7 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraf
   }, [])
   const addFiles = (added: TaskFile[]) => setFiles((current) => mergeTaskFiles(current, added))
   const { dragging, dropProps } = useTaskFileDrop(addFiles)
-  const submit = () => { if (!localMode && draft.trim()) onDraft({ text: draft.trim(), files, workDir }) }
+  const submit = () => { submitHomeTask({ text: draft, files, workDir, localMode }, onSend) }
   return (
     <div className="home-page mx-auto w-full max-w-[var(--content-max)] px-1 pb-8 pt-7 text-ink">
       <section className="flex items-center gap-6">
@@ -83,7 +84,7 @@ export function HomePage({ onDraft, onExperts, busy }: { onDraft(draft: ChatDraf
           <TaskWorkDirButton value={workDir} onChange={setWorkDir} />
           <button onClick={onExperts} disabled={localMode} title={localMode ? '离线体验模式无法使用专家团' : '选择成员'} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-[var(--bg-sunken)] px-3 text-[13px] font-medium text-[var(--ink-2)] transition hover:bg-[var(--bg-hover)] disabled:opacity-45"><AtSign size={15} />成员</button>
           <span className="ml-auto mr-2 text-[13px] tabular-nums text-[var(--ink-4)]">{localMode ? '暂不计积分' : '约 0 积分'}</span>
-          <button onClick={submit} disabled={localMode || !draft.trim()} aria-label="进入对话草稿" title={localMode ? '离线体验模式无法使用专家团' : '进入对话草稿，不会直接发送'} data-testid="home-task-submit"
+          <button onClick={submit} disabled={localMode || !draft.trim()} aria-label="发送任务" title={localMode ? '离线体验模式无法使用专家团' : '发送任务'} data-testid="home-task-submit"
             className="grid h-9 w-9 place-items-center rounded-full bg-[var(--ink)] text-[var(--bg-app)] shadow-sm transition disabled:bg-[var(--bg-hover)] disabled:text-[var(--ink-4)] disabled:shadow-none"><ArrowUp size={17} /></button>
         </div>
         <TaskDropHint active={dragging} />
